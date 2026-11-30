@@ -1,0 +1,455 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+export type ServerDemandTopic =
+  | 'Demanda de turma'
+  | 'Demanda pessoal'
+  | 'Dúvida'
+  | 'Reclamação'
+  | 'CAMBLU Mulher';
+
+export type ServerDemandStatus =
+  | 'recebida'
+  | 'em_analise'
+  | 'aguardando_usuario'
+  | 'respondida_usuario'
+  | 'em_revisao'
+  | 'finalizada';
+
+export type ServerDemandEventType =
+  | 'abertura'
+  | 'atualizacao'
+  | 'solicitacao'
+  | 'resposta_usuario'
+  | 'finalizacao'
+  | 'revisao'
+  | 'avaliacao';
+
+export type ServerDemandAuthorRole = 'solicitante' | 'diretoria' | 'sistema';
+
+export interface ServerDemandAttachment {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  storagePath: string;
+  uploadedAt: string;
+  uploadedBy: ServerDemandAuthorRole;
+}
+
+export interface ServerDemandEvent {
+  id: string;
+  sequence: number;
+  type: ServerDemandEventType;
+  authorRole: ServerDemandAuthorRole;
+  authorLabel: string;
+  title: string;
+  message: string;
+  attachments?: ServerDemandAttachment[];
+  requestedItems?: string[];
+  dueDate?: string;
+  requestFulfilled?: boolean;
+  inReplyToEventId?: string;
+  resultingStatus?: ServerDemandStatus;
+  notifiedByEmail?: boolean;
+  createdAt: string;
+}
+
+export interface ServerDemandEvaluation {
+  rating: number;
+  comment?: string;
+  submittedAt: string;
+}
+
+export interface ServerDemandDoc {
+  id: string;
+  protocolNumber: string;
+  accessKeyHash?: string | null;
+  topic: ServerDemandTopic;
+  subject?: string | null;
+  status: ServerDemandStatus;
+  trackingMode: 'account' | 'anonymous';
+  ownerUid?: string | null;
+  senderName?: string | null;
+  senderEmail?: string | null;
+  turma?: string | null;
+  anonymous: boolean;
+  confidential: boolean;
+  userAllowsPublic?: boolean;
+  isPublic?: boolean;
+  publicDemandText?: string | null;
+  publicResolutionText?: string | null;
+  publishedAt?: string | null;
+  message: string;
+  events: ServerDemandEvent[];
+  pendingRequestCount: number;
+  revisionCount: number;
+  evaluation?: ServerDemandEvaluation | null;
+  dispatchedEmail: boolean;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string | null;
+}
+
+export interface ServerPublicDiaryEntry {
+  id: string;
+  protocolNumber: string;
+  topic: ServerDemandTopic;
+  subject?: string | null;
+  turma?: string | null;
+  status: ServerDemandStatus;
+  publicDemandText: string;
+  publicResolutionText?: string | null;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string | null;
+}
+
+export const VALID_DEMAND_TOPICS: readonly ServerDemandTopic[] = [
+  'Demanda de turma',
+  'Demanda pessoal',
+  'Dúvida',
+  'Reclamação',
+  'CAMBLU Mulher',
+];
+
+export const VALID_DEMAND_STATUSES: readonly ServerDemandStatus[] = [
+  'recebida',
+  'em_analise',
+  'aguardando_usuario',
+  'respondida_usuario',
+  'em_revisao',
+  'finalizada',
+];
+
+export const ALLOWED_ATTACHMENT_MIME_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_ATTACHMENTS_PER_EVENT = 3;
+export const MAX_TOTAL_ATTACHMENTS_PER_DEMAND = 15;
+
+const ACCESS_KEY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export function formatProtocolNumber(year: number, seq: number): string {
+  const safeYear = Number.isFinite(year) ? Math.trunc(year) : new Date().getFullYear();
+  const safeSeq = Math.max(1, Math.trunc(seq));
+  return `CAMBLU-${safeYear}-${String(safeSeq).padStart(4, '0')}`;
+}
+
+export function normalizeProtocolNumber(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .slice(0, 40);
+}
+
+export function normalizeAccessKey(raw: unknown): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12);
+  if (cleaned.length <= 4) return cleaned;
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}`;
+}
+
+export function generateAccessKeyServer(): string {
+  const bytes = randomBytes(8);
+  let chars = '';
+  for (let i = 0; i < 8; i += 1) {
+    chars += ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length];
+  }
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+}
+
+export function hashAccessKeyServer(protocolNumber: string, accessKey: string): string {
+  const normalizedProto = normalizeProtocolNumber(protocolNumber);
+  const normalizedKey = normalizeAccessKey(accessKey);
+  return createHash('sha256')
+    .update(`camblu-eproc:v1:${normalizedProto}:${normalizedKey}`)
+    .digest('hex');
+}
+
+export function verifyAccessKeyServer(
+  protocolNumber: string,
+  accessKey: string,
+  storedHash: string | null | undefined,
+): boolean {
+  if (!storedHash || typeof storedHash !== 'string' || storedHash.length !== 64) {
+    return false;
+  }
+  const normalizedKey = normalizeAccessKey(accessKey);
+  if (normalizedKey.length < 9) return false;
+  const candidateHash = hashAccessKeyServer(protocolNumber, normalizedKey);
+  try {
+    const a = Buffer.from(candidateHash, 'hex');
+    const b = Buffer.from(storedHash, 'hex');
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeAttachmentFileName(rawName: unknown): string {
+  const base = String(rawName || 'anexo')
+    .replace(/^.*[\\/]/, '')
+    .replace(/[\r\n\0]+/g, '')
+    .replace(/[^a-zA-Z0-9._\- ()]/g, '_')
+    .trim()
+    .slice(0, 120);
+  return base || 'anexo';
+}
+
+export function verifyFileMagicBytes(buffer: Buffer, contentType: string): boolean {
+  if (!buffer || buffer.length < 4) return false;
+  switch (contentType) {
+    case 'application/pdf':
+      return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    case 'image/png':
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case 'image/jpeg':
+      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case 'image/webp':
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    default:
+      return false;
+  }
+}
+
+export function coerceServerIso(value: unknown, fallback?: string): string {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (value && typeof value === 'object') {
+    const c = value as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof c.toDate === 'function') {
+      try {
+        return c.toDate().toISOString();
+      } catch {
+        // ignore
+      }
+    }
+    const secs = typeof c.seconds === 'number' ? c.seconds : c._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return new Date(secs * 1000).toISOString();
+    }
+  }
+  return fallback || new Date().toISOString();
+}
+
+export function normalizeStoredDemand(id: string, raw: Record<string, unknown>): ServerDemandDoc {
+  const createdAt = coerceServerIso(raw.createdAt);
+  const topic: ServerDemandTopic = VALID_DEMAND_TOPICS.includes(raw.topic as ServerDemandTopic)
+    ? (raw.topic as ServerDemandTopic)
+    : 'Demanda pessoal';
+  const anonymous = Boolean(raw.anonymous);
+  const confidential = typeof raw.confidential === 'boolean' ? raw.confidential : topic === 'CAMBLU Mulher';
+  const trackingMode: 'account' | 'anonymous' =
+    raw.trackingMode === 'account' || (!anonymous && typeof raw.ownerUid === 'string' && raw.ownerUid.length > 0)
+      ? 'account'
+      : 'anonymous';
+  const protocolNumber =
+    typeof raw.protocolNumber === 'string' && raw.protocolNumber.trim()
+      ? normalizeProtocolNumber(raw.protocolNumber)
+      : `CAMBLU-LEG-${id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase().padStart(4, '0')}`;
+
+  const rawEvents = Array.isArray(raw.events) ? (raw.events as ServerDemandEvent[]) : [];
+  const events: ServerDemandEvent[] =
+    rawEvents.length > 0
+      ? rawEvents
+          .map((ev, idx) => ({
+            ...ev,
+            id: ev.id || `evt-${idx + 1}`,
+            sequence: typeof ev.sequence === 'number' && ev.sequence > 0 ? ev.sequence : idx + 1,
+            createdAt: coerceServerIso(ev.createdAt, createdAt),
+          }))
+          .sort((a, b) => a.sequence - b.sequence)
+      : [
+          {
+            id: `evt-init-${id}`,
+            sequence: 1,
+            type: 'abertura',
+            authorRole: 'solicitante',
+            authorLabel: anonymous
+              ? 'Solicitante (Anônimo)'
+              : String(raw.senderName || raw.senderEmail || 'Solicitante'),
+            title: confidential ? 'Autuação Sigilosa — CAMBLU Mulher' : 'Autuação da Demanda',
+            message: String(raw.message || ''),
+            resultingStatus: 'recebida',
+            createdAt,
+          },
+        ];
+
+  const status: ServerDemandStatus = VALID_DEMAND_STATUSES.includes(raw.status as ServerDemandStatus)
+    ? (raw.status as ServerDemandStatus)
+    : 'recebida';
+  const lastEventAt = events[events.length - 1]?.createdAt || createdAt;
+  const updatedAt = raw.updatedAt ? coerceServerIso(raw.updatedAt, lastEventAt) : lastEventAt;
+  const pendingRequestCount = events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
+  const revisionCount =
+    typeof raw.revisionCount === 'number'
+      ? raw.revisionCount
+      : events.filter((ev) => ev.type === 'revisao').length;
+
+  const rawEval = raw.evaluation as Partial<ServerDemandEvaluation> | null | undefined;
+  const evaluation: ServerDemandEvaluation | null =
+    rawEval && typeof rawEval.rating === 'number'
+      ? {
+          rating: Math.min(5, Math.max(1, Math.round(rawEval.rating))),
+          comment: typeof rawEval.comment === 'string' && rawEval.comment.trim() ? rawEval.comment.trim() : undefined,
+          submittedAt: coerceServerIso(rawEval.submittedAt, updatedAt),
+        }
+      : null;
+
+  return {
+    id,
+    protocolNumber,
+    accessKeyHash: typeof raw.accessKeyHash === 'string' ? raw.accessKeyHash : null,
+    topic,
+    subject: typeof raw.subject === 'string' && raw.subject.trim() ? raw.subject.trim() : null,
+    status,
+    trackingMode,
+    ownerUid: trackingMode === 'account' && typeof raw.ownerUid === 'string' ? raw.ownerUid : null,
+    senderName: anonymous ? null : typeof raw.senderName === 'string' ? raw.senderName : null,
+    senderEmail: anonymous ? null : typeof raw.senderEmail === 'string' ? raw.senderEmail : null,
+    turma: typeof raw.turma === 'string' && raw.turma.trim() ? raw.turma.trim() : null,
+    anonymous,
+    confidential,
+    userAllowsPublic: Boolean(raw.userAllowsPublic),
+    isPublic: Boolean(raw.isPublic),
+    publicDemandText: typeof raw.publicDemandText === 'string' && raw.publicDemandText.trim() ? raw.publicDemandText.trim() : null,
+    publicResolutionText:
+      typeof raw.publicResolutionText === 'string' && raw.publicResolutionText.trim()
+        ? raw.publicResolutionText.trim()
+        : null,
+    publishedAt: raw.publishedAt ? coerceServerIso(raw.publishedAt) : null,
+    message: String(raw.message || events[0]?.message || ''),
+    events,
+    pendingRequestCount,
+    revisionCount,
+    evaluation,
+    dispatchedEmail: Boolean(raw.dispatchedEmail),
+    createdAt,
+    updatedAt,
+    closedAt: raw.closedAt ? coerceServerIso(raw.closedAt) : status === 'finalizada' ? updatedAt : null,
+  };
+}
+
+export function sanitizeDemandForClient(doc: ServerDemandDoc): Omit<ServerDemandDoc, 'accessKeyHash'> {
+  const { accessKeyHash: _hidden, ...publicSafe } = doc;
+  return publicSafe;
+}
+
+export function countAttachmentsInEvents(events: ServerDemandEvent[]): number {
+  return events.reduce((acc, ev) => acc + (ev.attachments?.length || 0), 0);
+}
+
+function escapeRegExpServer(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const PROTECTED_INSTITUTION_TERMS_SERVER = new Set([
+  'camblu',
+  'furb',
+  'dce',
+  'reitoria',
+  'pro-reitoria',
+  'coordenacao',
+  'colegiado',
+  'departamento',
+  'diretoria',
+  'ouvidoria',
+  'secimed',
+  'aaarih',
+  'ifmsa',
+  'hospital',
+  'universidade',
+  'centro',
+  'academico',
+  'medicina',
+  'blumenau',
+  'gestao',
+  'instituicao',
+  'curso',
+  'conselho',
+  'secretaria',
+  'comissao',
+]);
+
+function normalizeInstitutionTermServer(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function redactServerText(
+  rawText: string,
+  knownNamesOrEmails: Array<string | null | undefined> = [],
+): string {
+  let out = String(rawText || '').trim();
+  if (!out) return '';
+  out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED]');
+  out = out.replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[REDACTED]');
+  out = out.replace(/(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?(?:9?\d{4}[-.\s]?\d{4})\b/g, '[REDACTED]');
+  for (const candidate of knownNamesOrEmails) {
+    const clean = String(candidate || '').trim();
+    if (clean.length < 3) continue;
+    if (!PROTECTED_INSTITUTION_TERMS_SERVER.has(normalizeInstitutionTermServer(clean))) {
+      out = out.replace(new RegExp(escapeRegExpServer(clean), 'gi'), '[REDACTED]');
+    }
+    for (const part of clean.split(/\s+/)) {
+      if (part.length >= 4 && !PROTECTED_INSTITUTION_TERMS_SERVER.has(normalizeInstitutionTermServer(part))) {
+        out = out.replace(new RegExp(`\\b${escapeRegExpServer(part)}\\b`, 'gi'), '[REDACTED]');
+      }
+    }
+  }
+  return out;
+}
+
+export function buildServerPublicDiaryEntry(doc: ServerDemandDoc): ServerPublicDiaryEntry {
+  const latestFinal = [...doc.events].reverse().find((ev) => ev.type === 'finalizacao');
+  const publicDemandText =
+    doc.publicDemandText?.trim() || redactServerText(doc.message, [doc.senderName, doc.senderEmail]);
+  const publicResolutionText =
+    doc.publicResolutionText !== undefined
+      ? doc.publicResolutionText
+      : latestFinal
+        ? redactServerText(latestFinal.message, [doc.senderName, doc.senderEmail])
+        : null;
+
+  return {
+    id: doc.id,
+    protocolNumber: doc.protocolNumber,
+    topic: doc.topic,
+    subject: doc.subject ? redactServerText(doc.subject, [doc.senderName, doc.senderEmail]) : null,
+    turma: doc.turma || null,
+    status: doc.status,
+    publicDemandText,
+    publicResolutionText: publicResolutionText ? publicResolutionText.trim() : null,
+    publishedAt: doc.publishedAt || doc.updatedAt || doc.createdAt,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+    closedAt: doc.closedAt || null,
+  };
+}

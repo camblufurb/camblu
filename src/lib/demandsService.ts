@@ -1,0 +1,1406 @@
+import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import {
+  countOpenSolicitations,
+  countTotalAttachments,
+  formatProtocolNumber,
+  generateAccessKeyClient,
+  hashAccessKeyClient,
+  MAX_ATTACHMENTS_PER_EVENT,
+  MAX_DEMAND_ATTACHMENT_BYTES,
+  MAX_DEMO_ATTACHMENT_BYTES,
+  MAX_TOTAL_ATTACHMENTS_PER_DEMAND,
+  normalizeAccessKey,
+  normalizeDemand,
+  normalizeProtocolNumber,
+  redactTextForDiary,
+  validateAttachmentFile,
+} from './demands';
+import { logError, logInfo, logWarn } from './logger';
+import type {
+  DemandAttachment,
+  DemandEvent,
+  DemandStatus,
+  DemandSubmission,
+  DemandTopic,
+  SavedAnonymousProtocol,
+  UserProfile,
+} from '../types/domain';
+
+const LOCAL_DEMANDS_KEY = 'camblu.eproc.localDemands.v1';
+const LOCAL_COUNTER_KEY = 'camblu.eproc.localCounter.v1';
+const SAVED_PROTOCOLS_KEY = 'camblu.eproc.savedProtocols.v1';
+export const LOCAL_DEMANDS_CHANGED_EVENT = 'camblu:local-demands-changed';
+
+export interface AnonymousCredentials {
+  protocolNumber: string;
+  accessKey: string;
+}
+
+export interface CreateDemandPayload {
+  topic: DemandTopic;
+  subject?: string;
+  trackingMode: 'account' | 'anonymous';
+  userAllowsPublic?: boolean;
+  senderName?: string;
+  senderEmail?: string;
+  turma?: string;
+  message: string;
+  files?: File[];
+  currentUser?: UserProfile | null;
+}
+
+export interface CreateDemandResult {
+  demand: DemandSubmission;
+  protocolNumber: string;
+  accessKey: string | null;
+  dispatchedEmail: boolean;
+  usedLocalFallback: boolean;
+}
+
+export interface AdminDemandActionPayload {
+  action: 'update' | 'request' | 'finalize';
+  title?: string;
+  message: string;
+  nextStatus?: DemandStatus;
+  requestedItems?: string[];
+  dueDate?: string;
+  notifyEmail?: boolean;
+  publishToDiary?: boolean;
+  publicDemandText?: string;
+  publicResolutionText?: string;
+  files?: File[];
+}
+
+export interface AdminCreateManualDemandPayload {
+  topic: DemandTopic;
+  subject?: string;
+  turma?: string;
+  senderName?: string;
+  senderEmail?: string;
+  anonymous?: boolean;
+  status: DemandStatus;
+  message: string;
+  resolutionMessage?: string;
+  isPublic: boolean;
+  publicDemandText?: string;
+  publicResolutionText?: string;
+}
+
+function isLocalhostRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+function canUseLocalFallback(): boolean {
+  return !isFirebaseConfigured || isLocalhostRuntime();
+}
+
+function notifyLocalDemandsChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOCAL_DEMANDS_CHANGED_EVENT));
+  }
+}
+
+export function readLocalDemands(): DemandSubmission[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_DEMANDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<Partial<DemandSubmission> & { id: string }>;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => normalizeDemand(item));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDemands(list: DemandSubmission[]) {
+  try {
+    localStorage.setItem(LOCAL_DEMANDS_KEY, JSON.stringify(list));
+    notifyLocalDemandsChanged();
+  } catch (err) {
+    logWarn('Demandas', 'Limite de localStorage atingido ao salvar processos locais', err);
+  }
+}
+
+function upsertLocalDemand(demand: DemandSubmission): DemandSubmission[] {
+  const current = readLocalDemands();
+  const idx = current.findIndex((item) => item.id === demand.id);
+  const next = idx === -1 ? [demand, ...current] : current.map((item, i) => (i === idx ? demand : item));
+  writeLocalDemands(next);
+  return next;
+}
+
+function nextLocalProtocolNumber(): string {
+  const year = new Date().getFullYear();
+  let seq = 1;
+  try {
+    const raw = localStorage.getItem(LOCAL_COUNTER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { year?: number; seq?: number }) : {};
+    seq = parsed.year === year && typeof parsed.seq === 'number' ? parsed.seq + 1 : 1;
+    localStorage.setItem(LOCAL_COUNTER_KEY, JSON.stringify({ year, seq }));
+  } catch {
+    seq = Math.floor(Date.now() % 9000) + 1;
+  }
+  return formatProtocolNumber(year, seq);
+}
+
+export function readSavedAnonymousProtocols(): SavedAnonymousProtocol[] {
+  try {
+    const raw = localStorage.getItem(SAVED_PROTOCOLS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedAnonymousProtocol[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAnonymousProtocolLocally(entry: SavedAnonymousProtocol): SavedAnonymousProtocol[] {
+  const normalizedProto = normalizeProtocolNumber(entry.protocolNumber);
+  const normalizedKey = normalizeAccessKey(entry.accessKey);
+  const current = readSavedAnonymousProtocols().filter(
+    (item) => normalizeProtocolNumber(item.protocolNumber) !== normalizedProto,
+  );
+  const next: SavedAnonymousProtocol[] = [
+    {
+      ...entry,
+      protocolNumber: normalizedProto,
+      accessKey: normalizedKey,
+    },
+    ...current,
+  ].slice(0, 12);
+  try {
+    localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function removeSavedAnonymousProtocol(protocolNumber: string): SavedAnonymousProtocol[] {
+  const target = normalizeProtocolNumber(protocolNumber);
+  const next = readSavedAnonymousProtocols().filter(
+    (item) => normalizeProtocolNumber(item.protocolNumber) !== target,
+  );
+  try {
+    localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error(`Não foi possível ler o arquivo "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function tryApiJson<T>(
+  path: string,
+  options: { method?: 'GET' | 'POST'; body?: unknown; includeAuth?: boolean },
+): Promise<{ status: 'ok'; data: T } | { status: 'http_error'; code: number; message: string } | { status: 'unavailable' }> {
+  if (!isFirebaseConfigured) {
+    return { status: 'unavailable' };
+  }
+  try {
+    const headers: Record<string, string> = options.includeAuth
+      ? await getAuthHeaders()
+      : { 'Content-Type': 'application/json' };
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method: options.method || 'POST',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      // Vite SPA fallback in localhost returns text/html for /api/* when Functions aren't proxied
+      if (canUseLocalFallback()) {
+        logWarn('Demandas', `API ${path} indisponível no ambiente local (content-type=${contentType}); usando modo local eProc.`);
+        return { status: 'unavailable' };
+      }
+      return { status: 'http_error', code: res.status, message: `Resposta inesperada do servidor (HTTP ${res.status}).` };
+    }
+
+    const payload = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    if (!res.ok) {
+      if (res.status === 404 && canUseLocalFallback() && !payload?.error) {
+        return { status: 'unavailable' };
+      }
+      return {
+        status: 'http_error',
+        code: res.status,
+        message: payload?.error || `Falha na operação (HTTP ${res.status}).`,
+      };
+    }
+
+    if (!payload) {
+      return { status: 'http_error', code: res.status, message: 'Resposta vazia do servidor.' };
+    }
+    return { status: 'ok', data: payload };
+  } catch (err) {
+    if (canUseLocalFallback()) {
+      logWarn('Demandas', `Falha de rede em ${path} no ambiente local; usando modo local eProc.`, err);
+      return { status: 'unavailable' };
+    }
+    logError('Demandas', `tryApiJson(${path})`, err);
+    return { status: 'http_error', code: 0, message: 'Sem conexão com o servidor. Tente novamente.' };
+  }
+}
+
+async function attachFilesToLocalEvent(params: {
+  demandId: string;
+  eventId: string;
+  files: File[];
+  uploadedBy: 'solicitante' | 'diretoria';
+}): Promise<DemandSubmission> {
+  const list = readLocalDemands();
+  const target = list.find((d) => d.id === params.demandId);
+  if (!target) throw new Error('Processo não encontrado.');
+
+  const newAttachments: DemandAttachment[] = [];
+  for (const file of params.files.slice(0, MAX_ATTACHMENTS_PER_EVENT)) {
+    const check = validateAttachmentFile(file, MAX_DEMO_ATTACHMENT_BYTES);
+    if (!check.ok) throw new Error(check.error);
+    if (countTotalAttachments(target.events) + newAttachments.length >= MAX_TOTAL_ATTACHMENTS_PER_DEMAND) {
+      throw new Error(`Limite máximo de ${MAX_TOTAL_ATTACHMENTS_PER_DEMAND} anexos por processo atingido.`);
+    }
+    const dataUrl = await readFileAsDataUrl(file);
+    newAttachments.push({
+      id: `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      fileName: file.name.slice(0, 120),
+      contentType: check.contentType,
+      sizeBytes: file.size,
+      downloadUrl: dataUrl,
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: params.uploadedBy,
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated: DemandSubmission = {
+    ...target,
+    events: target.events.map((ev) =>
+      ev.id === params.eventId
+        ? { ...ev, attachments: [...(ev.attachments || []), ...newAttachments] }
+        : ev,
+    ),
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+async function uploadEventAttachmentsApi(params: {
+  demandId: string;
+  eventId: string;
+  files: File[];
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<DemandSubmission | null> {
+  let latestDemand: DemandSubmission | null = null;
+  for (const file of params.files.slice(0, MAX_ATTACHMENTS_PER_EVENT)) {
+    const check = validateAttachmentFile(file, MAX_DEMAND_ATTACHMENT_BYTES);
+    if (!check.ok) throw new Error(check.error);
+    const dataUrl = await readFileAsDataUrl(file);
+    const res = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(`/demands/${params.demandId}/attachments`, {
+      method: 'POST',
+      includeAuth: params.includeAuth,
+      body: {
+        eventId: params.eventId,
+        fileName: file.name,
+        contentType: check.contentType,
+        dataBase64: dataUrl,
+        ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
+      },
+    });
+    if (res.status === 'http_error') {
+      throw new Error(res.message);
+    }
+    if (res.status === 'ok') {
+      latestDemand = normalizeDemand(res.data.demand);
+    }
+  }
+  return latestDemand;
+}
+
+export async function createDemandProcess(payload: CreateDemandPayload): Promise<CreateDemandResult> {
+  const files = payload.files || [];
+  for (const file of files.slice(0, MAX_ATTACHMENTS_PER_EVENT)) {
+    const check = validateAttachmentFile(
+      file,
+      isFirebaseConfigured && !isLocalhostRuntime() ? MAX_DEMAND_ATTACHMENT_BYTES : MAX_DEMAND_ATTACHMENT_BYTES,
+    );
+    if (!check.ok) throw new Error(check.error);
+  }
+
+  const isAnonymous = payload.trackingMode === 'anonymous';
+  logInfo('Demandas', 'Autuando processo eProc', { topic: payload.topic, trackingMode: payload.trackingMode });
+
+  const apiRes = await tryApiJson<{
+    ok: boolean;
+    id: string;
+    protocolNumber: string;
+    accessKey: string | null;
+    eventId: string;
+    dispatchedEmail: boolean;
+    demand: DemandSubmission;
+  }>('/demands/send', {
+    method: 'POST',
+    includeAuth: !isAnonymous,
+    body: {
+      topic: payload.topic,
+      subject: payload.subject?.trim() || undefined,
+      trackingMode: payload.trackingMode,
+      anonymous: isAnonymous,
+      userAllowsPublic: Boolean(payload.userAllowsPublic),
+      senderName: isAnonymous ? undefined : payload.senderName?.trim(),
+      senderEmail: isAnonymous ? undefined : payload.senderEmail?.trim(),
+      turma: payload.turma?.trim() || undefined,
+      message: payload.message.trim(),
+    },
+  });
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+
+  if (apiRes.status === 'ok') {
+    let finalDemand = normalizeDemand(apiRes.data.demand);
+    if (files.length > 0 && apiRes.data.eventId) {
+      const updated = await uploadEventAttachmentsApi({
+        demandId: finalDemand.id,
+        eventId: apiRes.data.eventId,
+        files,
+        includeAuth: !isAnonymous,
+        creds:
+          isAnonymous && apiRes.data.accessKey
+            ? { protocolNumber: apiRes.data.protocolNumber, accessKey: apiRes.data.accessKey }
+            : undefined,
+      });
+      if (updated) finalDemand = updated;
+    }
+    return {
+      demand: finalDemand,
+      protocolNumber: apiRes.data.protocolNumber,
+      accessKey: apiRes.data.accessKey,
+      dispatchedEmail: Boolean(apiRes.data.dispatchedEmail),
+      usedLocalFallback: false,
+    };
+  }
+
+  // Local dev / Demo fallback
+  if (!isAnonymous && !payload.currentUser) {
+    throw new Error('Faça login com sua Conta Google ou selecione o envio anônimo.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const id = `dem-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const protocolNumber = nextLocalProtocolNumber();
+  const accessKey = isAnonymous ? generateAccessKeyClient() : null;
+  const accessKeyHash = accessKey ? await hashAccessKeyClient(protocolNumber, accessKey) : undefined;
+  const initialEventId = `evt-${Date.now().toString(36)}-1`;
+  const confidential = payload.topic === 'CAMBLU Mulher';
+
+  const initialEvent: DemandEvent = {
+    id: initialEventId,
+    sequence: 1,
+    type: 'abertura',
+    authorRole: 'solicitante',
+    authorLabel: isAnonymous
+      ? 'Solicitante (Anônimo)'
+      : payload.senderName?.trim() || payload.currentUser?.name || payload.currentUser?.email || 'Solicitante',
+    title: confidential ? 'Autuação Sigilosa — CAMBLU Mulher' : 'Autuação da Demanda',
+    message: payload.message.trim(),
+    resultingStatus: 'recebida',
+    createdAt: nowIso,
+  };
+
+  let created: DemandSubmission = normalizeDemand({
+    id,
+    protocolNumber,
+    accessKeyHash,
+    accessKeyDemo: accessKey || undefined,
+    topic: payload.topic,
+    subject: payload.subject?.trim() || undefined,
+    status: 'recebida',
+    trackingMode: payload.trackingMode,
+    ownerUid: isAnonymous ? null : payload.currentUser?.uid || null,
+    senderName: isAnonymous ? null : payload.senderName?.trim() || payload.currentUser?.name || null,
+    senderEmail: isAnonymous ? null : payload.senderEmail?.trim() || payload.currentUser?.email || null,
+    turma: payload.turma?.trim() || null,
+    anonymous: isAnonymous,
+    confidential,
+    userAllowsPublic: Boolean(payload.userAllowsPublic),
+    isPublic: false,
+    publicDemandText: null,
+    publicResolutionText: null,
+    publishedAt: null,
+    message: payload.message.trim(),
+    events: [initialEvent],
+    pendingRequestCount: 0,
+    revisionCount: 0,
+    evaluation: null,
+    dispatchedEmail: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    closedAt: null,
+  });
+
+  upsertLocalDemand(created);
+
+  if (files.length > 0) {
+    created = await attachFilesToLocalEvent({
+      demandId: created.id,
+      eventId: initialEventId,
+      files,
+      uploadedBy: 'solicitante',
+    });
+  }
+
+  return {
+    demand: created,
+    protocolNumber,
+    accessKey,
+    dispatchedEmail: false,
+    usedLocalFallback: true,
+  };
+}
+
+export async function lookupDemandByProtocol(params: {
+  protocolNumber: string;
+  accessKey?: string;
+  currentUser?: UserProfile | null;
+  isAdmin?: boolean;
+  knownDemands?: DemandSubmission[];
+}): Promise<DemandSubmission> {
+  const normalizedProto = normalizeProtocolNumber(params.protocolNumber);
+  const normalizedKey = params.accessKey ? normalizeAccessKey(params.accessKey) : '';
+
+  if (!normalizedProto || normalizedProto.length < 6) {
+    throw new Error('Informe um número de protocolo válido (ex.: CAMBLU-2026-0001).');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>('/demands/lookup', {
+    method: 'POST',
+    includeAuth: Boolean(params.currentUser),
+    body: {
+      protocolNumber: normalizedProto,
+      accessKey: normalizedKey || undefined,
+    },
+  });
+
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+  if (apiRes.status === 'http_error') {
+    // Also check local dev store if on localhost before throwing 404
+    if (canUseLocalFallback()) {
+      const localMatch = await findLocalDemandWithAuth(
+        normalizedProto,
+        normalizedKey,
+        params.currentUser,
+        params.isAdmin,
+        params.knownDemands,
+      );
+      if (localMatch) return localMatch;
+    }
+    throw new Error(apiRes.message);
+  }
+
+  const found = await findLocalDemandWithAuth(
+    normalizedProto,
+    normalizedKey,
+    params.currentUser,
+    params.isAdmin,
+    params.knownDemands,
+  );
+  if (!found) {
+    throw new Error('Protocolo não encontrado ou chave de acesso inválida.');
+  }
+  return found;
+}
+
+async function findLocalDemandWithAuth(
+  normalizedProto: string,
+  normalizedKey: string,
+  currentUser?: UserProfile | null,
+  isAdmin?: boolean,
+  knownDemands?: DemandSubmission[],
+): Promise<DemandSubmission | null> {
+  const pool = [...readLocalDemands(), ...(knownDemands || [])];
+  const target = pool.find((d) => normalizeProtocolNumber(d.protocolNumber) === normalizedProto);
+  if (!target) return null;
+
+  if (isAdmin) return normalizeDemand(target);
+  if (target.trackingMode === 'account') {
+    if (currentUser && target.ownerUid === currentUser.uid) {
+      return normalizeDemand(target);
+    }
+    throw new Error(
+      'Este protocolo está vinculado a uma Conta Google. Faça login com a conta utilizada na abertura para consultá-lo.',
+    );
+  }
+
+  if (!normalizedKey) {
+    throw new Error('Informe a Chave de Acesso recebida no comprovante do protocolo anônimo.');
+  }
+  const candidateHash = await hashAccessKeyClient(target.protocolNumber, normalizedKey);
+  if (
+    (target.accessKeyHash && target.accessKeyHash === candidateHash) ||
+    (target.accessKeyDemo && normalizeAccessKey(target.accessKeyDemo) === normalizedKey)
+  ) {
+    return normalizeDemand(target);
+  }
+  return null;
+}
+
+export async function respondToDemand(params: {
+  demand: DemandSubmission;
+  message: string;
+  inReplyToEventId?: string;
+  files?: File[];
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<DemandSubmission> {
+  const cleanMsg = params.message.trim();
+  if (cleanMsg.length < 2) {
+    throw new Error('Escreva sua resposta ou observação antes de enviar.');
+  }
+
+  const files = params.files || [];
+  const apiRes = await tryApiJson<{ ok: boolean; eventId: string; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/respond`,
+    {
+      method: 'POST',
+      includeAuth: params.includeAuth,
+      body: {
+        message: cleanMsg,
+        inReplyToEventId: params.inReplyToEventId || undefined,
+        ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+
+  if (apiRes.status === 'ok') {
+    let updated = normalizeDemand(apiRes.data.demand);
+    if (files.length > 0 && apiRes.data.eventId) {
+      const withFiles = await uploadEventAttachmentsApi({
+        demandId: updated.id,
+        eventId: apiRes.data.eventId,
+        files,
+        creds: params.creds,
+        includeAuth: params.includeAuth,
+      });
+      if (withFiles) updated = withFiles;
+    }
+    return updated;
+  }
+
+  // Local fallback
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  if (base.status === 'finalizada') {
+    throw new Error('Este protocolo está finalizado. Solicite revisão para reabri-lo.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const eventId = `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const openSols = base.events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled);
+  const replyTarget =
+    params.inReplyToEventId && openSols.some((ev) => ev.id === params.inReplyToEventId)
+      ? params.inReplyToEventId
+      : openSols.length === 1
+        ? openSols[0].id
+        : undefined;
+
+  const updatedEvents = base.events.map((ev) => {
+    if (ev.type === 'solicitacao' && !ev.requestFulfilled) {
+      if (replyTarget ? ev.id === replyTarget : openSols.length > 0 && !params.inReplyToEventId) {
+        return { ...ev, requestFulfilled: true };
+      }
+    }
+    return ev;
+  });
+
+  const nextSeq = (updatedEvents[updatedEvents.length - 1]?.sequence || updatedEvents.length) + 1;
+  const replyEvent: DemandEvent = {
+    id: eventId,
+    sequence: nextSeq,
+    type: 'resposta_usuario',
+    authorRole: 'solicitante',
+    authorLabel: base.anonymous ? 'Solicitante (Anônimo)' : base.senderName || base.senderEmail || 'Solicitante',
+    title: replyTarget ? 'Resposta à Solicitação da Diretoria' : 'Manifestação do Solicitante',
+    message: cleanMsg,
+    inReplyToEventId: replyTarget,
+    resultingStatus: 'respondida_usuario',
+    createdAt: nowIso,
+  };
+
+  const finalEvents = [...updatedEvents, replyEvent];
+  let updated: DemandSubmission = {
+    ...base,
+    events: finalEvents,
+    status: 'respondida_usuario',
+    pendingRequestCount: countOpenSolicitations(finalEvents),
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+
+  if (files.length > 0) {
+    updated = await attachFilesToLocalEvent({
+      demandId: updated.id,
+      eventId,
+      files,
+      uploadedBy: 'solicitante',
+    });
+  }
+  return updated;
+}
+
+export async function evaluateDemandProcess(params: {
+  demand: DemandSubmission;
+  rating: number;
+  comment?: string;
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<DemandSubmission> {
+  const safeRating = Math.round(params.rating);
+  if (safeRating < 1 || safeRating > 5) {
+    throw new Error('Escolha uma nota de 1 a 5 estrelas.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/evaluate`,
+    {
+      method: 'POST',
+      includeAuth: params.includeAuth,
+      body: {
+        rating: safeRating,
+        comment: params.comment?.trim() || undefined,
+        ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  if (base.status !== 'finalizada') throw new Error('Protocolo precisa estar finalizado para avaliação.');
+  if (base.evaluation) throw new Error('Este protocolo já foi avaliado.');
+
+  const nowIso = new Date().toISOString();
+  const cleanComment = params.comment?.trim() || undefined;
+  const evaluation = { rating: safeRating, comment: cleanComment, submittedAt: nowIso };
+  const nextSeq = (base.events[base.events.length - 1]?.sequence || base.events.length) + 1;
+  const evalEvent: DemandEvent = {
+    id: `evt-${Date.now().toString(36)}-eval`,
+    sequence: nextSeq,
+    type: 'avaliacao',
+    authorRole: 'solicitante',
+    authorLabel: base.anonymous ? 'Solicitante (Anônimo)' : base.senderName || base.senderEmail || 'Solicitante',
+    title: `Avaliação Registrada (${safeRating}/5)`,
+    message: cleanComment || `Atendimento avaliado com nota ${safeRating} de 5.`,
+    resultingStatus: 'finalizada',
+    createdAt: nowIso,
+  };
+
+  const updated: DemandSubmission = {
+    ...base,
+    evaluation,
+    events: [...base.events, evalEvent],
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+export async function reopenDemandForRevision(params: {
+  demand: DemandSubmission;
+  comment: string;
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<DemandSubmission> {
+  const cleanComment = params.comment.trim();
+  if (cleanComment.length < 10) {
+    throw new Error('Descreva o motivo do pedido de revisão com pelo menos 10 caracteres.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/reopen`,
+    {
+      method: 'POST',
+      includeAuth: params.includeAuth,
+      body: {
+        comment: cleanComment,
+        ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  if (base.status !== 'finalizada') throw new Error('Apenas protocolos finalizados podem ser reabertos.');
+
+  const nowIso = new Date().toISOString();
+  const nextRevision = (base.revisionCount || 0) + 1;
+  const nextSeq = (base.events[base.events.length - 1]?.sequence || base.events.length) + 1;
+  const revEvent: DemandEvent = {
+    id: `evt-${Date.now().toString(36)}-rev`,
+    sequence: nextSeq,
+    type: 'revisao',
+    authorRole: 'solicitante',
+    authorLabel: base.anonymous ? 'Solicitante (Anônimo)' : base.senderName || base.senderEmail || 'Solicitante',
+    title: `Pedido de Revisão #${nextRevision} (Reabertura)`,
+    message: cleanComment,
+    resultingStatus: 'em_revisao',
+    createdAt: nowIso,
+  };
+
+  const updated: DemandSubmission = {
+    ...base,
+    status: 'em_revisao',
+    revisionCount: nextRevision,
+    closedAt: null,
+    evaluation: null,
+    events: [...base.events, revEvent],
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+export async function dispatchAdminDemandAction(
+  demand: DemandSubmission,
+  payload: AdminDemandActionPayload,
+): Promise<{ demand: DemandSubmission; notifiedByEmail: boolean }> {
+  const cleanMsg = payload.message.trim();
+  if (cleanMsg.length < 3) {
+    throw new Error('Escreva o texto da movimentação antes de enviar.');
+  }
+
+  const files = payload.files || [];
+  const apiRes = await tryApiJson<{
+    ok: boolean;
+    eventId: string;
+    notifiedByEmail: boolean;
+    demand: DemandSubmission;
+  }>(`/demands/${demand.id}/admin-action`, {
+    method: 'POST',
+    includeAuth: true,
+    body: {
+      action: payload.action,
+      title: payload.title?.trim() || undefined,
+      message: cleanMsg,
+      nextStatus: payload.nextStatus,
+      requestedItems: payload.requestedItems,
+      dueDate: payload.dueDate || undefined,
+      notifyEmail: Boolean(payload.notifyEmail),
+      ...(typeof payload.publishToDiary === 'boolean' ? { publishToDiary: payload.publishToDiary } : {}),
+      ...(payload.publicDemandText !== undefined ? { publicDemandText: payload.publicDemandText } : {}),
+      ...(payload.publicResolutionText !== undefined ? { publicResolutionText: payload.publicResolutionText } : {}),
+    },
+  });
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+
+  if (apiRes.status === 'ok') {
+    let updated = normalizeDemand(apiRes.data.demand);
+    if (files.length > 0 && apiRes.data.eventId) {
+      const withFiles = await uploadEventAttachmentsApi({
+        demandId: updated.id,
+        eventId: apiRes.data.eventId,
+        files,
+        includeAuth: true,
+      });
+      if (withFiles) updated = withFiles;
+    }
+    return { demand: updated, notifiedByEmail: Boolean(apiRes.data.notifiedByEmail) };
+  }
+
+  // Local fallback
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === demand.id) || demand;
+  const nowIso = new Date().toISOString();
+  const eventId = `evt-${Date.now().toString(36)}-adm`;
+
+  const resolvedStatus: DemandStatus =
+    payload.action === 'request'
+      ? 'aguardando_usuario'
+      : payload.action === 'finalize'
+        ? 'finalizada'
+        : payload.nextStatus && payload.nextStatus !== 'finalizada'
+          ? payload.nextStatus
+          : 'em_analise';
+
+  const priorEvents =
+    payload.action === 'finalize'
+      ? base.events.map((ev) => (ev.type === 'solicitacao' ? { ...ev, requestFulfilled: true } : ev))
+      : base.events;
+
+  const nextSeq = (priorEvents[priorEvents.length - 1]?.sequence || priorEvents.length) + 1;
+  const cleanItems = payload.requestedItems?.map((s) => s.trim()).filter(Boolean);
+  const title =
+    payload.title?.trim() ||
+    (payload.action === 'request'
+      ? 'Solicitação de Documentos / Informações'
+      : payload.action === 'finalize'
+        ? 'Despacho Final e Conclusão'
+        : 'Atualização de Tramitação');
+
+  const adminEvent: DemandEvent = {
+    id: eventId,
+    sequence: nextSeq,
+    type: payload.action === 'request' ? 'solicitacao' : payload.action === 'finalize' ? 'finalizacao' : 'atualizacao',
+    authorRole: 'diretoria',
+    authorLabel: base.confidential ? 'CAMBLU Mulher (Gestão)' : 'Diretoria CAMBLU',
+    title,
+    message: cleanMsg,
+    requestedItems: cleanItems && cleanItems.length > 0 ? cleanItems : undefined,
+    dueDate: payload.dueDate || undefined,
+    requestFulfilled: payload.action === 'request' ? false : undefined,
+    resultingStatus: resolvedStatus,
+    notifiedByEmail: false,
+    createdAt: nowIso,
+  };
+
+  const nextEvents = [...priorEvents, adminEvent];
+  const nextIsPublic =
+    typeof payload.publishToDiary === 'boolean' ? payload.publishToDiary : Boolean(base.isPublic);
+  const nextPubDemand = nextIsPublic
+    ? payload.publicDemandText?.trim() ||
+      base.publicDemandText ||
+      redactTextForDiary(base.message, [base.senderName, base.senderEmail])
+    : base.publicDemandText || null;
+  const nextPubRes = nextIsPublic
+    ? payload.publicResolutionText?.trim() ||
+      (payload.action === 'finalize'
+        ? redactTextForDiary(cleanMsg, [base.senderName, base.senderEmail])
+        : base.publicResolutionText || null)
+    : base.publicResolutionText || null;
+
+  let updated: DemandSubmission = {
+    ...base,
+    status: resolvedStatus,
+    events: nextEvents,
+    pendingRequestCount: countOpenSolicitations(nextEvents),
+    closedAt: payload.action === 'finalize' ? nowIso : null,
+    isPublic: nextIsPublic,
+    publicDemandText: nextPubDemand,
+    publicResolutionText: nextPubRes,
+    publishedAt: nextIsPublic ? base.publishedAt || nowIso : null,
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+
+  if (files.length > 0) {
+    updated = await attachFilesToLocalEvent({
+      demandId: updated.id,
+      eventId,
+      files,
+      uploadedBy: 'diretoria',
+    });
+  }
+
+  return { demand: updated, notifiedByEmail: false };
+}
+
+export async function adminCreateManualDemand(
+  payload: AdminCreateManualDemandPayload,
+): Promise<DemandSubmission> {
+  const cleanMessage = payload.message.trim();
+  if (cleanMessage.length < 5) {
+    throw new Error('Descreva a demanda com pelo menos 5 caracteres.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>('/demands/admin-create', {
+    method: 'POST',
+    includeAuth: true,
+    body: {
+      ...payload,
+      message: cleanMessage,
+      resolutionMessage: payload.resolutionMessage?.trim() || undefined,
+    },
+  });
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  // Local fallback
+  const nowIso = new Date().toISOString();
+  const id = `dem-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const protocolNumber = nextLocalProtocolNumber();
+  const isAnon = Boolean(payload.anonymous) || (!payload.senderName?.trim() && !payload.senderEmail?.trim());
+  const cleanName = isAnon ? null : payload.senderName?.trim() || null;
+  const cleanEmail = isAnon ? null : payload.senderEmail?.trim() || null;
+  const confidential = payload.topic === 'CAMBLU Mulher';
+
+  const events: DemandEvent[] = [
+    {
+      id: `evt-${Date.now().toString(36)}-m1`,
+      sequence: 1,
+      type: 'abertura',
+      authorRole: 'diretoria',
+      authorLabel: confidential ? 'CAMBLU Mulher (Registro Interno)' : 'Diretoria CAMBLU (Registro Manual)',
+      title: 'Autuação Manual pela Gestão',
+      message: cleanMessage,
+      resultingStatus: payload.status === 'finalizada' ? 'em_analise' : payload.status,
+      createdAt: nowIso,
+    },
+  ];
+
+  const cleanResolution = payload.resolutionMessage?.trim() || '';
+  if (payload.status === 'finalizada') {
+    events.push({
+      id: `evt-${Date.now().toString(36)}-m2`,
+      sequence: 2,
+      type: 'finalizacao',
+      authorRole: 'diretoria',
+      authorLabel: confidential ? 'CAMBLU Mulher (Gestão)' : 'Diretoria CAMBLU',
+      title: 'Demanda resolvida',
+      message: cleanResolution || 'Demanda registrada como resolvida pela gestão do CAMBLU.',
+      resultingStatus: 'finalizada',
+      createdAt: nowIso,
+    });
+  }
+
+  const publish = Boolean(payload.isPublic);
+  const created = normalizeDemand({
+    id,
+    protocolNumber,
+    topic: payload.topic,
+    subject: payload.subject?.trim() || undefined,
+    status: payload.status,
+    trackingMode: 'anonymous',
+    ownerUid: null,
+    senderName: cleanName,
+    senderEmail: cleanEmail,
+    turma: payload.turma?.trim() || null,
+    anonymous: isAnon,
+    confidential,
+    userAllowsPublic: publish,
+    isPublic: publish,
+    publicDemandText: publish
+      ? payload.publicDemandText?.trim() || redactTextForDiary(cleanMessage, [cleanName, cleanEmail])
+      : null,
+    publicResolutionText: publish
+      ? payload.publicResolutionText?.trim() ||
+        (payload.status === 'finalizada'
+          ? redactTextForDiary(cleanResolution || 'Demanda resolvida pela gestão do CAMBLU.', [cleanName, cleanEmail])
+          : null)
+      : null,
+    publishedAt: publish ? nowIso : null,
+    message: cleanMessage,
+    events,
+    pendingRequestCount: 0,
+    revisionCount: 0,
+    evaluation: null,
+    dispatchedEmail: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    closedAt: payload.status === 'finalizada' ? nowIso : null,
+  });
+
+  upsertLocalDemand(created);
+  return created;
+}
+
+export async function updateDemandDiaryPublication(params: {
+  demand: DemandSubmission;
+  isPublic: boolean;
+  publicDemandText?: string;
+  publicResolutionText?: string | null;
+}): Promise<DemandSubmission> {
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/diary`,
+    {
+      method: 'POST',
+      includeAuth: true,
+      body: {
+        isPublic: params.isPublic,
+        publicDemandText: params.publicDemandText,
+        publicResolutionText: params.publicResolutionText,
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  const nowIso = new Date().toISOString();
+  const nextPubDemand =
+    params.publicDemandText?.trim() ||
+    base.publicDemandText ||
+    redactTextForDiary(base.message, [base.senderName, base.senderEmail]);
+  const nextPubRes =
+    params.publicResolutionText === null
+      ? null
+      : params.publicResolutionText !== undefined
+        ? params.publicResolutionText.trim() || null
+        : base.publicResolutionText || null;
+
+  const updated: DemandSubmission = {
+    ...base,
+    isPublic: params.isPublic,
+    publicDemandText: params.isPublic ? nextPubDemand : base.publicDemandText || null,
+    publicResolutionText: params.isPublic ? nextPubRes : base.publicResolutionText || null,
+    publishedAt: params.isPublic ? base.publishedAt || nowIso : null,
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+export async function updateDemandPublicConsent(params: {
+  demand: DemandSubmission;
+  userAllowsPublic: boolean;
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<DemandSubmission> {
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/public-consent`,
+    {
+      method: 'POST',
+      includeAuth: params.includeAuth,
+      body: {
+        userAllowsPublic: params.userAllowsPublic,
+        ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  const updated: DemandSubmission = {
+    ...base,
+    userAllowsPublic: params.userAllowsPublic,
+    updatedAt: new Date().toISOString(),
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+export async function fetchDemandAttachmentBlob(params: {
+  demandId: string;
+  attachment: DemandAttachment;
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<Blob> {
+  if (params.attachment.downloadUrl) {
+    const res = await fetch(params.attachment.downloadUrl);
+    if (!res.ok) throw new Error(`Falha ao carregar "${params.attachment.fileName}".`);
+    return res.blob();
+  }
+
+  const headers = params.includeAuth ? await getAuthHeaders() : { 'Content-Type': 'application/json' };
+  const res = await fetch(
+    `${API_BASE_URL}/demands/${encodeURIComponent(params.demandId)}/attachments/${encodeURIComponent(params.attachment.id)}/download`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(
+        params.creds
+          ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey }
+          : {},
+      ),
+    },
+  );
+
+  if (!res.ok) {
+    const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errPayload.error || `Não foi possível baixar "${params.attachment.fileName}".`);
+  }
+
+  return res.blob();
+}
+
+export async function openDemandAttachment(params: {
+  demandId: string;
+  attachment: DemandAttachment;
+  creds?: AnonymousCredentials;
+  includeAuth: boolean;
+}): Promise<void> {
+  const blob = await fetchDemandAttachmentBlob(params);
+  triggerBlobOpen(blob, params.attachment.fileName);
+}
+
+// ============================================================================
+// PIN de 6 dígitos do CAMBLU Mulher (/back) + Recuperação via camblufurb@gmail.com
+// ============================================================================
+const LOCAL_MULHER_PIN_KEY = 'camblu.eproc.mulherPin.v1';
+
+interface LocalMulherPinRecord {
+  pinHash: string;
+  recoveryCodeHash?: string;
+  recoveryExpiresAt?: string;
+}
+
+function readLocalMulherPin(): LocalMulherPinRecord | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_MULHER_PIN_KEY);
+    return raw ? (JSON.parse(raw) as LocalMulherPinRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalMulherPin(rec: LocalMulherPinRecord) {
+  try {
+    localStorage.setItem(LOCAL_MULHER_PIN_KEY, JSON.stringify(rec));
+  } catch {
+    // ignore
+  }
+}
+
+async function hashPinClient(pin: string): Promise<string> {
+  return hashAccessKeyClient('CAMBLU-MULHER-PIN', pin);
+}
+
+export async function getCambluMulherPinStatus(): Promise<{ configured: boolean }> {
+  const apiRes = await tryApiJson<{ ok: boolean; configured: boolean }>('/demands/mulher-pin/status', {
+    method: 'GET',
+    includeAuth: true,
+  });
+  if (apiRes.status === 'ok') {
+    return { configured: Boolean(apiRes.data.configured) };
+  }
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  const local = readLocalMulherPin();
+  return { configured: Boolean(local?.pinHash) };
+}
+
+export async function setupCambluMulherPin(params: {
+  pin: string;
+  currentPin?: string;
+}): Promise<void> {
+  const cleanPin = params.pin.trim();
+  if (!/^\d{6}$/.test(cleanPin)) {
+    throw new Error('O PIN deve ter exatamente 6 dígitos numéricos.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean }>('/demands/mulher-pin/setup', {
+    method: 'POST',
+    includeAuth: true,
+    body: {
+      pin: cleanPin,
+      ...(params.currentPin ? { currentPin: params.currentPin.trim() } : {}),
+    },
+  });
+  if (apiRes.status === 'ok') return;
+  if (apiRes.status === 'http_error') throw new Error(apiRes.message);
+
+  const local = readLocalMulherPin();
+  if (local?.pinHash) {
+    const curHash = await hashPinClient((params.currentPin || '').trim());
+    if (curHash !== local.pinHash) {
+      throw new Error('PIN atual incorreto.');
+    }
+  }
+  writeLocalMulherPin({ pinHash: await hashPinClient(cleanPin) });
+}
+
+export async function verifyCambluMulherPin(pin: string): Promise<boolean> {
+  const cleanPin = pin.trim();
+  if (!/^\d{6}$/.test(cleanPin)) {
+    throw new Error('Informe um PIN de 6 dígitos numéricos.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; verified: boolean }>('/demands/mulher-pin/verify', {
+    method: 'POST',
+    includeAuth: true,
+    body: { pin: cleanPin },
+  });
+  if (apiRes.status === 'ok') return Boolean(apiRes.data.verified);
+  if (apiRes.status === 'http_error') throw new Error(apiRes.message);
+
+  const local = readLocalMulherPin();
+  if (!local?.pinHash) {
+    throw new Error('Nenhum PIN cadastrado ainda.');
+  }
+  const candidateHash = await hashPinClient(cleanPin);
+  if (candidateHash !== local.pinHash) {
+    throw new Error('PIN incorreto.');
+  }
+  return true;
+}
+
+export async function requestCambluMulherPinRecovery(): Promise<{
+  sentTo: string;
+  demoRecoveryCode?: string;
+}> {
+  const apiRes = await tryApiJson<{ ok: boolean; sentTo: string }>('/demands/mulher-pin/recover', {
+    method: 'POST',
+    includeAuth: true,
+    body: {},
+  });
+  if (apiRes.status === 'ok') {
+    return { sentTo: apiRes.data.sentTo };
+  }
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+
+  const demoCode = String(Math.floor(100000 + Math.random() * 900000));
+  const local = readLocalMulherPin() || { pinHash: '' };
+  writeLocalMulherPin({
+    ...local,
+    recoveryCodeHash: await hashPinClient(demoCode),
+    recoveryExpiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+  });
+  return { sentTo: 'camblufurb@gmail.com', demoRecoveryCode: demoCode };
+}
+
+export async function resetCambluMulherPinWithCode(params: {
+  recoveryCode: string;
+  newPin: string;
+}): Promise<void> {
+  const cleanCode = params.recoveryCode.trim();
+  const cleanPin = params.newPin.trim();
+  if (!/^\d{6}$/.test(cleanCode) || !/^\d{6}$/.test(cleanPin)) {
+    throw new Error('Informe o código de 6 dígitos e o novo PIN de 6 dígitos.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean }>('/demands/mulher-pin/reset', {
+    method: 'POST',
+    includeAuth: true,
+    body: { recoveryCode: cleanCode, newPin: cleanPin },
+  });
+  if (apiRes.status === 'ok') return;
+  if (apiRes.status === 'http_error') throw new Error(apiRes.message);
+
+  const local = readLocalMulherPin();
+  if (!local?.recoveryCodeHash || !local.recoveryExpiresAt) {
+    throw new Error('Solicite um código de recuperação primeiro.');
+  }
+  if (new Date(local.recoveryExpiresAt).getTime() < Date.now()) {
+    throw new Error('Código de recuperação expirado.');
+  }
+  if ((await hashPinClient(cleanCode)) !== local.recoveryCodeHash) {
+    throw new Error('Código de recuperação inválido.');
+  }
+  writeLocalMulherPin({ pinHash: await hashPinClient(cleanPin) });
+}
+
+export async function redactDiaryTextsWithAi(params: {
+  subject?: string;
+  demandText: string;
+  resolutionText: string;
+  events?: Array<{
+    sequence?: number;
+    type?: string;
+    title?: string;
+    message?: string;
+    authorRole?: string;
+    createdAt?: string;
+  }>;
+  knownNames?: Array<string | null | undefined>;
+}): Promise<{ redactedDemandText: string; redactedResolutionText: string; usedAi: boolean }> {
+  const cleanKnown = (params.knownNames || []).map((s) => String(s || '').trim()).filter(Boolean);
+  const cleanEvents = (params.events || []).slice(0, 30).map((ev, idx) => ({
+    sequence: ev.sequence ?? idx + 1,
+    type: ev.type || '',
+    title: ev.title || '',
+    message: (ev.message || '').slice(0, 800),
+    authorRole: ev.authorRole || '',
+    createdAt: ev.createdAt || '',
+  }));
+
+  const apiRes = await tryApiJson<{
+    ok: boolean;
+    redactedDemandText: string;
+    redactedResolutionText: string;
+    usedAi: boolean;
+  }>('/demands/redact-ai', {
+    method: 'POST',
+    includeAuth: true,
+    body: {
+      subject: params.subject || '',
+      demandText: params.demandText,
+      resolutionText: params.resolutionText,
+      events: cleanEvents,
+      knownNames: cleanKnown,
+    },
+  });
+
+  if (apiRes.status === 'ok') {
+    return {
+      redactedDemandText: apiRes.data.redactedDemandText,
+      redactedResolutionText: apiRes.data.redactedResolutionText,
+      usedAi: Boolean(apiRes.data.usedAi),
+    };
+  }
+
+  const autosFallback = cleanEvents
+    .map((ev) => `#${ev.sequence} (${ev.title || ev.type}): ${ev.message}`.trim())
+    .join(' | ');
+  const fallbackDemand = [
+    params.subject ? `Assunto: ${params.subject}.` : '',
+    params.demandText,
+    autosFallback ? `Autos do processo: ${autosFallback}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return {
+    redactedDemandText: redactTextForDiary(fallbackDemand, cleanKnown),
+    redactedResolutionText: redactTextForDiary(params.resolutionText, cleanKnown),
+    usedAi: false,
+  };
+}
+
+function triggerBlobOpen(blob: Blob, fileName: string) {
+  const objectUrl = URL.createObjectURL(blob);
+  const win = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}

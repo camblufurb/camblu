@@ -34,7 +34,7 @@ import { TransparencyPage } from './pages/TransparencyPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { EditaisPage } from './pages/EditaisPage';
 import { DemandsPage } from './pages/DemandsPage';
-import { CambluMulherPage } from './pages/CambluMulherPage';
+import { OfficialDiaryPage } from './pages/OfficialDiaryPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { Icon } from './components/Icon';
 
@@ -165,7 +165,9 @@ export function App() {
                     <Route path="/calendario" element={<CalendarPage />} />
                     <Route path="/editais" element={<EditaisPage />} />
                     <Route path="/demandas" element={<DemandsPage />} />
-                    <Route path="/camblu-mulher" element={<CambluMulherPage />} />
+                    <Route path="/demandas/:protocolo" element={<DemandsPage />} />
+                    <Route path="/diario-oficial" element={<OfficialDiaryPage />} />
+                    <Route path="/camblu-mulher" element={<Navigate to="/demandas?aba=mulher" replace />} />
                     <Route path="/privacidade" element={<PrivacyPolicyPage />} />
                     <Route path="/politica-de-privacidade" element={<Navigate to="/privacidade" replace />} />
                     <Route path="/back/*" element={<AdminBackPage />} />

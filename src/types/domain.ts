@@ -430,6 +430,11 @@ export interface DemandSubmission {
   turma?: string | null;
   anonymous: boolean;
   confidential: boolean;
+  userAllowsPublic?: boolean;
+  isPublic?: boolean;
+  publicDemandText?: string | null;
+  publicResolutionText?: string | null;
+  publishedAt?: string | null;
   message: string;
   events: DemandEvent[];
   pendingRequestCount: number;
@@ -442,6 +447,21 @@ export interface DemandSubmission {
   // Local/demo-only fields (never persisted to Firestore)
   accessKeyHash?: string;
   accessKeyDemo?: string;
+}
+
+export interface PublicDiaryEntry {
+  id: string;
+  protocolNumber: string;
+  topic: DemandTopic;
+  subject?: string | null;
+  turma?: string | null;
+  status: DemandStatus;
+  publicDemandText: string;
+  publicResolutionText?: string | null;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string | null;
 }
 
 export interface SavedAnonymousProtocol {

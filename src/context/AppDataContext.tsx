@@ -5,7 +5,7 @@ import { db, isFirebaseConfigured } from '../lib/firebase';
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
-import { normalizeDemand } from '../lib/demands';
+import { buildPublicDiaryEntry, normalizeDemand } from '../lib/demands';
 import { LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
 import {
   fetchGoogleSheetAuditCsvs,
@@ -27,6 +27,7 @@ import type {
   EditalItem,
   GestaoTerm,
   LigaAcademica,
+  PublicDiaryEntry,
   ShopOrder,
   ShopProduct,
   Ticket,
@@ -50,6 +51,7 @@ interface AppDataState {
   gestoes: GestaoTerm[];
   ligas: LigaAcademica[];
   demands: DemandSubmission[];
+  publicDiary: PublicDiaryEntry[];
   clubPromotions: ClubPromotion[];
 }
 
@@ -240,6 +242,13 @@ const DEFAULT_DEMO_DEMANDS: DemandSubmission[] = [
     turma: '63',
     anonymous: false,
     confidential: false,
+    userAllowsPublic: true,
+    isPublic: true,
+    publicDemandText:
+      'Solicitação de esclarecimento sobre o horário de funcionamento da Sala de Coworking no Edifício Cristina durante a semana de provas.',
+    publicResolutionText:
+      'A Sala de Coworking funciona das 7h30 às 22h de segunda a sexta-feira. Na semana de provas também disponibilizamos café e extensão de horário mediante aviso prévio no grupo de representantes.',
+    publishedAt: '2026-11-11T16:20:00.000Z',
     message: 'Qual o horário de funcionamento da Sala de Coworking no Edifício Cristina durante a semana de provas?',
     events: [
       {
@@ -302,6 +311,7 @@ const INITIAL_STATE: AppDataState = {
   gestoes: GESTOES_SEED,
   ligas: LIGAS_SEED,
   demands: DEFAULT_DEMO_DEMANDS,
+  publicDiary: [],
   clubPromotions: [],
 };
 
@@ -406,7 +416,10 @@ function loadState(): AppDataState {
       ...(parsed.transparencyMeta || {}),
       spreadsheetUrl: parsed.transparencyMeta?.spreadsheetUrl ?? TRANSPARENCY_META_SEED.spreadsheetUrl,
     };
-    return { ...INITIAL_STATE, ...parsed, events, tickets, ligas, products, gestoes, transparencyMeta };
+    const demands = Array.isArray(parsed.demands) && parsed.demands.length > 0
+      ? parsed.demands.map((d) => normalizeDemand(d))
+      : DEFAULT_DEMO_DEMANDS;
+    return { ...INITIAL_STATE, ...parsed, events, tickets, ligas, products, gestoes, transparencyMeta, demands };
   } catch {
     return INITIAL_STATE;
   }
@@ -416,8 +429,20 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const { isAdmin, allDemoUsers, profile } = useAuth();
   const [state, setState] = useState<AppDataState>(loadState);
   const [fbAdminMembers, setFbAdminMembers] = useState<UserProfile[]>([]);
+  const [localDemands, setLocalDemands] = useState<DemandSubmission[]>(() => readLocalDemands());
+  const [fbMyDemands, setFbMyDemands] = useState<DemandSubmission[]>([]);
   const lastAutoSyncUrlRef = useRef<string | null>(null);
   const backgroundAiAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    const syncLocal = () => setLocalDemands(readLocalDemands());
+    window.addEventListener(LOCAL_DEMANDS_CHANGED_EVENT, syncLocal);
+    window.addEventListener('storage', syncLocal);
+    return () => {
+      window.removeEventListener(LOCAL_DEMANDS_CHANGED_EVENT, syncLocal);
+      window.removeEventListener('storage', syncLocal);
+    };
+  }, []);
 
   const persistDoc = useCallback(async (colName: string, id: string, data: object) => {
     if (isFirebaseConfigured && db) {
@@ -828,6 +853,21 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
     unsubs.push(unsubPublicMeta);
 
+    const unsubPublicDiary = onSnapshot(
+      collection(db, 'publicDiary'),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot "publicDiary" recebido', { size: snap.size });
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<PublicDiaryEntry, 'id'>) }))
+          .sort((a, b) => (b.publishedAt || b.updatedAt).localeCompare(a.publishedAt || a.updatedAt));
+        setState((prev) => ({ ...prev, publicDiary: list }));
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura de publicDiary aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubPublicDiary);
+
     return () => unsubs.forEach((u) => u());
   }, []);
 
@@ -855,7 +895,21 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     bindAdminCol('tickets', 'tickets');
     bindAdminCol('certificates', 'certificates');
     bindAdminCol('orders', 'orders');
-    bindAdminCol('demands', 'demands');
+
+    const unsubAdminDemands = onSnapshot(
+      collection(db, 'demands'),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot admin "demands" recebido', { size: snap.size });
+        const list = snap.docs
+          .map((d) => normalizeDemand({ id: d.id, ...(d.data() as Partial<DemandSubmission>) }))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        setState((prev) => ({ ...prev, demands: list }));
+      },
+      (err) => {
+        logError('Firestore', 'AppDataContext.onSnapshot(demands admin)', err);
+      },
+    );
+    unsubs.push(unsubAdminDemands);
 
     const unsubMeta = onSnapshot(
       doc(db, 'transparencyMeta', 'config'),
@@ -915,7 +969,25 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     bindUserQuery(query(collection(db, 'certificates'), where('ownerUid', '==', profile.uid)), 'certificates');
     bindUserQuery(query(collection(db, 'orders'), where('buyerUid', '==', profile.uid)), 'orders');
 
-    return () => unsubs.forEach((u) => u());
+    const unsubMyDemands = onSnapshot(
+      query(collection(db, 'demands'), where('ownerUid', '==', profile.uid)),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot usuário "demands" recebido', { size: snap.size });
+        const list = snap.docs
+          .map((d) => normalizeDemand({ id: d.id, ...(d.data() as Partial<DemandSubmission>) }))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        setFbMyDemands(list);
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura direta de demands do usuário aguardando deploy das novas regras', err);
+      },
+    );
+    unsubs.push(unsubMyDemands);
+
+    return () => {
+      setFbMyDemands([]);
+      unsubs.forEach((u) => u());
+    };
   }, [profile?.uid, isAdmin]);
 
   const upsertArray = <T extends { id: string }>(arr: T[], item: T): T[] => {
@@ -926,8 +998,58 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     return copy;
   };
 
+  const mergedAllDemands = isFirebaseConfigured
+    ? isAdmin
+      ? mergeDemandsLists(state.demands, localDemands)
+      : mergeDemandsLists(fbMyDemands, localDemands)
+    : mergeDemandsLists(localDemands, state.demands);
+
+  const myDemands = profile?.uid
+    ? mergedAllDemands.filter((d) => d.trackingMode === 'account' && d.ownerUid === profile.uid)
+    : [];
+
+  const localPublicDiary: PublicDiaryEntry[] = mergedAllDemands
+    .filter((d) => d.isPublic)
+    .map((d) => buildPublicDiaryEntry(d));
+
+  const mergedPublicDiary = (() => {
+    const byId = new Map<string, PublicDiaryEntry>();
+    for (const item of state.publicDiary) {
+      byId.set(item.id, item);
+    }
+    for (const localItem of localPublicDiary) {
+      const prev = byId.get(localItem.id);
+      if (!prev || localItem.updatedAt >= prev.updatedAt) {
+        byId.set(localItem.id, localItem);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.publishedAt || b.updatedAt).localeCompare(a.publishedAt || a.updatedAt),
+    );
+  })();
+
+  const upsertDemandLocal = useCallback((demand: DemandSubmission) => {
+    const normalized = normalizeDemand(demand);
+    setState((p) => ({
+      ...p,
+      demands: upsertArray(p.demands, normalized),
+      publicDiary: normalized.isPublic
+        ? upsertArray(p.publicDiary, buildPublicDiaryEntry(normalized))
+        : p.publicDiary.filter((item) => item.id !== normalized.id),
+    }));
+    setFbMyDemands((prev) => {
+      if (normalized.trackingMode === 'account' && normalized.ownerUid && normalized.ownerUid === profile?.uid) {
+        return upsertArray(prev, normalized);
+      }
+      return prev;
+    });
+  }, [profile?.uid]);
+
   const value: AppDataContextValue = {
     ...state,
+    demands: mergedAllDemands,
+    publicDiary: mergedPublicDiary,
+    myDemands,
     adminMembers: isFirebaseConfigured ? fbAdminMembers : allDemoUsers,
     saveEvent: async (event) => {
       setState((p) => ({ ...p, events: upsertArray(p.events, event) }));
@@ -1044,9 +1166,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await persistDoc('ligas', liga.id, liga);
     },
     addDemand: async (demand) => {
-      setState((p) => ({ ...p, demands: [demand, ...p.demands] }));
-      await persistDoc('demands', demand.id, demand);
+      const normalized = normalizeDemand(demand);
+      setState((p) => ({ ...p, demands: upsertArray(p.demands, normalized) }));
+      await persistDoc('demands', normalized.id, normalized);
     },
+    upsertDemandLocal,
     saveClubPromotion: async (promo) => {
       setState((p) => ({ ...p, clubPromotions: upsertArray(p.clubPromotions, promo) }));
       await persistDoc('clubPromotions', promo.id, promo);
@@ -1062,6 +1186,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     },
     resetDemoData: () => {
       localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem('camblu.eproc.localDemands.v1');
+      localStorage.removeItem('camblu.eproc.localCounter.v1');
+      setLocalDemands([]);
       setState(INITIAL_STATE);
     },
   };

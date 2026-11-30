@@ -100,7 +100,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
     { to: '/gestoes', label: t('nav.gestoes'), icon: 'groups' },
     { to: '/transparencia', label: t('nav.transparency'), icon: 'monitoring' },
     { to: '/demandas', label: t('nav.demands'), icon: 'support_agent' },
-    { to: '/camblu-mulher', label: t('nav.cambluMulher'), icon: 'shield_with_heart' },
+    { to: '/diario-oficial', label: t('nav.officialDiary'), icon: 'newspaper' },
   ];
 
   const drawerSections = [
@@ -421,8 +421,10 @@ export function Layout({ children, userSlot }: LayoutProps) {
               <ul style={{ display: 'grid', gap: '0.35rem', padding: 0, listStyle: 'none', fontSize: '0.88rem' }}>
                 <li><Link to="/secimed/anais-secimed">Anais SECIMED (ISSN 3086-612X)</Link></li>
                 <li><Link to="/editais">Editais (E-PAF, E-PAATC, E-PAFLIEC)</Link></li>
-                <li><Link to="/demandas">Enviar Demanda / Ajuda</Link></li>
-                <li><Link to="/camblu-mulher">CAMBLU Mulher</Link></li>
+                <li><Link to="/demandas">Demandas & CAMBLU Mulher</Link></li>
+                <li><Link to="/diario-oficial">Diário Oficial (Resoluções)</Link></li>
+                <li><Link to="/demandas?aba=acompanhar">Acompanhar Protocolo (eProc)</Link></li>
+                <li><Link to="/demandas?aba=mulher">Acolhimento CAMBLU Mulher</Link></li>
                 <li><Link to="/privacidade">Política de Privacidade</Link></li>
                 <li>
                   <a href="mailto:camblufurb@gmail.com">camblufurb@gmail.com</a>

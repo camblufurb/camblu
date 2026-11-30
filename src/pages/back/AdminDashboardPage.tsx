@@ -293,10 +293,14 @@ export function AdminDashboardPage() {
               </strong>
             </div>
             <div className="m3-card m3-card--tonal" style={{ padding: '1rem' }}>
-              <span className="admin-kpi-label">Demandas Recebidas</span>
+              <span className="admin-kpi-label">Processos eProc / Demandas</span>
               <strong className="admin-kpi-value">{demands.length}</strong>
+              <span className="text-muted" style={{ fontSize: '0.78rem', display: 'block', marginBlockEnd: '0.2rem' }}>
+                {demands.filter((d) => d.status !== 'finalizada').length} em aberto ·{' '}
+                {demands.filter((d) => d.status === 'em_revisao').length} em revisão
+              </span>
               <Link to="/back/demandas" style={{ fontSize: '0.82rem', color: 'var(--camblu-action-blue)' }}>
-                Ver registro completo
+                Abrir central eProc
               </Link>
             </div>
           </div>

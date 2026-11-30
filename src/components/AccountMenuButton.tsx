@@ -218,6 +218,10 @@ export function AccountMenuButton() {
           <Icon name="receipt_long" size={20} />
           <span>Compras na Lojinha</span>
         </Link>
+        <Link to="/demandas?aba=acompanhar" className="dropdown-item" onClick={() => setMenuOpen(false)}>
+          <Icon name="folder_managed" size={20} />
+          <span>{t('nav.myDemands')}</span>
+        </Link>
         <Link to="/certificados" className="dropdown-item" onClick={() => setMenuOpen(false)}>
           <Icon name="workspace_premium" size={20} />
           <span>{t('nav.certificates')}</span>

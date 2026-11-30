@@ -175,6 +175,15 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
     indexable: true,
   },
   {
+    path: '/diario-oficial',
+    title: 'Diário Oficial — Resoluções Públicas | CAMBLU',
+    description:
+      'Registro público das demandas e resoluções selecionadas e anonimizadas pela diretoria do CAMBLU (Medicina FURB).',
+    priority: '0.7',
+    changefreq: 'weekly',
+    indexable: true,
+  },
+  {
     path: '/camblu-mulher',
     title: 'CAMBLU Mulher — Acolhimento e Sigilo | Medicina FURB',
     description:
@@ -236,6 +245,11 @@ const NON_INDEXABLE_PREFIXES: Array<{ prefix: string; title: string; description
     prefix: '/meus-pedidos',
     title: 'Meus Pedidos da Lojinha | CAMBLU',
     description: 'Acompanhe seus pedidos e retiradas na Lojinha Oficial CAMBLU.',
+  },
+  {
+    prefix: '/demandas/',
+    title: 'Consulta de Protocolo eProc | CAMBLU',
+    description: 'Acompanhamento privado de processo eletrônico estudantil no CAMBLU.',
   },
   {
     prefix: '/back',

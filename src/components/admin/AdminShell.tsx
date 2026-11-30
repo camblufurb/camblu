@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAppData } from '../../context/AppDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { ADMIN_EMAIL } from '../../lib/firebase';
+import { DEMAND_STATUS_META } from '../../lib/demands';
 import { Icon } from '../Icon';
 import { useToast } from '../ToastProvider';
 
@@ -36,7 +37,7 @@ const ROUTE_LABELS: Record<string, string> = {
 
 export function AdminShell() {
   const { profile, isAdmin, isDemoMode, signInWithGoogle } = useAuth();
-  const { resetDemoData, events, orders, products } = useAppData();
+  const { resetDemoData, events, orders, products, demands } = useAppData();
   const { notify } = useToast();
   const location = useLocation();
   const [railOpen, setRailOpen] = useState(false);
@@ -108,6 +109,7 @@ export function AdminShell() {
   }
 
   const pendingOrdersCount = orders.filter((o) => !o.delivered).length;
+  const pendingDemandsCount = demands.filter((d) => DEMAND_STATUS_META[d.status]?.needsAdminAction).length;
   const lowStockCount = products.reduce(
     (acc, p) => acc + p.sizes.filter((s) => p.active && s.stock <= 5).length,
     0,
@@ -263,7 +265,7 @@ export function AdminShell() {
             </NavLink>
             <NavLink to="/back/demandas" className="admin-rail-link">
               <Icon name="support_agent" size={19} />
-              <span>Demandas</span>
+              <span>Demandas{pendingDemandsCount > 0 ? ` (${pendingDemandsCount})` : ''}</span>
             </NavLink>
           </div>
         </aside>

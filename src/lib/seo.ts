@@ -136,17 +136,24 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
   },
   {
     path: '/demandas',
-    title: 'Demandas & Ouvidoria Discente | CAMBLU',
+    title: 'Demandas, Ouvidoria eProc & CAMBLU Mulher | CAMBLU',
     description:
-      'Canal oficial para envio de solicitações de turma, dúvidas, sugestões ou demandas acadêmicas à diretoria do CAMBLU, com opção anônima.',
+      'Central unificada de demandas estudantis, ouvidoria com acompanhamento estilo eProc (por conta Google ou protocolo anônimo) e canal sigiloso CAMBLU Mulher.',
+    indexable: true,
+  },
+  {
+    path: '/diario-oficial',
+    title: 'Diário Oficial — Resoluções Públicas | CAMBLU',
+    description:
+      'Registro público das demandas e resoluções selecionadas e anonimizadas pela diretoria do CAMBLU (Medicina FURB).',
     indexable: true,
   },
   {
     path: '/camblu-mulher',
-    title: 'CAMBLU Mulher — Acolhimento e Representatividade | Medicina FURB',
+    title: 'CAMBLU Mulher — Acolhimento e Sigilo | Medicina FURB',
     description:
-      'Coletivo feminino do CAMBLU dedicado ao acolhimento, suporte e encaminhamento seguro e sigiloso de demandas das estudantes da MEDFURB.',
-    indexable: true,
+      'Canal acolhedor e sigiloso integrado à Central de Demandas do CAMBLU com rede de apoio e acompanhamento seguro por protocolo.',
+    indexable: false,
   },
   {
     path: '/certificados',
@@ -203,6 +210,11 @@ const NON_INDEXABLE_PREFIXES: Array<{ prefix: string; title: string; description
     prefix: '/meus-pedidos',
     title: 'Meus Pedidos da Lojinha | CAMBLU',
     description: 'Acompanhe seus pedidos e retiradas na Lojinha Oficial CAMBLU.',
+  },
+  {
+    prefix: '/demandas/',
+    title: 'Consulta de Protocolo eProc | CAMBLU',
+    description: 'Acompanhamento privado de processo eletrônico estudantil no CAMBLU.',
   },
   {
     prefix: '/back',

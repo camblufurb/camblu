@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
@@ -47,6 +47,7 @@ import {
 } from './enrollmentVerifier.js';
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
+  buildServerPublicDiaryEntry,
   countAttachmentsInEvents,
   formatProtocolNumber,
   generateAccessKeyServer,
@@ -57,6 +58,7 @@ import {
   normalizeAccessKey,
   normalizeProtocolNumber,
   normalizeStoredDemand,
+  redactServerText,
   sanitizeAttachmentFileName,
   sanitizeDemandForClient,
   VALID_DEMAND_STATUSES,
@@ -69,7 +71,7 @@ import {
   type ServerDemandStatus,
   type ServerDemandTopic,
 } from './demands.js';
-import type { GeminiAuthInput } from './geminiClient.js';
+import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
 initializeApp();
 const db = getFirestore();
@@ -2046,11 +2048,12 @@ async function resolveDemandCaller(
 
 // 8.1 — Autuação (Abertura) de Demanda / CAMBLU Mulher
 app.post('/api/demands/send', async (req, res) => {
-  const { topic, subject, trackingMode, anonymous, senderName, senderEmail, turma, message } = req.body as {
+  const { topic, subject, trackingMode, anonymous, userAllowsPublic, senderName, senderEmail, turma, message } = req.body as {
     topic?: string;
     subject?: string;
     trackingMode?: 'account' | 'anonymous';
     anonymous?: boolean;
+    userAllowsPublic?: boolean;
     senderName?: string;
     senderEmail?: string;
     turma?: string;
@@ -2144,6 +2147,11 @@ app.post('/api/demands/send', async (req, res) => {
         turma: cleanTurma,
         anonymous: resolvedMode === 'anonymous',
         confidential: isConfidential,
+        userAllowsPublic: Boolean(userAllowsPublic),
+        isPublic: false,
+        publicDemandText: null,
+        publicResolutionText: null,
+        publishedAt: null,
         message: cleanMessage,
         events: [initialEvent],
         pendingRequestCount: 0,
@@ -2828,7 +2836,18 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
   }
 
   const demandId = String(req.params.id || '').trim();
-  const { action, title, message, nextStatus, requestedItems, dueDate, notifyEmail } = req.body as {
+  const {
+    action,
+    title,
+    message,
+    nextStatus,
+    requestedItems,
+    dueDate,
+    notifyEmail,
+    publishToDiary,
+    publicDemandText,
+    publicResolutionText,
+  } = req.body as {
     action?: 'update' | 'request' | 'finalize';
     title?: string;
     message?: string;
@@ -2836,6 +2855,9 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
     requestedItems?: string[];
     dueDate?: string;
     notifyEmail?: boolean;
+    publishToDiary?: boolean;
+    publicDemandText?: string;
+    publicResolutionText?: string;
   };
 
   if (!action || !['update', 'request', 'finalize'].includes(action)) {
@@ -2927,12 +2949,29 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
       const pendingRequestCount = nextEvents.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
       const closedAt = action === 'finalize' ? nowIso : null;
 
+      const nextIsPublic = typeof publishToDiary === 'boolean' ? publishToDiary : Boolean(fresh.isPublic);
+      const cleanPubDemand =
+        typeof publicDemandText === 'string' && publicDemandText.trim()
+          ? publicDemandText.trim().slice(0, 4000)
+          : fresh.publicDemandText || redactServerText(fresh.message, [fresh.senderName, fresh.senderEmail]);
+      const cleanPubRes =
+        typeof publicResolutionText === 'string' && publicResolutionText.trim()
+          ? publicResolutionText.trim().slice(0, 4000)
+          : action === 'finalize'
+            ? redactServerText(cleanMessage, [fresh.senderName, fresh.senderEmail])
+            : fresh.publicResolutionText || null;
+      const nextPublishedAt = nextIsPublic ? fresh.publishedAt || nowIso : null;
+
       updatedDemand = {
         ...fresh,
         status: resolvedStatus,
         events: nextEvents,
         pendingRequestCount,
         closedAt,
+        isPublic: nextIsPublic,
+        publicDemandText: nextIsPublic ? cleanPubDemand : fresh.publicDemandText || null,
+        publicResolutionText: nextIsPublic ? cleanPubRes : fresh.publicResolutionText || null,
+        publishedAt: nextPublishedAt,
         updatedAt: nowIso,
       };
 
@@ -2941,8 +2980,19 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
         events: nextEvents,
         pendingRequestCount,
         closedAt,
+        isPublic: nextIsPublic,
+        publicDemandText: updatedDemand.publicDemandText,
+        publicResolutionText: updatedDemand.publicResolutionText,
+        publishedAt: nextPublishedAt,
         updatedAt: nowIso,
       });
+
+      const diaryRef = db.collection('publicDiary').doc(demandId);
+      if (nextIsPublic) {
+        tx.set(diaryRef, buildServerPublicDiaryEntry(updatedDemand));
+      } else {
+        tx.delete(diaryRef);
+      }
     });
 
     let notifiedByEmail = false;
@@ -3004,6 +3054,613 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
       message: (err as Error)?.message,
     });
     res.status(500).json({ error: (err as Error)?.message || 'Não foi possível registrar a movimentação.' });
+  }
+});
+
+// 8.10 — Cadastro manual de demanda pela Diretoria (/back) com opção de Diário Oficial
+app.post('/api/demands/admin-create', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode cadastrar demandas manualmente.' });
+    return;
+  }
+
+  const {
+    topic,
+    subject,
+    turma,
+    senderName,
+    senderEmail,
+    anonymous,
+    status,
+    message,
+    resolutionMessage,
+    isPublic,
+    publicDemandText,
+    publicResolutionText,
+  } = req.body as {
+    topic?: string;
+    subject?: string;
+    turma?: string;
+    senderName?: string;
+    senderEmail?: string;
+    anonymous?: boolean;
+    status?: ServerDemandStatus;
+    message?: string;
+    resolutionMessage?: string;
+    isPublic?: boolean;
+    publicDemandText?: string;
+    publicResolutionText?: string;
+  };
+
+  if (!topic || !VALID_DEMAND_TOPICS.includes(topic as ServerDemandTopic) || !message || message.trim().length < 5) {
+    res.status(400).json({ error: 'Tópico ou descrição inválidos (mínimo 5 caracteres).' });
+    return;
+  }
+
+  const typedTopic = topic as ServerDemandTopic;
+  const isConfidential = typedTopic === 'CAMBLU Mulher';
+  const isAnon = Boolean(anonymous) || (!senderName?.trim() && !senderEmail?.trim());
+  const cleanSenderName = isAnon ? null : sanitizeHeaderString(senderName, 140) || null;
+  const cleanSenderEmail = isAnon ? null : sanitizeHeaderString(senderEmail, 160).toLowerCase() || null;
+  const cleanSubject = sanitizeHeaderString(subject, 140) || null;
+  const cleanTurma = sanitizeHeaderString(turma, 16).replace(/\D+/g, '') || null;
+  const cleanMessage = message.trim().slice(0, 4000);
+  const resolvedStatus: ServerDemandStatus =
+    status && VALID_DEMAND_STATUSES.includes(status) ? status : 'recebida';
+  const cleanResolution = String(resolutionMessage || '').trim().slice(0, 4000);
+
+  const nowIso = new Date().toISOString();
+  const year = new Date().getFullYear();
+  const id = `dem-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+
+  try {
+    const counterRef = db.collection('systemCounters').doc(`demands_${year}`);
+    const demandRef = db.collection('demands').doc(id);
+    let createdDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const counterSnap = await tx.get(counterRef);
+      const nextSeq = ((counterSnap.data()?.seq as number | undefined) || 0) + 1;
+      const protocolNumber = formatProtocolNumber(year, nextSeq);
+
+      const events: ServerDemandEvent[] = [
+        {
+          id: `evt-${randomUUID().slice(0, 10)}`,
+          sequence: 1,
+          type: 'abertura',
+          authorRole: 'diretoria',
+          authorLabel: isConfidential ? 'CAMBLU Mulher (Registro Interno)' : 'Diretoria CAMBLU (Registro Manual)',
+          title: 'Autuação Manual pela Gestão',
+          message: cleanMessage,
+          resultingStatus: resolvedStatus === 'finalizada' ? 'em_analise' : resolvedStatus,
+          createdAt: nowIso,
+        },
+      ];
+
+      if (resolvedStatus === 'finalizada') {
+        events.push({
+          id: `evt-${randomUUID().slice(0, 10)}`,
+          sequence: 2,
+          type: 'finalizacao',
+          authorRole: 'diretoria',
+          authorLabel: isConfidential ? 'CAMBLU Mulher (Gestão)' : 'Diretoria CAMBLU',
+          title: 'Demanda resolvida',
+          message: cleanResolution || 'Demanda registrada como resolvida pela gestão do CAMBLU.',
+          resultingStatus: 'finalizada',
+          createdAt: nowIso,
+        });
+      }
+
+      const publish = Boolean(isPublic);
+      const cleanPubDemand =
+        typeof publicDemandText === 'string' && publicDemandText.trim()
+          ? publicDemandText.trim().slice(0, 4000)
+          : redactServerText(cleanMessage, [cleanSenderName, cleanSenderEmail]);
+      const cleanPubRes =
+        typeof publicResolutionText === 'string' && publicResolutionText.trim()
+          ? publicResolutionText.trim().slice(0, 4000)
+          : resolvedStatus === 'finalizada'
+            ? redactServerText(cleanResolution || 'Demanda resolvida pela gestão do CAMBLU.', [
+                cleanSenderName,
+                cleanSenderEmail,
+              ])
+            : null;
+
+      createdDemand = {
+        id,
+        protocolNumber,
+        accessKeyHash: null,
+        topic: typedTopic,
+        subject: cleanSubject,
+        status: resolvedStatus,
+        trackingMode: 'anonymous',
+        ownerUid: null,
+        senderName: cleanSenderName,
+        senderEmail: cleanSenderEmail,
+        turma: cleanTurma,
+        anonymous: isAnon,
+        confidential: isConfidential,
+        userAllowsPublic: publish,
+        isPublic: publish,
+        publicDemandText: publish ? cleanPubDemand : null,
+        publicResolutionText: publish ? cleanPubRes : null,
+        publishedAt: publish ? nowIso : null,
+        message: cleanMessage,
+        events,
+        pendingRequestCount: 0,
+        revisionCount: 0,
+        evaluation: null,
+        dispatchedEmail: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        closedAt: resolvedStatus === 'finalizada' ? nowIso : null,
+      };
+
+      tx.set(counterRef, { seq: nextSeq, year, updatedAt: nowIso }, { merge: true });
+      tx.set(demandRef, createdDemand);
+
+      if (publish) {
+        tx.set(db.collection('publicDiary').doc(id), buildServerPublicDiaryEntry(createdDemand));
+      }
+    });
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(createdDemand) });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/admin-create', {
+      origin: 'functions -> /api/demands/admin-create',
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível cadastrar a demanda manualmente.' });
+  }
+});
+
+// 8.11 — Publicar, editar redação [REDACTED] ou remover processo do Diário Oficial (/back)
+app.post('/api/demands/:id/diary', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode gerenciar o Diário Oficial.' });
+    return;
+  }
+
+  const demandId = String(req.params.id || '').trim();
+  const { isPublic, publicDemandText, publicResolutionText } = req.body as {
+    isPublic?: boolean;
+    publicDemandText?: string;
+    publicResolutionText?: string | null;
+  };
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const nowIso = new Date().toISOString();
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(demandRef);
+      if (!snap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(snap.id, snap.data()!);
+
+      const nextIsPublic = Boolean(isPublic);
+      const nextPubDemand =
+        typeof publicDemandText === 'string' && publicDemandText.trim()
+          ? publicDemandText.trim().slice(0, 4000)
+          : fresh.publicDemandText || redactServerText(fresh.message, [fresh.senderName, fresh.senderEmail]);
+      const nextPubRes =
+        publicResolutionText === null
+          ? null
+          : typeof publicResolutionText === 'string'
+            ? publicResolutionText.trim().slice(0, 4000) || null
+            : fresh.publicResolutionText || null;
+
+      updatedDemand = {
+        ...fresh,
+        isPublic: nextIsPublic,
+        publicDemandText: nextIsPublic ? nextPubDemand : fresh.publicDemandText || null,
+        publicResolutionText: nextIsPublic ? nextPubRes : fresh.publicResolutionText || null,
+        publishedAt: nextIsPublic ? fresh.publishedAt || nowIso : null,
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        isPublic: nextIsPublic,
+        publicDemandText: updatedDemand.publicDemandText,
+        publicResolutionText: updatedDemand.publicResolutionText,
+        publishedAt: updatedDemand.publishedAt,
+        updatedAt: nowIso,
+      });
+
+      const diaryRef = db.collection('publicDiary').doc(demandId);
+      if (nextIsPublic) {
+        tx.set(diaryRef, buildServerPublicDiaryEntry(updatedDemand));
+      } else {
+        tx.delete(diaryRef);
+      }
+    });
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(updatedDemand) });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/diary', {
+      origin: 'functions -> /api/demands/:id/diary',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Não foi possível atualizar o Diário Oficial.' });
+  }
+});
+
+// 8.12 — Solicitante autoriza ou revoga consentimento de publicação anônima no Diário Oficial
+app.post('/api/demands/:id/public-consent', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const { userAllowsPublic, protocolNumber, accessKey } = req.body as {
+    userAllowsPublic?: boolean;
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role || role === 'admin') {
+      res.status(403).json({ error: 'Apenas o solicitante pode alterar esta preferência.' });
+      return;
+    }
+
+    const nextConsent = Boolean(userAllowsPublic);
+    const nowIso = new Date().toISOString();
+    await demandRef.update({ userAllowsPublic: nextConsent, updatedAt: nowIso });
+
+    const updated: ServerDemandDoc = {
+      ...demand,
+      userAllowsPublic: nextConsent,
+      updatedAt: nowIso,
+    };
+    res.json({ ok: true, demand: sanitizeDemandForClient(updated) });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/public-consent', {
+      origin: 'functions -> /api/demands/:id/public-consent',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível atualizar a preferência de visibilidade.' });
+  }
+});
+
+// ============================================================================
+// 8.13 — PIN de 6 dígitos do CAMBLU Mulher (/back) + Recuperação via camblufurb@gmail.com
+// ============================================================================
+function hashMulherPinServer(pin: string): string {
+  return createHash('sha256').update(`camblu-mulher-pin:v1:${pin}`).digest('hex');
+}
+
+function verifyMulherPinHash(pin: string, storedHash: unknown): boolean {
+  if (typeof storedHash !== 'string' || storedHash.length !== 64) return false;
+  try {
+    const a = Buffer.from(hashMulherPinServer(pin), 'hex');
+    const b = Buffer.from(storedHash, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+app.get('/api/demands/mulher-pin/status', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode consultar o PIN do CAMBLU Mulher.' });
+    return;
+  }
+  try {
+    const snap = await db.collection('systemSecrets').doc('cambluMulherPin').get();
+    const configured = Boolean(snap.exists && typeof snap.data()?.pinHash === 'string');
+    res.json({ ok: true, configured });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em GET /api/demands/mulher-pin/status', err);
+    res.status(500).json({ error: 'Não foi possível verificar o status do PIN.' });
+  }
+});
+
+app.post('/api/demands/mulher-pin/setup', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode cadastrar ou alterar o PIN.' });
+    return;
+  }
+  const { pin, currentPin } = req.body as { pin?: string; currentPin?: string };
+  const cleanPin = String(pin || '').trim();
+  if (!/^\d{6}$/.test(cleanPin)) {
+    res.status(400).json({ error: 'O PIN deve conter exatamente 6 dígitos numéricos.' });
+    return;
+  }
+
+  try {
+    const ref = db.collection('systemSecrets').doc('cambluMulherPin');
+    const snap = await ref.get();
+    const existingHash = snap.exists ? snap.data()?.pinHash : null;
+
+    if (existingHash) {
+      const cleanCurrent = String(currentPin || '').trim();
+      if (!/^\d{6}$/.test(cleanCurrent) || !verifyMulherPinHash(cleanCurrent, existingHash)) {
+        res.status(403).json({ error: 'PIN atual incorreto.' });
+        return;
+      }
+    }
+
+    await ref.set(
+      {
+        pinHash: hashMulherPinServer(cleanPin),
+        updatedAt: new Date().toISOString(),
+        recoveryCodeHash: FieldValue.delete(),
+        recoveryExpiresAt: FieldValue.delete(),
+      },
+      { merge: true },
+    );
+
+    res.json({ ok: true, configured: true });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/setup', err);
+    res.status(500).json({ error: 'Não foi possível salvar o PIN do CAMBLU Mulher.' });
+  }
+});
+
+app.post('/api/demands/mulher-pin/verify', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+    return;
+  }
+  const { pin } = req.body as { pin?: string };
+  const cleanPin = String(pin || '').trim();
+  if (!/^\d{6}$/.test(cleanPin)) {
+    res.status(400).json({ error: 'Informe um PIN de 6 dígitos numéricos.' });
+    return;
+  }
+
+  try {
+    const snap = await db.collection('systemSecrets').doc('cambluMulherPin').get();
+    const existingHash = snap.exists ? snap.data()?.pinHash : null;
+    if (!existingHash) {
+      res.status(400).json({ error: 'Nenhum PIN cadastrado ainda. Cadastre um PIN de 6 dígitos primeiro.' });
+      return;
+    }
+    if (!verifyMulherPinHash(cleanPin, existingHash)) {
+      res.status(403).json({ error: 'PIN incorreto.' });
+      return;
+    }
+    res.json({ ok: true, verified: true });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/verify', err);
+    res.status(500).json({ error: 'Falha ao verificar o PIN.' });
+  }
+});
+
+app.post('/api/demands/mulher-pin/recover', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+    return;
+  }
+
+  try {
+    const recoveryCode = String(randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    await db
+      .collection('systemSecrets')
+      .doc('cambluMulherPin')
+      .set(
+        {
+          recoveryCodeHash: hashMulherPinServer(recoveryCode),
+          recoveryExpiresAt: expiresAt,
+          recoveryRequestedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      );
+
+    const sent = await sendDemandEmail({
+      to: ADMIN_EMAIL,
+      subject: '[CAMBLU Mulher] Código de recuperação de PIN (/back)',
+      text: [
+        'Foi solicitada a recuperação do PIN de acesso aos relatos sigilosos do CAMBLU Mulher no painel /back.',
+        '',
+        `Código de verificação (válido por 15 minutos): ${recoveryCode}`,
+        '',
+        'Se você não solicitou esta recuperação, ignore este e-mail.',
+      ].join('\n'),
+    });
+
+    if (!sent) {
+      res.status(500).json({ error: `Não foi possível enviar o e-mail de recuperação para ${ADMIN_EMAIL}.` });
+      return;
+    }
+
+    res.json({ ok: true, sentTo: ADMIN_EMAIL });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/recover', err);
+    res.status(500).json({ error: 'Falha ao enviar código de recuperação.' });
+  }
+});
+
+app.post('/api/demands/mulher-pin/reset', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+    return;
+  }
+
+  const { recoveryCode, newPin } = req.body as { recoveryCode?: string; newPin?: string };
+  const cleanCode = String(recoveryCode || '').trim();
+  const cleanPin = String(newPin || '').trim();
+
+  if (!/^\d{6}$/.test(cleanCode) || !/^\d{6}$/.test(cleanPin)) {
+    res.status(400).json({ error: 'Informe o código de 6 dígitos enviado por e-mail e o novo PIN de 6 dígitos.' });
+    return;
+  }
+
+  try {
+    const ref = db.collection('systemSecrets').doc('cambluMulherPin');
+    const snap = await ref.get();
+    const data = snap.exists ? snap.data() : null;
+    if (!data?.recoveryCodeHash || !data?.recoveryExpiresAt) {
+      res.status(400).json({ error: 'Nenhuma recuperação ativa. Solicite um novo código para camblufurb@gmail.com.' });
+      return;
+    }
+
+    if (new Date(String(data.recoveryExpiresAt)).getTime() < Date.now()) {
+      res.status(400).json({ error: 'Código de recuperação expirado. Solicite um novo código.' });
+      return;
+    }
+
+    if (!verifyMulherPinHash(cleanCode, data.recoveryCodeHash)) {
+      res.status(403).json({ error: 'Código de recuperação inválido.' });
+      return;
+    }
+
+    await ref.set(
+      {
+        pinHash: hashMulherPinServer(cleanPin),
+        updatedAt: new Date().toISOString(),
+        recoveryCodeHash: FieldValue.delete(),
+        recoveryExpiresAt: FieldValue.delete(),
+      },
+      { merge: true },
+    );
+
+    res.json({ ok: true, configured: true });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/reset', err);
+    res.status(500).json({ error: 'Não foi possível redefinir o PIN.' });
+  }
+});
+
+// 8.14 — Geração de publicação (síntese do processo, autos e resolução com [REDACTED]) via IA (gemini-flash-lite-latest)
+app.post('/api/demands/redact-ai', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode gerar publicações por IA.' });
+    return;
+  }
+
+  const { subject, demandText, resolutionText, events, knownNames } = req.body as {
+    subject?: string;
+    demandText?: string;
+    resolutionText?: string;
+    events?: Array<{
+      sequence?: number;
+      type?: string;
+      title?: string;
+      message?: string;
+      authorRole?: string;
+      createdAt?: string;
+    }>;
+    knownNames?: string[];
+  };
+
+  const cleanSubject = String(subject || '').trim().slice(0, 300);
+  const cleanDemand = String(demandText || '').trim().slice(0, 4000);
+  const cleanResolution = String(resolutionText || '').trim().slice(0, 4000);
+  const cleanEvents = Array.isArray(events)
+    ? events
+        .slice(0, 30)
+        .map((ev, idx) => ({
+          sequence: typeof ev?.sequence === 'number' ? ev.sequence : idx + 1,
+          type: String(ev?.type || '').trim().slice(0, 40),
+          authorRole: String(ev?.authorRole || '').trim().slice(0, 40),
+          title: String(ev?.title || '').trim().slice(0, 200),
+          message: String(ev?.message || '').trim().slice(0, 800),
+        }))
+        .filter((ev) => ev.title || ev.message)
+    : [];
+
+  if (!cleanSubject && !cleanDemand && !cleanResolution && cleanEvents.length === 0) {
+    res.status(400).json({ error: 'Informe os dados do processo para gerar a publicação.' });
+    return;
+  }
+
+  const knownList = Array.isArray(knownNames)
+    ? knownNames.map((n) => String(n || '').trim()).filter(Boolean).slice(0, 10)
+    : [];
+
+  const eventsSummaryFallback = cleanEvents
+    .map((ev) => `#${ev.sequence} (${ev.title || ev.type}): ${ev.message}`.trim())
+    .join(' | ');
+  const fallbackDemand = [cleanSubject ? `Assunto: ${cleanSubject}.` : '', cleanDemand, eventsSummaryFallback ? `Autos: ${eventsSummaryFallback}` : '']
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, 2500);
+
+  try {
+    const autosFormatted = cleanEvents
+      .map(
+        (ev) =>
+          `- Evento #${ev.sequence} [${ev.type || 'movimentacao'} | ${ev.authorRole || 'parte'}]: ${ev.title}${ev.message ? ` — ${ev.message}` : ''}`,
+      )
+      .join('\n');
+
+    const prompt = [
+      'Você é um assistente jurídico-administrativo e de privacidade (LGPD) do Centro Acadêmico de Medicina de Blumenau (CAMBLU — FURB).',
+      'Sua tarefa é gerar a publicação oficial para o Diário Oficial do CAMBLU a partir dos dados e dos autos do processo abaixo, produzindo:',
+      '1) `redactedDemandText`: uma síntese objetiva, clara e formal (em terceira pessoa) do objeto do processo e dos principais encaminhamentos registrados nos autos;',
+      '2) `redactedResolutionText`: uma síntese objetiva, clara e formal da resolução/desfecho adotado pela gestão.',
+      '',
+      'REGRAS OBRIGATÓRIAS DE ANONIMIZAÇÃO (`[REDACTED]`):',
+      '- Substitua TODAS as informações pessoais identificáveis pelo marcador literal `[REDACTED]`:',
+      '  * Nomes e sobrenomes de estudantes, pacientes, denunciantes ou pessoas físicas citadas',
+      '  * E-mails, CPFs, RGs, matrículas, telefones/WhatsApp, @handles de redes sociais',
+      '  * Detalhes muito específicos que identifiquem diretamente um aluno individual (ex.: data de nascimento, número de apartamento/quarto)',
+      '- NUNCA substitua por `[REDACTED]` nomes de instituições, órgãos, entidades ou instâncias acadêmicas/públicas (ex.: CAMBLU, FURB, DCE, Reitoria, Pró-Reitoria, Coordenação, Colegiado, Departamento, Diretoria, Ouvidoria, SECIMED, AAARIH, IFMSA, Hospital Santo Antônio, ligas acadêmicas, secretarias, conselhos, ministérios), cargos institucionais genéricos ou número de turma genérico (ex.: Turma 63), a menos que identifiquem alguém sozinho.',
+      '- Mantenha os textos concisos, impessoais, fiéis aos fatos dos autos e prontos para publicação.',
+      knownList.length > 0 ? `Nomes/e-mails conhecidos do solicitante para ocultar obrigatoriamente com [REDACTED]: ${knownList.join(', ')}` : '',
+      '',
+      'Responda APENAS com um JSON válido no formato {"redactedDemandText": string, "redactedResolutionText": string}.',
+      '',
+      cleanSubject ? `ASSUNTO_PROCESSO: ${JSON.stringify(cleanSubject)}` : '',
+      `RELATO_INICIAL: ${JSON.stringify(cleanDemand)}`,
+      autosFormatted ? `AUTOS_DO_PROCESSO:\n${autosFormatted}` : '',
+      `RESOLUCAO_INFORMADA: ${JSON.stringify(cleanResolution)}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const { payload } = await callGeminiGenerateContent({
+      model: 'gemini-flash-lite-latest',
+      auth: getServerGeminiAuth(),
+      body: {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      },
+    });
+
+    const rawText = (payload.candidates?.[0]?.content?.parts || [])
+      .map((p) => p.text || '')
+      .join('')
+      .trim();
+    const parsed = JSON.parse(rawText) as {
+      redactedDemandText?: string;
+      redactedResolutionText?: string;
+    };
+
+    const redactedDemandText = redactServerText(parsed.redactedDemandText ?? fallbackDemand, knownList);
+    const redactedResolutionText = redactServerText(parsed.redactedResolutionText ?? cleanResolution, knownList);
+
+    res.json({ ok: true, redactedDemandText, redactedResolutionText, usedAi: true });
+  } catch (err) {
+    console.warn('[CAMBLU-API] Fallback determinístico em /api/demands/redact-ai', err);
+    res.json({
+      ok: true,
+      redactedDemandText: redactServerText(fallbackDemand, knownList),
+      redactedResolutionText: redactServerText(cleanResolution, knownList),
+      usedAi: false,
+    });
   }
 });
 

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 
 export type ToastTone = 'success' | 'info' | 'error';
@@ -18,6 +18,24 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = viewportRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el || typeof el.showPopover !== 'function' || typeof el.hidePopover !== 'function') return;
+    try {
+      if (toasts.length > 0) {
+        if (el.matches(':popover-open')) {
+          el.hidePopover();
+        }
+        el.showPopover();
+      } else if (el.matches(':popover-open')) {
+        el.hidePopover();
+      }
+    } catch {
+      // Ignore if browser does not support popover-open state
+    }
+  }, [toasts]);
 
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, state: 'closing' } : t)));
@@ -44,7 +62,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ notify }}>
       {children}
-      <div className="m3-toast-viewport" aria-live="polite" aria-atomic="false">
+      <div
+        ref={viewportRef}
+        popover="manual"
+        className="m3-toast-viewport"
+        aria-live="polite"
+        aria-atomic="false"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}

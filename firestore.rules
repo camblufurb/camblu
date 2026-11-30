@@ -203,7 +203,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /publicDiary/{diaryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /systemCounters/{counterId} {
+      allow read, write: if false;
+    }
+
+    match /systemSecrets/{secretId} {
       allow read, write: if false;
     }
 
