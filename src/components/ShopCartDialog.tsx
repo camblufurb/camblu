@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
-import { useShopCart } from '../context/ShopCartContext';
+import { getCartEntryUnitPriceCents, useShopCart } from '../context/ShopCartContext';
 import { formatBrlFromCents } from '../lib/validators';
+import { FullDeliveryIcon } from './FullDeliveryIcon';
 import { Icon } from './Icon';
 import { M3Dialog } from './M3Dialog';
 
@@ -27,63 +28,87 @@ export function ShopCartDialog() {
         <p className="text-muted">Sua sacola está vazia.</p>
       ) : (
         <div style={{ display: 'grid', gap: '1rem' }}>
-          {cart.map((item) => (
-            <div
-              key={`${item.product.id}-${item.size}-${item.colorName || ''}`}
-              className="m3-card m3-card--tonal"
-              style={{
-                padding: '0.85rem 1rem',
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '0.75rem',
-              }}
-            >
-              <div>
-                <strong>{item.product.name}</strong>
-                <span className="m3-body-medium" style={{ display: 'block', fontSize: '0.84rem' }}>
-                  Tamanho: {item.size}
-                  {item.colorName ? ` · Cor: ${item.colorName}` : ''}
-                </span>
+          {cart.map((item) => {
+            const unitPriceCents = getCartEntryUnitPriceCents(item);
+            const hasExtra = Boolean(item.extraOptionSelected && item.product.extraOption?.enabled);
+            return (
+              <div
+                key={`${item.product.id}-${item.size}-${item.colorName || ''}-${hasExtra ? 'extra' : 'base'}`}
+                className="m3-card m3-card--tonal"
+                style={{
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                }}
+              >
+                <div>
+                  <strong>{item.product.name}</strong>
+                  <span className="m3-body-medium" style={{ display: 'block', fontSize: '0.84rem' }}>
+                    Tamanho: {item.size}
+                    {item.colorName ? ` · Cor: ${item.colorName}` : ''}
+                  </span>
+                  {hasExtra && item.product.extraOption && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        color: item.product.extraOption.type === 'fast_delivery' ? '#008742' : 'var(--camblu-action-blue)',
+                        marginTop: '0.2rem',
+                      }}
+                    >
+                      {item.product.extraOption.type === 'fast_delivery' && <FullDeliveryIcon height={11} />}
+                      <span>
+                        + {item.product.extraOption.type === 'fast_delivery' ? 'Entrega rápida' : item.product.extraOption.label}{' '}
+                        ({item.product.extraOption.deliveryDays} {item.product.extraOption.deliveryDays === 1 ? 'dia' : 'dias'}) ·{' '}
+                        {formatBrlFromCents(item.product.extraOption.priceCents)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <button
+                    type="button"
+                    className="m3-icon-btn"
+                    aria-label={`Diminuir quantidade de ${item.product.name}`}
+                    style={{ minInlineSize: '34px', minBlockSize: '34px', padding: '0.25rem' }}
+                    onClick={() => updateQuantity(item.product.id, item.size, item.colorName, -1, item.extraOptionSelected)}
+                  >
+                    <Icon name="remove" size={16} />
+                  </button>
+                  <strong style={{ minInlineSize: '1.5rem', textAlign: 'center' }}>{item.quantity}</strong>
+                  <button
+                    type="button"
+                    className="m3-icon-btn"
+                    aria-label={`Aumentar quantidade de ${item.product.name}`}
+                    style={{ minInlineSize: '34px', minBlockSize: '34px', padding: '0.25rem' }}
+                    onClick={() => updateQuantity(item.product.id, item.size, item.colorName, 1, item.extraOptionSelected)}
+                  >
+                    <Icon name="add" size={16} />
+                  </button>
+
+                  <strong style={{ marginInlineStart: '0.35rem' }}>
+                    {formatBrlFromCents(unitPriceCents * item.quantity)}
+                  </strong>
+
+                  <button
+                    type="button"
+                    className="m3-icon-btn"
+                    aria-label="Remover item"
+                    onClick={() => removeFromCart(item.product.id, item.size, item.colorName, item.extraOptionSelected)}
+                  >
+                    <Icon name="delete" size={18} />
+                  </button>
+                </div>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <button
-                  type="button"
-                  className="m3-icon-btn"
-                  aria-label={`Diminuir quantidade de ${item.product.name}`}
-                  style={{ minInlineSize: '34px', minBlockSize: '34px', padding: '0.25rem' }}
-                  onClick={() => updateQuantity(item.product.id, item.size, item.colorName, -1)}
-                >
-                  <Icon name="remove" size={16} />
-                </button>
-                <strong style={{ minInlineSize: '1.5rem', textAlign: 'center' }}>{item.quantity}</strong>
-                <button
-                  type="button"
-                  className="m3-icon-btn"
-                  aria-label={`Aumentar quantidade de ${item.product.name}`}
-                  style={{ minInlineSize: '34px', minBlockSize: '34px', padding: '0.25rem' }}
-                  onClick={() => updateQuantity(item.product.id, item.size, item.colorName, 1)}
-                >
-                  <Icon name="add" size={16} />
-                </button>
-
-                <strong style={{ marginInlineStart: '0.35rem' }}>
-                  {formatBrlFromCents(item.product.priceCents * item.quantity)}
-                </strong>
-
-                <button
-                  type="button"
-                  className="m3-icon-btn"
-                  aria-label="Remover item"
-                  onClick={() => removeFromCart(item.product.id, item.size, item.colorName)}
-                >
-                  <Icon name="delete" size={18} />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           <div className="m3-card m3-card--gold" style={{ display: 'grid', gap: '0.35rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>

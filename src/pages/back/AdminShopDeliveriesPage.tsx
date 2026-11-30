@@ -91,8 +91,13 @@ export function AdminShopDeliveriesPage() {
                   </div>
                   <strong>{order.buyerName}</strong>
                   <span style={{ fontSize: '0.88rem' }}>
-                    {order.items.map((i) => `${i.quantity}x ${i.productName} (${i.size})`).join(', ')} · Total:{' '}
-                    <strong>{formatBrlFromCents(order.totalCents)}</strong>
+                    {order.items
+                      .map(
+                        (i) =>
+                          `${i.quantity}x ${i.productName} (${i.size})${i.extraOptionSelected ? ` + ${i.extraOptionLabel || 'Adicional'}${i.extraOptionDays ? ` (${i.extraOptionDays}d)` : ''}` : ''}`,
+                      )
+                      .join(', ')}{' '}
+                    · Total: <strong>{formatBrlFromCents(order.totalCents)}</strong>
                   </span>
                   {order.notes && (
                     <span className="text-muted" style={{ fontSize: '0.82rem' }}>

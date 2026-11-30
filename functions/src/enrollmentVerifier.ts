@@ -14,6 +14,7 @@ export interface EnrollmentVerificationResult {
   isFurb: boolean;
   isMedicine: boolean;
   isCurrentSemester: boolean;
+  isNameMatch: boolean;
   semester: string;
   validUntil: string | null;
   reason: string;
@@ -89,40 +90,53 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 
 /**
  * Verifies a student's enrollment summary PDF using `gemini-flash-lite-latest`.
- * Confirms enrollment in Medicina at FURB for the current academic semester.
+ * Confirms enrollment in Medicina at FURB for the current academic semester
+ * and checks that the student name on the document matches the user's profile name.
  */
 export async function verifyEnrollmentSummaryWithFlashLite(params: {
   pdfBase64: string;
   studentName?: string;
-  studentCpf?: string;
   nowMs?: number;
   apiKey: GeminiAuthInput;
   fetchImpl?: typeof fetch;
 }): Promise<EnrollmentVerificationResult> {
-  const { pdfBase64, studentName, studentCpf, nowMs = Date.now(), apiKey, fetchImpl } = params;
+  const { pdfBase64, studentName, nowMs = Date.now(), apiKey, fetchImpl } = params;
   const windowInfo = resolveSemesterWindow(nowMs);
+  const trimmedName = (studentName || '').trim();
+
+  if (!trimmedName) {
+    return {
+      verified: false,
+      isFurb: false,
+      isMedicine: false,
+      isCurrentSemester: false,
+      isNameMatch: false,
+      semester: windowInfo.semesterLabel,
+      validUntil: null,
+      reason: 'Nome completo não informado no perfil para conferência com o resumo de matrícula.',
+      model: GEMINI_ENROLLMENT_MODEL,
+    };
+  }
 
   const prompt = [
     'Você é um auditor acadêmico do Centro Acadêmico de Medicina de Blumenau (CAMBLU - FURB).',
-    'Analise o PDF anexado (Resumo de Matrícula / Atestado de Matrícula) e verifique rigorosamente 3 critérios:',
+    'Analise o PDF anexado (Resumo de Matrícula / Atestado de Matrícula) e verifique rigorosamente 4 critérios:',
     '1. Instituição: o documento deve ser oficialmente da FURB (Universidade Regional de Blumenau / Fundação Universidade Regional de Blumenau).',
     '2. Curso: o aluno deve estar matriculado no curso de Medicina.',
     `3. Semestre atual: o documento deve comprovar matrícula ativa/regular no semestre atual (${windowInfo.semesterLabel} — ${windowInfo.semester}º semestre de ${windowInfo.year}).`,
-    studentName ? `Nome informado no perfil do aluno: "${studentName}".` : '',
-    studentCpf ? `CPF informado no perfil (apenas referência): "${studentCpf}".` : '',
+    `4. Titularidade (nome): o nome do estudante no documento deve corresponder ao nome informado no perfil ("${trimmedName}"), aceitando diferenças apenas de acentuação, maiúsculas/minúsculas ou abreviação comum de sobrenomes intermediários, mas rejeitando se for outra pessoa. Não exija CPF, pois o resumo de matrícula não contém CPF.`,
     '',
     'Responda EXCLUSIVAMENTE com um JSON válido no formato:',
     '{',
     '  "isFurb": boolean,',
     '  "isMedicine": boolean,',
     '  "isCurrentSemester": boolean,',
+    '  "isNameMatch": boolean,',
     '  "detectedSemester": string,',
     '  "reason": string',
     '}',
     'Em "reason", escreva uma frase curta e clara em português explicando o resultado da verificação.',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ].join('\n');
 
   const { payload, resolvedModel } = await callGeminiGenerateContent({
     model: GEMINI_ENROLLMENT_MODEL,
@@ -160,7 +174,8 @@ export async function verifyEnrollmentSummaryWithFlashLite(params: {
   const isFurb = Boolean(parsed.isFurb);
   const isMedicine = Boolean(parsed.isMedicine);
   const isCurrentSemester = Boolean(parsed.isCurrentSemester);
-  const verified = isFurb && isMedicine && isCurrentSemester;
+  const isNameMatch = Boolean(parsed.isNameMatch);
+  const verified = isFurb && isMedicine && isCurrentSemester && isNameMatch;
 
   const fallbackReason = verified
     ? `Matrícula em Medicina na FURB confirmada para o semestre ${windowInfo.semesterLabel}.`
@@ -168,6 +183,7 @@ export async function verifyEnrollmentSummaryWithFlashLite(params: {
         !isFurb ? 'instituição FURB não identificada' : '',
         !isMedicine ? 'curso de Medicina não identificado' : '',
         !isCurrentSemester ? `matrícula ativa no semestre ${windowInfo.semesterLabel} não confirmada` : '',
+        !isNameMatch ? 'nome no documento não confere com o nome do perfil' : '',
       ]
         .filter(Boolean)
         .join('; ') || 'O documento não comprova matrícula ativa em Medicina na FURB neste semestre.';
@@ -179,6 +195,7 @@ export async function verifyEnrollmentSummaryWithFlashLite(params: {
     isFurb,
     isMedicine,
     isCurrentSemester,
+    isNameMatch,
     semester: windowInfo.semesterLabel,
     validUntil: verified ? windowInfo.validUntilIso : null,
     reason: rawReason.slice(0, 280),

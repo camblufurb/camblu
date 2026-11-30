@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FloatingCartPill } from '../components/FloatingCartPill';
+import { FullDeliveryIcon } from '../components/FullDeliveryIcon';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
 import { useToast } from '../components/ToastProvider';
@@ -45,6 +46,11 @@ export function ProductDetailPage() {
 
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColorName, setSelectedColorName] = useState('');
+  const [extraSelected, setExtraSelected] = useState(false);
+
+  useEffect(() => {
+    setExtraSelected(false);
+  }, [product?.id]);
   const [lightboxSlide, setLightboxSlide] = useState<GallerySlide | null>(null);
   const [isMobileCarousel, setIsMobileCarousel] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 57.99rem)').matches : false,
@@ -212,8 +218,12 @@ export function ProductDetailPage() {
   const totalStock = product.sizes.reduce((acc, s) => acc + s.stock, 0);
   const activeSizeStock = product.sizes.find((s) => s.size === selectedSize)?.stock ?? 0;
 
+  const extraOptionActive = Boolean(product.extraOption?.enabled);
+  const extraPriceCents = extraOptionActive && extraSelected ? product.extraOption!.priceCents : 0;
+  const effectiveUnitPriceCents = product.priceCents + extraPriceCents;
+
   const clubPricing = calculateShopPrice(
-    product.priceCents,
+    effectiveUnitPriceCents,
     profile?.membershipTier || 'none',
     Boolean(profile?.membershipActive),
   );
@@ -251,7 +261,7 @@ export function ProductDetailPage() {
             color: 'var(--md-sys-color-on-surface-variant)',
           }}
         >
-          {formatBrlFromCents(product.priceCents)}
+          {formatBrlFromCents(effectiveUnitPriceCents)}
         </span>
       )}
       <span className="product-price-readout">{formatBrlFromCents(clubPricing.totalCents)}</span>
@@ -514,13 +524,84 @@ export function ProductDetailPage() {
             </div>
           )}
 
+          {/* Opção adicional paga (Entrega rápida ou Outro) */}
+          {product.extraOption?.enabled && (
+            <button
+              type="button"
+              className="m3-card m3-card--tonal"
+              aria-pressed={extraSelected}
+              onClick={() => setExtraSelected((prev) => !prev)}
+              style={{
+                padding: '0.8rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                textAlign: 'start',
+                cursor: 'pointer',
+                border: extraSelected
+                  ? '2px solid #3b82f7'
+                  : '1.5px solid var(--md-sys-color-outline-variant)',
+                background: extraSelected
+                  ? 'var(--camblu-action-blue-container, rgba(59, 130, 247, 0.08))'
+                  : undefined,
+                transition: 'border-color 160ms ease, background-color 160ms ease, transform 140ms ease',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    inlineSize: '20px',
+                    blockSize: '20px',
+                    borderRadius: '6px',
+                    border: extraSelected ? '2px solid #3b82f7' : '2px solid var(--md-sys-color-outline)',
+                    background: extraSelected ? '#3b82f7' : 'transparent',
+                    color: '#fff',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {extraSelected && <Icon name="check" size={14} />}
+                </span>
+                <div style={{ display: 'grid', gap: '0.1rem' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 650 }}>
+                    {product.extraOption.type === 'fast_delivery' && <FullDeliveryIcon height={13} />}
+                    <span>
+                      {product.extraOption.type === 'fast_delivery'
+                        ? 'Entrega rápida'
+                        : product.extraOption.label || 'Opção adicional'}
+                    </span>
+                  </span>
+                  <span className="text-muted" style={{ fontSize: '0.82rem' }}>
+                    {product.extraOption.deliveryDays > 0
+                      ? `Prazo: ${product.extraOption.deliveryDays} ${product.extraOption.deliveryDays === 1 ? 'dia' : 'dias'}`
+                      : 'Adicional opcional'}
+                  </span>
+                </div>
+              </div>
+              <strong style={{ color: product.extraOption.type === 'fast_delivery' ? '#008742' : '#3b82f7', whiteSpace: 'nowrap' }}>
+                +{formatBrlFromCents(product.extraOption.priceCents)}
+              </strong>
+            </button>
+          )}
+
           {/* CTA Principal (#3b82f7) + Compartilhar */}
           <div className="product-cta-row">
             <button
               type="button"
               className="m3-btn m3-btn--blue btn-primary-25d product-cta-main"
               disabled={totalStock === 0 || activeSizeStock <= 0}
-              onClick={() => addToCart(product, selectedSize, selectedColorName || undefined)}
+              onClick={() =>
+                addToCart(
+                  product,
+                  selectedSize,
+                  selectedColorName || undefined,
+                  extraSelected && Boolean(product.extraOption?.enabled),
+                )
+              }
             >
               <Icon name="shopping_bag" size={20} />
               <span>{totalStock === 0 ? 'Esgotado' : 'Adicionar à sacola'}</span>
@@ -550,7 +631,7 @@ export function ProductDetailPage() {
             >
               <span style={{ fontSize: '0.9rem', fontWeight: 650 }}>
                 Assinantes do Clube CAMBLU pagam{' '}
-                <strong>{formatBrlFromCents(Math.round(product.priceCents * 0.9))}</strong> (10% OFF).
+                <strong>{formatBrlFromCents(Math.round(effectiveUnitPriceCents * 0.9))}</strong> (10% OFF).
               </span>
               <Link to="/clube" className="m3-btn m3-btn--filled" style={{ minBlockSize: '36px', paddingBlock: '0.35rem' }}>
                 Conhecer o Clube

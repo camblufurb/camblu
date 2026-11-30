@@ -125,6 +125,9 @@ export function AdminShopOrdersHistoryPage() {
                       {order.items.map((item, idx) => (
                         <span key={`${order.id}-${item.productId}-${idx}`} style={{ display: 'block' }}>
                           {item.quantity}x {item.productName} ({item.size})
+                          {item.extraOptionSelected
+                            ? ` + ${item.extraOptionLabel || 'Adicional'}${item.extraOptionDays ? ` (${item.extraOptionDays}d)` : ''}`
+                            : ''}
                         </span>
                       ))}
                     </td>

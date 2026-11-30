@@ -36,6 +36,7 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
                       isFurb: true,
                       isMedicine: true,
                       isCurrentSemester: true,
+                      isNameMatch: true,
                       detectedSemester: '2026/2',
                       reason: 'Matrícula ativa confirmada em Medicina na FURB para 2026/2.',
                     }),
@@ -61,6 +62,7 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toContain(`${GEMINI_ENROLLMENT_MODEL}:generateContent`);
     expect(result.verified).toBe(true);
+    expect(result.isNameMatch).toBe(true);
     expect(result.semester).toBe('2026/2');
     expect(result.validUntil).toBe(new Date('2026-12-31T23:59:59.999-03:00').toISOString());
     expect(result.model).toBe(GEMINI_ENROLLMENT_MODEL);
@@ -79,6 +81,7 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
                       isFurb: true,
                       isMedicine: false,
                       isCurrentSemester: true,
+                      isNameMatch: true,
                       detectedSemester: '2026/2',
                       reason: 'Documento refere-se ao curso de Direito, não Medicina.',
                     }),
@@ -93,6 +96,7 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
 
     const result = await verifyEnrollmentSummaryWithFlashLite({
       pdfBase64: 'JVBERi0xLjQK',
+      studentName: 'Marina Souza',
       nowMs: Date.parse('2026-11-27T18:00:00.000Z'),
       apiKey: 'test-gemini-key',
       fetchImpl: mockFetch,
@@ -101,6 +105,67 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
     expect(result.verified).toBe(false);
     expect(result.validUntil).toBeNull();
     expect(result.reason).toContain('Direito');
+  });
+
+  it('rejects enrollment when student name on PDF does not match profile name', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      isFurb: true,
+                      isMedicine: true,
+                      isCurrentSemester: true,
+                      isNameMatch: false,
+                      detectedSemester: '2026/2',
+                      reason: 'O nome constante no resumo de matrícula pertence a outro estudante.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const result = await verifyEnrollmentSummaryWithFlashLite({
+      pdfBase64: 'JVBERi0xLjQK',
+      studentName: 'Marina Souza',
+      nowMs: Date.parse('2026-11-27T18:00:00.000Z'),
+      apiKey: 'test-gemini-key',
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.verified).toBe(false);
+    expect(result.isNameMatch).toBe(false);
+    expect(result.validUntil).toBeNull();
+    expect(result.reason).toContain('outro estudante');
+  });
+
+  it('rejects enrollment immediately when profile studentName is missing', async () => {
+    let called = false;
+    const mockFetch: typeof fetch = async () => {
+      called = true;
+      throw new Error('Should not call Gemini when studentName is missing');
+    };
+
+    const result = await verifyEnrollmentSummaryWithFlashLite({
+      pdfBase64: 'JVBERi0xLjQK',
+      studentName: '   ',
+      nowMs: Date.parse('2026-11-27T18:00:00.000Z'),
+      apiKey: 'test-gemini-key',
+      fetchImpl: mockFetch,
+    });
+
+    expect(called).toBe(false);
+    expect(result.verified).toBe(false);
+    expect(result.isNameMatch).toBe(false);
+    expect(result.validUntil).toBeNull();
   });
 
   it('validates active window and expires after last day of semester', () => {

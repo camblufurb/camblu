@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
+import { FullDeliveryIcon } from '../../components/FullDeliveryIcon';
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3SplitButton } from '../../components/M3SplitButton';
 import { useToast } from '../../components/ToastProvider';
@@ -18,7 +19,13 @@ import {
 } from '../../lib/productAiStudio';
 import { getProductSlug, slugifyProductName } from '../../lib/shopHelpers';
 import { formatBrlFromCents } from '../../lib/validators';
-import type { ProductSizeStock, ShopProduct, ShopProductImageBlocks } from '../../types/domain';
+import type {
+  ProductExtraOption,
+  ProductExtraOptionType,
+  ProductSizeStock,
+  ShopProduct,
+  ShopProductImageBlocks,
+} from '../../types/domain';
 
 type BlockKey = ProductAiShotType;
 
@@ -109,6 +116,11 @@ export function AdminShopProductsPage() {
     DEFAULT_PRODUCT_SIZES.map((item) => ({ ...item })),
   );
   const [prodDetailsText, setProdDetailsText] = useState('');
+  const [extraEnabled, setExtraEnabled] = useState(false);
+  const [extraType, setExtraType] = useState<ProductExtraOptionType>('fast_delivery');
+  const [extraLabel, setExtraLabel] = useState('');
+  const [extraDays, setExtraDays] = useState('2');
+  const [extraPrice, setExtraPrice] = useState('15.00');
 
   const [imageBlocks, setImageBlocks] = useState<BlockImagesMap>(EMPTY_BLOCKS);
   const [coverUrl, setCoverUrl] = useState<string>('');
@@ -186,6 +198,11 @@ export function AdminShopProductsPage() {
     setCustomCategory('');
     setProdSizes(DEFAULT_PRODUCT_SIZES.map((item) => ({ ...item })));
     setProdDetailsText('');
+    setExtraEnabled(false);
+    setExtraType('fast_delivery');
+    setExtraLabel('');
+    setExtraDays('2');
+    setExtraPrice('15.00');
     setImageBlocks({ furb_individual: [], furb_group: [], studio_gradient: [] });
     setCoverUrl('');
     setBlockAiOptions({ furb_individual: [], furb_group: [], studio_gradient: [] });
@@ -216,6 +233,19 @@ export function AdminShopProductsPage() {
         : [{ size: 'Único', stock: 0 }],
     );
     setProdDetailsText((product.details || []).join('\n'));
+    if (product.extraOption) {
+      setExtraEnabled(Boolean(product.extraOption.enabled));
+      setExtraType(product.extraOption.type || 'fast_delivery');
+      setExtraLabel(product.extraOption.type === 'other' ? product.extraOption.label || '' : '');
+      setExtraDays(String(product.extraOption.deliveryDays ?? 2));
+      setExtraPrice(((product.extraOption.priceCents || 0) / 100).toFixed(2));
+    } else {
+      setExtraEnabled(false);
+      setExtraType('fast_delivery');
+      setExtraLabel('');
+      setExtraDays('2');
+      setExtraPrice('15.00');
+    }
     setImageBlocks(resolved);
     setCoverUrl(product.images[0] || '');
     setBlockAiOptions({ furb_individual: [], furb_group: [], studio_gradient: [] });
@@ -417,6 +447,39 @@ export function AdminShopProductsPage() {
       return;
     }
 
+    let resolvedExtraOption: ProductExtraOption | undefined;
+    if (extraEnabled) {
+      const extraPriceCents = Math.round(Number(extraPrice.replace(',', '.')) * 100);
+      const extraDaysNum = Math.floor(Number(extraDays));
+      if (extraType === 'other' && !extraLabel.trim()) {
+        notify('Informe uma descrição curta para a opção adicional.', 'error');
+        return;
+      }
+      if (!Number.isFinite(extraDaysNum) || extraDaysNum < (extraType === 'fast_delivery' ? 1 : 0)) {
+        notify('Informe um prazo em dias válido para a opção adicional.', 'error');
+        return;
+      }
+      if (!Number.isFinite(extraPriceCents) || extraPriceCents <= 0) {
+        notify('Informe um preço adicional maior que R$ 0,00.', 'error');
+        return;
+      }
+      resolvedExtraOption = {
+        enabled: true,
+        type: extraType,
+        label: extraType === 'fast_delivery' ? 'Entrega rápida' : extraLabel.trim(),
+        deliveryDays: extraDaysNum,
+        priceCents: extraPriceCents,
+      };
+    } else if (editingId) {
+      resolvedExtraOption = {
+        enabled: false,
+        type: extraType,
+        label: extraType === 'fast_delivery' ? 'Entrega rápida' : extraLabel.trim() || undefined,
+        deliveryDays: Math.max(0, Math.floor(Number(extraDays) || 0)),
+        priceCents: Math.max(0, Math.round(Number(extraPrice.replace(',', '.')) * 100) || 0),
+      };
+    }
+
     setSavingProduct(true);
     try {
       const priceCents = Math.max(0, Math.round(Number(prodPrice.replace(',', '.')) * 100));
@@ -486,6 +549,7 @@ export function AdminShopProductsPage() {
         details: details.length ? details : undefined,
         category: effectiveCategory || 'Camisetas',
         sizes,
+        extraOption: resolvedExtraOption,
         active: existing ? existing.active : true,
         createdAt: existing?.createdAt || new Date().toISOString(),
       };
@@ -606,6 +670,108 @@ export function AdminShopProductsPage() {
           <label htmlFor="p-price">Valor de venda (R$)</label>
           <input id="p-price" className="m3-input" value={prodPrice} onChange={(e) => setProdPrice(e.target.value)} />
         </div>
+
+        <section aria-label="Opção adicional paga" style={{ display: 'grid', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem' }}>
+            <div>
+              <label htmlFor="p-extra-toggle" style={{ fontWeight: 600, display: 'block' }}>
+                Opção para pagar a mais no produto
+              </label>
+              <span className="text-muted" style={{ fontSize: '0.84rem' }}>
+                Permite que o comprador escolha um adicional opcional (ex.: entrega rápida ou outro).
+              </span>
+            </div>
+            <label
+              htmlFor="p-extra-toggle"
+              className="m3-chip"
+              aria-pressed={extraEnabled}
+              style={{ cursor: 'pointer', userSelect: 'none' }}
+            >
+              <input
+                id="p-extra-toggle"
+                type="checkbox"
+                checked={extraEnabled}
+                onChange={(e) => setExtraEnabled(e.target.checked)}
+                style={{ accentColor: '#3b82f7', inlineSize: '1rem', blockSize: '1rem' }}
+              />
+              <span>{extraEnabled ? 'Ativada' : 'Ativar opção'}</span>
+            </label>
+          </div>
+
+          {extraEnabled && (
+            <div className="m3-surface-soft m3-motion-panel" style={{ display: 'grid', gap: '0.9rem', padding: '0.95rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }} role="group" aria-label="Tipo de opção adicional">
+                <button
+                  type="button"
+                  className="m3-chip"
+                  aria-pressed={extraType === 'fast_delivery'}
+                  onClick={() => setExtraType('fast_delivery')}
+                >
+                  <FullDeliveryIcon height={13} />
+                  <span>Entrega rápida</span>
+                </button>
+                <button
+                  type="button"
+                  className="m3-chip"
+                  aria-pressed={extraType === 'other'}
+                  onClick={() => setExtraType('other')}
+                >
+                  <Icon name="tune" size={16} />
+                  <span>Outro</span>
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: extraType === 'other' ? 'repeat(auto-fit, minmax(170px, 1fr))' : 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '0.75rem',
+                }}
+              >
+                {extraType === 'other' && (
+                  <div className="m3-field" style={{ margin: 0 }}>
+                    <label htmlFor="p-extra-label">Descrição curta</label>
+                    <input
+                      id="p-extra-label"
+                      className="m3-input"
+                      required
+                      maxLength={60}
+                      placeholder="Ex.: Personalização com nome"
+                      value={extraLabel}
+                      onChange={(e) => setExtraLabel(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="m3-field" style={{ margin: 0 }}>
+                  <label htmlFor="p-extra-days">Prazo (em dias)</label>
+                  <input
+                    id="p-extra-days"
+                    type="number"
+                    min={extraType === 'fast_delivery' ? 1 : 0}
+                    step={1}
+                    className="m3-input"
+                    required
+                    value={extraDays}
+                    onChange={(e) => setExtraDays(e.target.value)}
+                  />
+                </div>
+
+                <div className="m3-field" style={{ margin: 0 }}>
+                  <label htmlFor="p-extra-price">Preço adicional (R$)</label>
+                  <input
+                    id="p-extra-price"
+                    className="m3-input"
+                    required
+                    placeholder="15.00"
+                    value={extraPrice}
+                    onChange={(e) => setExtraPrice(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
 
         <section aria-label="Tamanhos e estoque" style={{ display: 'grid', gap: '0.75rem' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
@@ -1080,6 +1246,14 @@ export function AdminShopProductsPage() {
                     <span className="m3-badge">{product.category}</span>
                     {product.images.length > 0 && (
                       <span className="m3-badge m3-badge--blue">{product.images.length} foto(s)</span>
+                    )}
+                    {product.extraOption?.enabled && (
+                      <span className="m3-badge m3-badge--success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                        {product.extraOption.type === 'fast_delivery' && <FullDeliveryIcon height={11} />}
+                        <span>
+                          +{formatBrlFromCents(product.extraOption.priceCents)} ({product.extraOption.deliveryDays}d)
+                        </span>
+                      </span>
                     )}
                   </div>
                   <strong style={{ display: 'block' }}>{product.name}</strong>

@@ -5,6 +5,8 @@ import { db, isFirebaseConfigured } from '../lib/firebase';
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
+import { normalizeDemand } from '../lib/demands';
+import { LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
 import {
   fetchGoogleSheetAuditCsvs,
   requestGeminiTransparencyCategorization,
@@ -168,6 +170,125 @@ const DEFAULT_CERTIFICATES: CertificateRecord[] = [
   },
 ];
 
+const DEFAULT_DEMO_DEMANDS: DemandSubmission[] = [
+  normalizeDemand({
+    id: 'dem-demo-1',
+    protocolNumber: 'CAMBLU-2026-0001',
+    topic: 'Demanda de turma',
+    subject: 'Ajuste no cronograma de aulas práticas da Turma 63',
+    status: 'aguardando_usuario',
+    trackingMode: 'account',
+    ownerUid: 'demo-student-1',
+    senderName: 'Marina Souza',
+    senderEmail: 'marina.demo@furb.br',
+    turma: '63',
+    anonymous: false,
+    confidential: false,
+    message:
+      'Gostaríamos de apoio do CAMBLU junto à coordenação para revisar o conflito de horário entre o ambulatório de quinta-feira e a monitoria de Semiologia.',
+    events: [
+      {
+        id: 'evt-demo-1-1',
+        sequence: 1,
+        type: 'abertura',
+        authorRole: 'solicitante',
+        authorLabel: 'Marina Souza',
+        title: 'Autuação da Demanda',
+        message:
+          'Gostaríamos de apoio do CAMBLU junto à coordenação para revisar o conflito de horário entre o ambulatório de quinta-feira e a monitoria de Semiologia.',
+        resultingStatus: 'recebida',
+        createdAt: '2026-11-22T14:15:00.000Z',
+      },
+      {
+        id: 'evt-demo-1-2',
+        sequence: 2,
+        type: 'solicitacao',
+        authorRole: 'diretoria',
+        authorLabel: 'Diretoria CAMBLU',
+        title: 'Solicitação de grade horária e lista de assinaturas',
+        message:
+          'Levamos a pauta para a reunião semanal! Para formalizar o ofício ao Departamento de Medicina, por favor anexe a grade oficial do semestre e informe quantos alunos da T63 são impactados.',
+        requestedItems: [
+          'PDF ou print da grade horária da Turma 63',
+          'Número estimado de acadêmicos impactados pelo conflito',
+        ],
+        dueDate: '2026-12-05',
+        requestFulfilled: false,
+        resultingStatus: 'aguardando_usuario',
+        notifiedByEmail: true,
+        createdAt: '2026-11-25T18:30:00.000Z',
+      },
+    ],
+    pendingRequestCount: 1,
+    revisionCount: 0,
+    evaluation: null,
+    dispatchedEmail: true,
+    createdAt: '2026-11-22T14:15:00.000Z',
+    updatedAt: '2026-11-25T18:30:00.000Z',
+    closedAt: null,
+  }),
+  normalizeDemand({
+    id: 'dem-demo-2',
+    protocolNumber: 'CAMBLU-2026-0002',
+    topic: 'Dúvida',
+    subject: 'Empréstimo de jalecos e acesso à Sala de Coworking',
+    status: 'finalizada',
+    trackingMode: 'account',
+    ownerUid: 'demo-student-1',
+    senderName: 'Marina Souza',
+    senderEmail: 'marina.demo@furb.br',
+    turma: '63',
+    anonymous: false,
+    confidential: false,
+    message: 'Qual o horário de funcionamento da Sala de Coworking no Edifício Cristina durante a semana de provas?',
+    events: [
+      {
+        id: 'evt-demo-2-1',
+        sequence: 1,
+        type: 'abertura',
+        authorRole: 'solicitante',
+        authorLabel: 'Marina Souza',
+        title: 'Autuação da Demanda',
+        message: 'Qual o horário de funcionamento da Sala de Coworking no Edifício Cristina durante a semana de provas?',
+        resultingStatus: 'recebida',
+        createdAt: '2026-11-10T10:00:00.000Z',
+      },
+      {
+        id: 'evt-demo-2-2',
+        sequence: 2,
+        type: 'finalizacao',
+        authorRole: 'diretoria',
+        authorLabel: 'Diretoria CAMBLU',
+        title: 'Despacho Final e Orientações',
+        message:
+          'A Sala de Coworking funciona das 7h30 às 22h de segunda a sexta-feira. Na semana de provas também disponibilizamos café e extensão de horário mediante aviso prévio no grupo de representantes.',
+        resultingStatus: 'finalizada',
+        notifiedByEmail: true,
+        createdAt: '2026-11-11T16:20:00.000Z',
+      },
+    ],
+    pendingRequestCount: 0,
+    revisionCount: 0,
+    evaluation: null,
+    dispatchedEmail: true,
+    createdAt: '2026-11-10T10:00:00.000Z',
+    updatedAt: '2026-11-11T16:20:00.000Z',
+    closedAt: '2026-11-11T16:20:00.000Z',
+  }),
+];
+
+function mergeDemandsLists(a: DemandSubmission[], b: DemandSubmission[]): DemandSubmission[] {
+  const byId = new Map<string, DemandSubmission>();
+  for (const item of [...b, ...a]) {
+    const normalized = normalizeDemand(item);
+    const prev = byId.get(normalized.id);
+    if (!prev || normalized.updatedAt >= prev.updatedAt) {
+      byId.set(normalized.id, normalized);
+    }
+  }
+  return Array.from(byId.values()).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
+}
+
 const INITIAL_STATE: AppDataState = {
   events: EVENTS_SEED,
   tickets: DEFAULT_TICKETS,
@@ -180,12 +301,13 @@ const INITIAL_STATE: AppDataState = {
   anais: ANAIS_SEED,
   gestoes: GESTOES_SEED,
   ligas: LIGAS_SEED,
-  demands: [],
+  demands: DEFAULT_DEMO_DEMANDS,
   clubPromotions: [],
 };
 
 interface AppDataContextValue extends AppDataState {
   adminMembers: UserProfile[];
+  myDemands: DemandSubmission[];
   saveEvent: (event: CambluEvent) => Promise<void>;
   deleteEvent: (eventId: string) => Promise<void>;
   addTicket: (ticket: Ticket) => Promise<void>;
@@ -224,6 +346,7 @@ interface AppDataContextValue extends AppDataState {
   saveGestao: (gestao: GestaoTerm) => Promise<void>;
   saveLiga: (liga: LigaAcademica) => Promise<void>;
   addDemand: (demand: DemandSubmission) => Promise<void>;
+  upsertDemandLocal: (demand: DemandSubmission) => void;
   saveClubPromotion: (promo: ClubPromotion) => Promise<void>;
   deleteClubPromotion: (id: string) => Promise<void>;
   resetDemoData: () => void;

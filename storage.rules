@@ -30,6 +30,12 @@ service firebase.storage {
                          request.resource.contentType == 'application/pdf')));
     }
 
+    // Anexos privados de processos eProc de Demandas e CAMBLU Mulher
+    // Upload e download exclusivamente via Cloud Functions (/api/demands/:id/attachments) após verificação de dono/admin ou protocolo+chave
+    match /demand-attachments/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

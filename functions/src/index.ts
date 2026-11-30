@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { defineSecret } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import express, { type Request, type Response } from 'express';
@@ -43,11 +45,37 @@ import {
   isEnrollmentVerifiedActive,
   verifyEnrollmentSummaryWithFlashLite,
 } from './enrollmentVerifier.js';
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  countAttachmentsInEvents,
+  formatProtocolNumber,
+  generateAccessKeyServer,
+  hashAccessKeyServer,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_EVENT,
+  MAX_TOTAL_ATTACHMENTS_PER_DEMAND,
+  normalizeAccessKey,
+  normalizeProtocolNumber,
+  normalizeStoredDemand,
+  sanitizeAttachmentFileName,
+  sanitizeDemandForClient,
+  VALID_DEMAND_STATUSES,
+  VALID_DEMAND_TOPICS,
+  verifyAccessKeyServer,
+  verifyFileMagicBytes,
+  type ServerDemandAttachment,
+  type ServerDemandDoc,
+  type ServerDemandEvent,
+  type ServerDemandStatus,
+  type ServerDemandTopic,
+} from './demands.js';
 import type { GeminiAuthInput } from './geminiClient.js';
 
 initializeApp();
 const db = getFirestore();
 const authAdmin = getAuth();
+const storageAdmin = getStorage();
+const STORAGE_BUCKET = process.env.STORAGE_BUCKET || 'camblu.firebasestorage.app';
 
 const ADMIN_EMAIL = 'camblufurb@gmail.com';
 const SITE_ORIGIN = process.env.SITE_ORIGIN || 'https://camblu.web.app';
@@ -335,7 +363,7 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
   }
 });
 
-app.use(express.json({ limit: '8mb' }));
+app.use(express.json({ limit: '16mb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'camblu-api' });
@@ -917,11 +945,16 @@ app.post('/api/profile/verify-enrollment', async (req, res) => {
       return;
     }
 
+    const studentName = typeof u.name === 'string' ? u.name.trim() : '';
+    if (!studentName) {
+      res.status(400).json({ error: 'Informe seu nome completo no perfil antes de verificar o resumo de matrícula.' });
+      return;
+    }
+
     const geminiAuth = getServerGeminiAuth();
     const result = await verifyEnrollmentSummaryWithFlashLite({
       pdfBase64: buf.toString('base64'),
-      studentName: typeof u.name === 'string' ? u.name : undefined,
-      studentCpf: typeof u.cpf === 'string' ? u.cpf : undefined,
+      studentName,
       apiKey: geminiAuth,
     });
 
@@ -941,6 +974,7 @@ app.post('/api/profile/verify-enrollment', async (req, res) => {
       isFurb: result.isFurb,
       isMedicine: result.isMedicine,
       isCurrentSemester: result.isCurrentSemester,
+      isNameMatch: result.isNameMatch,
       semester: result.semester,
       validUntil: result.validUntil,
       verifiedAt: nowIso,
@@ -1527,7 +1561,7 @@ app.post('/api/checkout/shop', async (req, res) => {
   }
 
   const { items, paymentMethod } = req.body as {
-    items?: Array<{ productId: string; size: string; quantity: number }>;
+    items?: Array<{ productId: string; size: string; quantity: number; extraOptionSelected?: boolean }>;
     paymentMethod?: 'stripe_pix' | 'stripe_card';
   };
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
@@ -1550,6 +1584,10 @@ app.post('/api/checkout/shop', async (req, res) => {
       size: string;
       quantity: number;
       unitPriceCents: number;
+      extraOptionSelected?: boolean;
+      extraOptionLabel?: string;
+      extraOptionDays?: number;
+      extraOptionPriceCents?: number;
     }> = [];
 
     for (const item of items) {
@@ -1578,13 +1616,33 @@ app.post('/api/checkout/shop', async (req, res) => {
         res.status(400).json({ error: `Estoque insuficiente para ${pData.name} (${item.size}).` });
         return;
       }
-      subtotalCents += pData.priceCents * item.quantity;
+      const extraEnabled = Boolean(pData.extraOption?.enabled);
+      const extraSelected = Boolean(item.extraOptionSelected) && extraEnabled;
+      const extraPriceCents = extraSelected
+        ? Math.max(0, Math.round(Number(pData.extraOption?.priceCents || 0)))
+        : 0;
+      const unitPriceCents = pData.priceCents + extraPriceCents;
+      const extraLabel =
+        pData.extraOption?.type === 'fast_delivery'
+          ? 'Entrega rápida'
+          : String(pData.extraOption?.label || 'Adicional');
+      const extraDays = Number(pData.extraOption?.deliveryDays || 0);
+
+      subtotalCents += unitPriceCents * item.quantity;
       resolvedItems.push({
         productId: pSnap.id,
         productName: pData.name,
         size: item.size,
         quantity: item.quantity,
-        unitPriceCents: pData.priceCents,
+        unitPriceCents,
+        ...(extraSelected
+          ? {
+              extraOptionSelected: true,
+              extraOptionLabel: extraLabel,
+              extraOptionDays: extraDays,
+              extraOptionPriceCents: extraPriceCents,
+            }
+          : {}),
       });
     }
 
@@ -1925,10 +1983,73 @@ app.post('/api/tickets/checkin', async (req, res) => {
   }
 });
 
-// Item 8 — Envio de Demandas & CAMBLU Mulher para camblufurb@gmail.com
+// ============================================================================
+// Item 8 — Sistema eProc de Demandas & CAMBLU Mulher (Unificado)
+// ============================================================================
+
+async function sendDemandEmail(params: {
+  to: string;
+  replyTo?: string;
+  subject: string;
+  text: string;
+}): Promise<boolean> {
+  try {
+    const pass = smtpPass.value();
+    if (!pass) return false;
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: ADMIN_EMAIL, pass },
+    });
+    await transporter.sendMail({
+      from: `"Portal CAMBLU" <${ADMIN_EMAIL}>`,
+      to: params.to,
+      replyTo: params.replyTo || undefined,
+      subject: sanitizeHeaderString(params.subject, 160),
+      text: params.text,
+    });
+    return true;
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro SMTP em sendDemandEmail', {
+      origin: 'functions -> sendDemandEmail -> nodemailer.sendMail',
+      to: params.to,
+      message: (err as Error)?.message,
+      code: (err as { code?: string })?.code,
+    });
+    return false;
+  }
+}
+
+type DemandCallerRole = 'admin' | 'owner' | 'anonymous';
+
+async function resolveDemandCaller(
+  req: Request,
+  demand: ServerDemandDoc,
+  creds?: { protocolNumber?: unknown; accessKey?: unknown },
+): Promise<DemandCallerRole | null> {
+  const decoded = await verifyBearerToken(req);
+  if (decoded && decoded.email?.toLowerCase() === ADMIN_EMAIL && decoded.email_verified) {
+    return 'admin';
+  }
+  if (decoded && demand.trackingMode === 'account' && demand.ownerUid && decoded.uid === demand.ownerUid) {
+    return 'owner';
+  }
+  if (
+    demand.trackingMode === 'anonymous' &&
+    creds?.accessKey &&
+    (!creds.protocolNumber || normalizeProtocolNumber(creds.protocolNumber) === demand.protocolNumber) &&
+    verifyAccessKeyServer(demand.protocolNumber, String(creds.accessKey), demand.accessKeyHash)
+  ) {
+    return 'anonymous';
+  }
+  return null;
+}
+
+// 8.1 — Autuação (Abertura) de Demanda / CAMBLU Mulher
 app.post('/api/demands/send', async (req, res) => {
-  const { topic, anonymous, senderName, senderEmail, turma, message } = req.body as {
+  const { topic, subject, trackingMode, anonymous, senderName, senderEmail, turma, message } = req.body as {
     topic?: string;
+    subject?: string;
+    trackingMode?: 'account' | 'anonymous';
     anonymous?: boolean;
     senderName?: string;
     senderEmail?: string;
@@ -1936,74 +2057,953 @@ app.post('/api/demands/send', async (req, res) => {
     message?: string;
   };
 
-  const validTopics = ['Demanda de turma', 'Demanda pessoal', 'Dúvida', 'Reclamação', 'CAMBLU Mulher'];
-  if (!topic || !validTopics.includes(topic) || !message || message.trim().length < 5) {
-    res.status(400).json({ error: 'Tópico ou mensagem inválidos.' });
+  if (
+    !topic ||
+    !VALID_DEMAND_TOPICS.includes(topic as ServerDemandTopic) ||
+    !message ||
+    message.trim().length < 5
+  ) {
+    res.status(400).json({ error: 'Tópico ou descrição da demanda inválidos (mínimo de 5 caracteres).' });
     return;
   }
 
-  const cleanSenderName = anonymous ? null : sanitizeHeaderString(senderName, 140) || null;
-  const cleanSenderEmail = anonymous ? null : sanitizeHeaderString(senderEmail, 160) || null;
-  const cleanTurma = sanitizeHeaderString(turma, 16) || null;
-  const id = `dem-${Date.now().toString(36)}`;
-  let dispatchedEmail = false;
+  const typedTopic = topic as ServerDemandTopic;
+  const isConfidential = typedTopic === 'CAMBLU Mulher';
+  const requestedAnonymous = Boolean(anonymous) || trackingMode === 'anonymous';
+  const resolvedMode: 'account' | 'anonymous' = requestedAnonymous ? 'anonymous' : 'account';
+
+  let ownerUid: string | null = null;
+  let cleanSenderName: string | null = null;
+  let cleanSenderEmail: string | null = null;
+
+  if (resolvedMode === 'account') {
+    const decoded = await verifyBearerToken(req);
+    if (!decoded) {
+      res.status(401).json({
+        error: 'Faça login com sua Conta Google para acompanhar pela conta ou selecione o envio anônimo.',
+      });
+      return;
+    }
+    ownerUid = decoded.uid;
+    cleanSenderName = sanitizeHeaderString(senderName || decoded.name || 'Acadêmico(a) CAMBLU', 140) || null;
+    cleanSenderEmail = sanitizeHeaderString(decoded.email || senderEmail || '', 160).toLowerCase() || null;
+  }
+
+  const cleanSubject = sanitizeHeaderString(subject, 140) || null;
+  const cleanTurma = sanitizeHeaderString(turma, 16).replace(/\D+/g, '') || null;
+  const cleanMessage = message.trim().slice(0, 4000);
+  const nowIso = new Date().toISOString();
+  const year = new Date().getFullYear();
+  const id = `dem-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+  const initialEventId = `evt-${randomUUID().slice(0, 10)}`;
 
   try {
-    const pass = smtpPass.value();
-    if (pass) {
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user: ADMIN_EMAIL, pass },
-      });
-      await transporter.sendMail({
-        from: `"Portal CAMBLU" <${ADMIN_EMAIL}>`,
-        to: ADMIN_EMAIL,
-        replyTo: cleanSenderEmail || undefined,
-        subject: topic,
-        text: [
-          `Tópico: ${topic}`,
-          `Anônimo: ${anonymous ? 'Sim' : 'Não'}`,
-          cleanSenderName ? `Nome: ${cleanSenderName}` : null,
-          cleanSenderEmail ? `E-mail: ${cleanSenderEmail}` : null,
-          cleanTurma ? `Turma: ${cleanTurma}` : null,
-          '',
-          message.trim().slice(0, 4000),
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      });
-      dispatchedEmail = true;
-    }
-  } catch (err) {
-    console.error('[CAMBLU-API] Erro SMTP em /api/demands/send', {
-      origin: 'functions -> /api/demands/send -> nodemailer.sendMail',
-      message: (err as Error)?.message,
-      code: (err as { code?: string })?.code,
-      stack: (err as Error)?.stack,
+    const counterRef = db.collection('systemCounters').doc(`demands_${year}`);
+    const demandRef = db.collection('demands').doc(id);
+
+    let generatedAccessKey: string | null = null;
+    let createdDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const counterSnap = await tx.get(counterRef);
+      const nextSeq = ((counterSnap.data()?.seq as number | undefined) || 0) + 1;
+      const protocolNumber = formatProtocolNumber(year, nextSeq);
+
+      let accessKeyHash: string | null = null;
+      if (resolvedMode === 'anonymous') {
+        generatedAccessKey = generateAccessKeyServer();
+        accessKeyHash = hashAccessKeyServer(protocolNumber, generatedAccessKey);
+      }
+
+      const initialEvent: ServerDemandEvent = {
+        id: initialEventId,
+        sequence: 1,
+        type: 'abertura',
+        authorRole: 'solicitante',
+        authorLabel:
+          resolvedMode === 'anonymous'
+            ? 'Solicitante (Anônimo)'
+            : cleanSenderName || cleanSenderEmail || 'Solicitante',
+        title: isConfidential ? 'Autuação Sigilosa — CAMBLU Mulher' : 'Autuação da Demanda',
+        message: cleanMessage,
+        resultingStatus: 'recebida',
+        createdAt: nowIso,
+      };
+
+      createdDemand = {
+        id,
+        protocolNumber,
+        accessKeyHash,
+        topic: typedTopic,
+        subject: cleanSubject,
+        status: 'recebida',
+        trackingMode: resolvedMode,
+        ownerUid,
+        senderName: cleanSenderName,
+        senderEmail: cleanSenderEmail,
+        turma: cleanTurma,
+        anonymous: resolvedMode === 'anonymous',
+        confidential: isConfidential,
+        message: cleanMessage,
+        events: [initialEvent],
+        pendingRequestCount: 0,
+        revisionCount: 0,
+        evaluation: null,
+        dispatchedEmail: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        closedAt: null,
+      };
+
+      tx.set(counterRef, { seq: nextSeq, year, updatedAt: nowIso }, { merge: true });
+      tx.set(demandRef, createdDemand);
     });
-    dispatchedEmail = false;
+
+    const siteOrigin = resolveSiteOrigin(req);
+    const dispatchedEmail = await sendDemandEmail({
+      to: ADMIN_EMAIL,
+      replyTo: cleanSenderEmail || undefined,
+      subject: `[${typedTopic}] Protocolo ${createdDemand.protocolNumber}${cleanSubject ? ` — ${cleanSubject}` : ''}`,
+      text: [
+        `Novo processo autuado no eProc CAMBLU`,
+        `Protocolo: ${createdDemand.protocolNumber}`,
+        `Tópico: ${typedTopic}${isConfidential ? ' (SIGILOSO — leitura restrita às duas integrantes mulheres da gestão)' : ''}`,
+        cleanSubject ? `Assunto: ${cleanSubject}` : null,
+        `Modalidade: ${createdDemand.anonymous ? 'Anônimo (acompanhamento por protocolo e chave)' : 'Identificado (Conta Google)'}`,
+        cleanSenderName ? `Nome: ${cleanSenderName}` : null,
+        cleanSenderEmail ? `E-mail: ${cleanSenderEmail}` : null,
+        cleanTurma ? `Turma: ${cleanTurma}` : null,
+        '',
+        cleanMessage,
+        '',
+        `Gerenciar no painel: ${siteOrigin}/back/demandas`,
+      ]
+        .filter((line) => line !== null)
+        .join('\n'),
+    });
+
+    if (dispatchedEmail) {
+      createdDemand.dispatchedEmail = true;
+      await demandRef.update({ dispatchedEmail: true }).catch(() => undefined);
+    }
+
+    res.json({
+      ok: true,
+      id: createdDemand.id,
+      protocolNumber: createdDemand.protocolNumber,
+      accessKey: generatedAccessKey,
+      eventId: initialEventId,
+      dispatchedEmail,
+      demand: sanitizeDemandForClient(createdDemand),
+    });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro ao autuar demanda no Firestore', {
+      origin: 'functions -> /api/demands/send',
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível protocolar a demanda.' });
+  }
+});
+
+// 8.2 — Listar processos vinculados à Conta Google do usuário logado
+app.get('/api/demands/mine', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded) {
+    res.status(401).json({ error: 'Faça login para consultar seus processos.' });
+    return;
   }
 
   try {
-    await db.collection('demands').doc(id).set({
-      id,
-      topic,
-      anonymous: Boolean(anonymous),
-      senderName: cleanSenderName,
-      senderEmail: cleanSenderEmail,
-      turma: cleanTurma,
-      message: message.trim().slice(0, 4000),
-      dispatchedEmail,
-      createdAt: FieldValue.serverTimestamp(),
-    });
-
-    res.json({ ok: true, id, dispatchedEmail });
+    const snap = await db.collection('demands').where('ownerUid', '==', decoded.uid).get();
+    const list = snap.docs
+      .map((docSnap) => sanitizeDemandForClient(normalizeStoredDemand(docSnap.id, docSnap.data())))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ ok: true, demands: list });
   } catch (err) {
-    console.error('[CAMBLU-API] Erro ao salvar demanda no Firestore', {
-      origin: 'functions -> /api/demands/send -> db.demands',
+    console.error('[CAMBLU-API] Erro em GET /api/demands/mine', {
+      origin: 'functions -> /api/demands/mine',
       message: (err as Error)?.message,
     });
-    res.status(500).json({ error: 'Não foi possível registrar a demanda.' });
+    res.status(500).json({ error: 'Não foi possível carregar seus processos.' });
+  }
+});
+
+// 8.3 — Consultar processo por Nº de Protocolo (+ Chave de Acesso para anônimo ou Bearer Token para dono/admin)
+app.post('/api/demands/lookup', async (req, res) => {
+  const { protocolNumber, accessKey } = req.body as {
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  const normalizedProto = normalizeProtocolNumber(protocolNumber);
+  if (!normalizedProto || normalizedProto.length < 6) {
+    res.status(400).json({ error: 'Informe um número de protocolo válido (ex.: CAMBLU-2026-0001).' });
+    return;
+  }
+
+  try {
+    const snap = await db
+      .collection('demands')
+      .where('protocolNumber', '==', normalizedProto)
+      .limit(1)
+      .get();
+
+    if (snap.empty) {
+      res.status(404).json({ error: 'Protocolo não encontrado ou chave de acesso inválida.' });
+      return;
+    }
+
+    const docSnap = snap.docs[0];
+    const demand = normalizeStoredDemand(docSnap.id, docSnap.data());
+    const role = await resolveDemandCaller(req, demand, { protocolNumber: normalizedProto, accessKey });
+
+    if (!role) {
+      if (demand.trackingMode === 'account') {
+        res.status(403).json({
+          error:
+            'Este protocolo está vinculado a uma Conta Google. Faça login com a conta utilizada na abertura para consultá-lo.',
+        });
+        return;
+      }
+      res.status(404).json({ error: 'Protocolo não encontrado ou chave de acesso inválida.' });
+      return;
+    }
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(demand), callerRole: role });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/lookup', {
+      origin: 'functions -> /api/demands/lookup',
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Falha ao consultar o protocolo.' });
+  }
+});
+
+// 8.4 — Upload de anexo privado vinculado a um evento do processo (PDF, JPG, PNG, WEBP até 10 MB)
+app.post('/api/demands/:id/attachments', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const { eventId, fileName, contentType, dataBase64, protocolNumber, accessKey } = req.body as {
+    eventId?: string;
+    fileName?: string;
+    contentType?: string;
+    dataBase64?: string;
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  if (!demandId || !eventId || !fileName || !contentType || !dataBase64) {
+    res.status(400).json({ error: 'Dados do anexo incompletos.' });
+    return;
+  }
+
+  const normalizedMime = String(contentType).trim().toLowerCase();
+  if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(normalizedMime as (typeof ALLOWED_ATTACHMENT_MIME_TYPES)[number])) {
+    res.status(400).json({ error: 'Formato não permitido. Envie apenas PDF, JPG, PNG ou WEBP.' });
+    return;
+  }
+
+  const rawBase64 = String(dataBase64).includes(',') ? String(dataBase64).split(',').pop() || '' : String(dataBase64);
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_ATTACHMENT_BYTES) {
+    res.status(400).json({ error: 'Arquivo vazio ou acima do limite máximo de 10 MB.' });
+    return;
+  }
+
+  if (!verifyFileMagicBytes(buffer, normalizedMime)) {
+    res.status(400).json({ error: 'O conteúdo do arquivo não corresponde ao formato declarado.' });
+    return;
+  }
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role) {
+      res.status(403).json({ error: 'Sem permissão para anexar arquivos a este processo.' });
+      return;
+    }
+
+    const expectedAuthorRole = role === 'admin' ? 'diretoria' : 'solicitante';
+    const targetEvent = demand.events.find((ev) => ev.id === eventId);
+    if (!targetEvent || targetEvent.authorRole !== expectedAuthorRole) {
+      res.status(400).json({ error: 'Movimentação inválida para anexar documento.' });
+      return;
+    }
+
+    if ((targetEvent.attachments?.length || 0) >= MAX_ATTACHMENTS_PER_EVENT) {
+      res.status(400).json({ error: `Limite de ${MAX_ATTACHMENTS_PER_EVENT} anexos por movimentação atingido.` });
+      return;
+    }
+
+    if (countAttachmentsInEvents(demand.events) >= MAX_TOTAL_ATTACHMENTS_PER_DEMAND) {
+      res.status(400).json({
+        error: `Limite máximo de ${MAX_TOTAL_ATTACHMENTS_PER_DEMAND} anexos por processo atingido.`,
+      });
+      return;
+    }
+
+    const attachmentId = `att-${randomUUID().slice(0, 10)}`;
+    const safeName = sanitizeAttachmentFileName(fileName);
+    const storagePath = `demand-attachments/${demandId}/${attachmentId}-${safeName}`;
+    const uploadedAt = new Date().toISOString();
+
+    const bucket = storageAdmin.bucket(STORAGE_BUCKET);
+    await bucket.file(storagePath).save(buffer, {
+      resumable: false,
+      contentType: normalizedMime,
+      metadata: {
+        cacheControl: 'private, no-store',
+        metadata: {
+          demandId,
+          eventId,
+          uploadedBy: expectedAuthorRole,
+        },
+      },
+    });
+
+    const newAttachment: ServerDemandAttachment = {
+      id: attachmentId,
+      fileName: safeName,
+      contentType: normalizedMime,
+      sizeBytes: buffer.length,
+      storagePath,
+      uploadedAt,
+      uploadedBy: expectedAuthorRole,
+    };
+
+    let updatedDemand!: ServerDemandDoc;
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+      const nextEvents = fresh.events.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        const current = ev.attachments || [];
+        if (current.length >= MAX_ATTACHMENTS_PER_EVENT) {
+          throw new Error(`Limite de ${MAX_ATTACHMENTS_PER_EVENT} anexos por movimentação atingido.`);
+        }
+        return { ...ev, attachments: [...current, newAttachment] };
+      });
+      updatedDemand = { ...fresh, events: nextEvents, updatedAt: uploadedAt };
+      tx.update(demandRef, { events: nextEvents, updatedAt: uploadedAt });
+    });
+
+    res.json({
+      ok: true,
+      attachment: newAttachment,
+      demand: sanitizeDemandForClient(updatedDemand),
+    });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/attachments', {
+      origin: 'functions -> /api/demands/:id/attachments',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Falha ao salvar anexo.' });
+  }
+});
+
+// 8.5 — Download autenticado/verificado de anexo privado do processo
+app.post('/api/demands/:id/attachments/:attachmentId/download', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const attachmentId = String(req.params.attachmentId || '').trim();
+  const { protocolNumber, accessKey } = (req.body || {}) as {
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  if (!demandId || !attachmentId) {
+    res.status(400).json({ error: 'Identificadores inválidos.' });
+    return;
+  }
+
+  try {
+    const snap = await db.collection('demands').doc(demandId).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role) {
+      res.status(403).json({ error: 'Sem permissão para baixar este documento.' });
+      return;
+    }
+
+    let found: ServerDemandAttachment | undefined;
+    for (const ev of demand.events) {
+      const match = ev.attachments?.find((a) => a.id === attachmentId);
+      if (match) {
+        found = match;
+        break;
+      }
+    }
+
+    if (!found || !found.storagePath || !found.storagePath.startsWith(`demand-attachments/${demandId}/`)) {
+      res.status(404).json({ error: 'Anexo não encontrado neste processo.' });
+      return;
+    }
+
+    const bucket = storageAdmin.bucket(STORAGE_BUCKET);
+    const [bytes] = await bucket.file(found.storagePath).download();
+    res.setHeader('Content-Type', found.contentType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${sanitizeAttachmentFileName(found.fileName).replace(/"/g, '')}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(bytes);
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em download de anexo de demanda', {
+      origin: 'functions -> /api/demands/:id/attachments/:attachmentId/download',
+      demandId,
+      attachmentId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível baixar o anexo.' });
+  }
+});
+
+// 8.6 — Manifestação / Resposta do solicitante (juntada de documentos ou resposta a solicitação)
+app.post('/api/demands/:id/respond', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const { message, inReplyToEventId, protocolNumber, accessKey } = req.body as {
+    message?: string;
+    inReplyToEventId?: string;
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  const cleanMessage = String(message || '').trim().slice(0, 4000);
+  if (cleanMessage.length < 2) {
+    res.status(400).json({ error: 'Escreva sua resposta ou observação sobre o documento antes de enviar.' });
+    return;
+  }
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role || role === 'admin') {
+      res.status(403).json({ error: 'Apenas o solicitante deste protocolo pode enviar manifestações.' });
+      return;
+    }
+
+    if (demand.status === 'finalizada') {
+      res.status(400).json({
+        error: 'Este protocolo está finalizado. Para continuar interagindo, solicite revisão para reabri-lo.',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newEventId = `evt-${randomUUID().slice(0, 10)}`;
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+      if (fresh.status === 'finalizada') {
+        throw new Error('Este protocolo já foi finalizado.');
+      }
+
+      const openSolicitations = fresh.events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled);
+      const targetReplyId =
+        inReplyToEventId && openSolicitations.some((ev) => ev.id === inReplyToEventId)
+          ? inReplyToEventId
+          : openSolicitations.length === 1
+            ? openSolicitations[0].id
+            : undefined;
+
+      const updatedEvents = fresh.events.map((ev) => {
+        if (ev.type === 'solicitacao' && !ev.requestFulfilled) {
+          if (targetReplyId ? ev.id === targetReplyId : openSolicitations.length > 0 && !inReplyToEventId) {
+            return { ...ev, requestFulfilled: true };
+          }
+        }
+        return ev;
+      });
+
+      const nextSequence = (updatedEvents[updatedEvents.length - 1]?.sequence || updatedEvents.length) + 1;
+      const replyEvent: ServerDemandEvent = {
+        id: newEventId,
+        sequence: nextSequence,
+        type: 'resposta_usuario',
+        authorRole: 'solicitante',
+        authorLabel: fresh.anonymous ? 'Solicitante (Anônimo)' : fresh.senderName || fresh.senderEmail || 'Solicitante',
+        title: targetReplyId ? 'Resposta à Solicitação da Diretoria' : 'Manifestação do Solicitante',
+        message: cleanMessage,
+        inReplyToEventId: targetReplyId,
+        resultingStatus: 'respondida_usuario',
+        createdAt: nowIso,
+      };
+
+      const finalEvents = [...updatedEvents, replyEvent];
+      const remainingOpen = finalEvents.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
+
+      updatedDemand = {
+        ...fresh,
+        events: finalEvents,
+        status: 'respondida_usuario',
+        pendingRequestCount: remainingOpen,
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        events: finalEvents,
+        status: 'respondida_usuario',
+        pendingRequestCount: remainingOpen,
+        updatedAt: nowIso,
+      });
+    });
+
+    const siteOrigin = resolveSiteOrigin(req);
+    void sendDemandEmail({
+      to: ADMIN_EMAIL,
+      replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
+      subject: `[eProc ${updatedDemand.protocolNumber}] Nova manifestação do solicitante (${updatedDemand.topic})`,
+      text: [
+        `O solicitante enviou uma nova resposta no processo ${updatedDemand.protocolNumber}.`,
+        `Tópico: ${updatedDemand.topic}`,
+        updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
+        '',
+        cleanMessage,
+        '',
+        `Abrir processo no painel: ${siteOrigin}/back/demandas`,
+      ]
+        .filter((line) => line !== null)
+        .join('\n'),
+    });
+
+    res.json({
+      ok: true,
+      eventId: newEventId,
+      demand: sanitizeDemandForClient(updatedDemand),
+    });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/respond', {
+      origin: 'functions -> /api/demands/:id/respond',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Não foi possível registrar sua resposta.' });
+  }
+});
+
+// 8.7 — Avaliação do atendimento após finalização do protocolo
+app.post('/api/demands/:id/evaluate', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const { rating, comment, protocolNumber, accessKey } = req.body as {
+    rating?: number;
+    comment?: string;
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  const numRating = Math.round(Number(rating));
+  if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5) {
+    res.status(400).json({ error: 'Escolha uma nota de 1 a 5 estrelas para avaliar o atendimento.' });
+    return;
+  }
+
+  const cleanComment = String(comment || '').trim().slice(0, 1500);
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role || role === 'admin') {
+      res.status(403).json({ error: 'Apenas o solicitante pode avaliar este protocolo.' });
+      return;
+    }
+
+    if (demand.status !== 'finalizada') {
+      res.status(400).json({ error: 'A avaliação só pode ser enviada quando o protocolo estiver finalizado.' });
+      return;
+    }
+
+    if (demand.evaluation) {
+      res.status(400).json({ error: 'Este protocolo já recebeu sua avaliação.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+      if (fresh.status !== 'finalizada') throw new Error('Protocolo não está finalizado.');
+      if (fresh.evaluation) throw new Error('Protocolo já avaliado.');
+
+      const evaluation = {
+        rating: numRating,
+        ...(cleanComment ? { comment: cleanComment } : {}),
+        submittedAt: nowIso,
+      };
+
+      const nextSequence = (fresh.events[fresh.events.length - 1]?.sequence || fresh.events.length) + 1;
+      const evalEvent: ServerDemandEvent = {
+        id: `evt-${randomUUID().slice(0, 10)}`,
+        sequence: nextSequence,
+        type: 'avaliacao',
+        authorRole: 'solicitante',
+        authorLabel: fresh.anonymous ? 'Solicitante (Anônimo)' : fresh.senderName || fresh.senderEmail || 'Solicitante',
+        title: `Avaliação Registrada (${numRating}/5)`,
+        message: cleanComment || `Atendimento avaliado com nota ${numRating} de 5.`,
+        resultingStatus: 'finalizada',
+        createdAt: nowIso,
+      };
+
+      const nextEvents = [...fresh.events, evalEvent];
+      updatedDemand = {
+        ...fresh,
+        evaluation,
+        events: nextEvents,
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        evaluation,
+        events: nextEvents,
+        updatedAt: nowIso,
+      });
+    });
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(updatedDemand) });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/evaluate', {
+      origin: 'functions -> /api/demands/:id/evaluate',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Não foi possível salvar sua avaliação.' });
+  }
+});
+
+// 8.8 — Solicitar revisão e reabrir protocolo finalizado com comentário
+app.post('/api/demands/:id/reopen', async (req, res) => {
+  const demandId = String(req.params.id || '').trim();
+  const { comment, protocolNumber, accessKey } = req.body as {
+    comment?: string;
+    protocolNumber?: string;
+    accessKey?: string;
+  };
+
+  const cleanComment = String(comment || '').trim().slice(0, 2500);
+  if (cleanComment.length < 10) {
+    res.status(400).json({
+      error: 'Descreva o motivo do pedido de revisão com pelo menos 10 caracteres.',
+    });
+    return;
+  }
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const demand = normalizeStoredDemand(snap.id, snap.data()!);
+    const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
+    if (!role || role === 'admin') {
+      res.status(403).json({ error: 'Apenas o solicitante pode solicitar revisão deste protocolo.' });
+      return;
+    }
+
+    if (demand.status !== 'finalizada') {
+      res.status(400).json({ error: 'Apenas protocolos finalizados podem ser reabertos para revisão.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newEventId = `evt-${randomUUID().slice(0, 10)}`;
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+      if (fresh.status !== 'finalizada') throw new Error('Protocolo não está finalizado.');
+
+      const nextSequence = (fresh.events[fresh.events.length - 1]?.sequence || fresh.events.length) + 1;
+      const nextRevisionCount = (fresh.revisionCount || 0) + 1;
+
+      const revisionEvent: ServerDemandEvent = {
+        id: newEventId,
+        sequence: nextSequence,
+        type: 'revisao',
+        authorRole: 'solicitante',
+        authorLabel: fresh.anonymous ? 'Solicitante (Anônimo)' : fresh.senderName || fresh.senderEmail || 'Solicitante',
+        title: `Pedido de Revisão #${nextRevisionCount} (Reabertura)`,
+        message: cleanComment,
+        resultingStatus: 'em_revisao',
+        createdAt: nowIso,
+      };
+
+      const nextEvents = [...fresh.events, revisionEvent];
+      updatedDemand = {
+        ...fresh,
+        status: 'em_revisao',
+        revisionCount: nextRevisionCount,
+        closedAt: null,
+        evaluation: null,
+        events: nextEvents,
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        status: 'em_revisao',
+        revisionCount: nextRevisionCount,
+        closedAt: null,
+        evaluation: null,
+        events: nextEvents,
+        updatedAt: nowIso,
+      });
+    });
+
+    const siteOrigin = resolveSiteOrigin(req);
+    void sendDemandEmail({
+      to: ADMIN_EMAIL,
+      replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
+      subject: `[REVISÃO eProc ${updatedDemand.protocolNumber}] Demanda reaberta pelo solicitante`,
+      text: [
+        `O protocolo ${updatedDemand.protocolNumber} foi reaberto mediante pedido de revisão.`,
+        `Tópico: ${updatedDemand.topic}`,
+        updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
+        '',
+        `Comentário do solicitante:`,
+        cleanComment,
+        '',
+        `Revisar no painel: ${siteOrigin}/back/demandas`,
+      ]
+        .filter((line) => line !== null)
+        .join('\n'),
+    });
+
+    res.json({
+      ok: true,
+      eventId: newEventId,
+      demand: sanitizeDemandForClient(updatedDemand),
+    });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/reopen', {
+      origin: 'functions -> /api/demands/:id/reopen',
+      demandId,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Não foi possível reabrir a demanda.' });
+  }
+});
+
+// 8.9 — Ações da Diretoria (/back): enviar atualização, solicitar documentos/resposta ou finalizar protocolo
+app.post('/api/demands/:id/admin-action', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada (camblufurb@gmail.com) pode despachar processos.' });
+    return;
+  }
+
+  const demandId = String(req.params.id || '').trim();
+  const { action, title, message, nextStatus, requestedItems, dueDate, notifyEmail } = req.body as {
+    action?: 'update' | 'request' | 'finalize';
+    title?: string;
+    message?: string;
+    nextStatus?: ServerDemandStatus;
+    requestedItems?: string[];
+    dueDate?: string;
+    notifyEmail?: boolean;
+  };
+
+  if (!action || !['update', 'request', 'finalize'].includes(action)) {
+    res.status(400).json({ error: 'Tipo de despacho administrativo inválido.' });
+    return;
+  }
+
+  const cleanMessage = String(message || '').trim().slice(0, 4000);
+  if (cleanMessage.length < 3) {
+    res.status(400).json({ error: 'Escreva o texto da movimentação antes de enviar.' });
+    return;
+  }
+
+  const cleanTitle =
+    sanitizeHeaderString(title, 140) ||
+    (action === 'request'
+      ? 'Solicitação de Documentos / Informações'
+      : action === 'finalize'
+        ? 'Despacho Final e Conclusão'
+        : 'Atualização de Tramitação');
+
+  const cleanRequestedItems =
+    action === 'request' && Array.isArray(requestedItems)
+      ? requestedItems
+          .map((item) => sanitizeHeaderString(item, 180))
+          .filter(Boolean)
+          .slice(0, 10)
+      : undefined;
+
+  const cleanDueDate =
+    action === 'request' && typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dueDate.trim())
+      ? dueDate.trim()
+      : undefined;
+
+  try {
+    const demandRef = db.collection('demands').doc(demandId);
+    const snap = await demandRef.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newEventId = `evt-${randomUUID().slice(0, 10)}`;
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+
+      let resolvedStatus: ServerDemandStatus;
+      if (action === 'request') {
+        resolvedStatus = 'aguardando_usuario';
+      } else if (action === 'finalize') {
+        resolvedStatus = 'finalizada';
+      } else {
+        resolvedStatus =
+          nextStatus && VALID_DEMAND_STATUSES.includes(nextStatus) && nextStatus !== 'finalizada'
+            ? nextStatus
+            : 'em_analise';
+      }
+
+      const priorEvents =
+        action === 'finalize'
+          ? fresh.events.map((ev) => (ev.type === 'solicitacao' ? { ...ev, requestFulfilled: true } : ev))
+          : fresh.events;
+
+      const nextSequence = (priorEvents[priorEvents.length - 1]?.sequence || priorEvents.length) + 1;
+      const authorLabel = fresh.confidential ? 'CAMBLU Mulher (Gestão)' : 'Diretoria CAMBLU';
+
+      const adminEvent: ServerDemandEvent = {
+        id: newEventId,
+        sequence: nextSequence,
+        type: action === 'request' ? 'solicitacao' : action === 'finalize' ? 'finalizacao' : 'atualizacao',
+        authorRole: 'diretoria',
+        authorLabel,
+        title: cleanTitle,
+        message: cleanMessage,
+        ...(cleanRequestedItems && cleanRequestedItems.length > 0 ? { requestedItems: cleanRequestedItems } : {}),
+        ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
+        ...(action === 'request' ? { requestFulfilled: false } : {}),
+        resultingStatus: resolvedStatus,
+        notifiedByEmail: false,
+        createdAt: nowIso,
+      };
+
+      const nextEvents = [...priorEvents, adminEvent];
+      const pendingRequestCount = nextEvents.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
+      const closedAt = action === 'finalize' ? nowIso : null;
+
+      updatedDemand = {
+        ...fresh,
+        status: resolvedStatus,
+        events: nextEvents,
+        pendingRequestCount,
+        closedAt,
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        status: resolvedStatus,
+        events: nextEvents,
+        pendingRequestCount,
+        closedAt,
+        updatedAt: nowIso,
+      });
+    });
+
+    let notifiedByEmail = false;
+    if (notifyEmail && !updatedDemand.anonymous && updatedDemand.senderEmail) {
+      const siteOrigin = resolveSiteOrigin(req);
+      const trackUrl = `${siteOrigin}/demandas?aba=acompanhar&protocolo=${encodeURIComponent(updatedDemand.protocolNumber)}`;
+      const actionHeading =
+        action === 'request'
+          ? 'Solicitação de documentos ou resposta no seu processo'
+          : action === 'finalize'
+            ? 'Seu processo foi finalizado pela diretoria'
+            : 'Nova atualização no seu processo';
+
+      notifiedByEmail = await sendDemandEmail({
+        to: updatedDemand.senderEmail,
+        subject: `[CAMBLU eProc ${updatedDemand.protocolNumber}] ${actionHeading}`,
+        text: [
+          `Olá${updatedDemand.senderName ? `, ${updatedDemand.senderName}` : ''}!`,
+          '',
+          `${actionHeading}:`,
+          `Protocolo: ${updatedDemand.protocolNumber}`,
+          `Tópico: ${updatedDemand.topic}`,
+          `Movimentação: ${cleanTitle}`,
+          '',
+          cleanMessage,
+          cleanRequestedItems && cleanRequestedItems.length > 0
+            ? `\nItens solicitados:\n- ${cleanRequestedItems.join('\n- ')}`
+            : null,
+          cleanDueDate ? `\nPrazo sugerido: ${cleanDueDate}` : null,
+          '',
+          action === 'finalize'
+            ? `Você já pode avaliar o atendimento ou solicitar revisão diretamente pelo portal: ${trackUrl}`
+            : `Acompanhe e interaja diretamente pelo portal: ${trackUrl}`,
+        ]
+          .filter((line) => line !== null)
+          .join('\n'),
+      });
+
+      if (notifiedByEmail) {
+        const markedEvents = updatedDemand.events.map((ev) =>
+          ev.id === newEventId ? { ...ev, notifiedByEmail: true } : ev,
+        );
+        updatedDemand = { ...updatedDemand, events: markedEvents };
+        await demandRef.update({ events: markedEvents }).catch(() => undefined);
+      }
+    }
+
+    res.json({
+      ok: true,
+      eventId: newEventId,
+      notifiedByEmail,
+      demand: sanitizeDemandForClient(updatedDemand),
+    });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/admin-action', {
+      origin: 'functions -> /api/demands/:id/admin-action',
+      demandId,
+      action,
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: (err as Error)?.message || 'Não foi possível registrar a movimentação.' });
   }
 });
 

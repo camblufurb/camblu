@@ -122,6 +122,12 @@ export function MyShopOrdersPage() {
                   >
                     <span>
                       <strong>{item.quantity}x</strong> {item.productName} · Tamanho <strong>{item.size}</strong>
+                      {item.extraOptionSelected && (
+                        <span style={{ display: 'block', fontSize: '0.82rem', color: 'var(--md-sys-color-on-surface-variant)' }}>
+                          + {item.extraOptionLabel || 'Adicional'}
+                          {item.extraOptionDays ? ` (${item.extraOptionDays} ${item.extraOptionDays === 1 ? 'dia' : 'dias'})` : ''}
+                        </span>
+                      )}
                     </span>
                     <span>{formatBrlFromCents(item.unitPriceCents * item.quantity)}</span>
                   </div>

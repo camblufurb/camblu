@@ -186,6 +186,16 @@ export interface ShopProductImageBlocks {
   studio_gradient?: string[];
 }
 
+export type ProductExtraOptionType = 'fast_delivery' | 'other';
+
+export interface ProductExtraOption {
+  enabled: boolean;
+  type: ProductExtraOptionType;
+  label?: string;
+  deliveryDays: number;
+  priceCents: number;
+}
+
 export interface ShopProduct {
   id: string;
   slug?: string;
@@ -198,6 +208,7 @@ export interface ShopProduct {
   aiReferenceImageUrls?: string[];
   sizes: ProductSizeStock[];
   colors?: ProductColorOption[];
+  extraOption?: ProductExtraOption;
   details?: string[];
   careNotes?: string;
   category: string;
@@ -211,6 +222,10 @@ export interface ShopOrderItem {
   size: string;
   quantity: number;
   unitPriceCents: number;
+  extraOptionSelected?: boolean;
+  extraOptionLabel?: string;
+  extraOptionDays?: number;
+  extraOptionPriceCents?: number;
 }
 
 export interface ShopOrder {
@@ -348,16 +363,93 @@ export type DemandTopic =
   | 'Reclamação'
   | 'CAMBLU Mulher';
 
+export type DemandStatus =
+  | 'recebida'
+  | 'em_analise'
+  | 'aguardando_usuario'
+  | 'respondida_usuario'
+  | 'em_revisao'
+  | 'finalizada';
+
+export type DemandEventType =
+  | 'abertura'
+  | 'atualizacao'
+  | 'solicitacao'
+  | 'resposta_usuario'
+  | 'finalizacao'
+  | 'revisao'
+  | 'avaliacao';
+
+export type DemandAuthorRole = 'solicitante' | 'diretoria' | 'sistema';
+
+export interface DemandAttachment {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  storagePath?: string;
+  downloadUrl?: string;
+  uploadedAt: string;
+  uploadedBy: DemandAuthorRole;
+}
+
+export interface DemandEvent {
+  id: string;
+  sequence: number;
+  type: DemandEventType;
+  authorRole: DemandAuthorRole;
+  authorLabel: string;
+  title: string;
+  message: string;
+  attachments?: DemandAttachment[];
+  requestedItems?: string[];
+  dueDate?: string;
+  requestFulfilled?: boolean;
+  inReplyToEventId?: string;
+  resultingStatus?: DemandStatus;
+  notifiedByEmail?: boolean;
+  createdAt: string;
+}
+
+export interface DemandEvaluation {
+  rating: number; // 1..5
+  comment?: string;
+  submittedAt: string;
+}
+
 export interface DemandSubmission {
   id: string;
+  protocolNumber: string;
   topic: DemandTopic;
-  senderName?: string;
-  senderEmail?: string;
-  turma?: string;
+  subject?: string;
+  status: DemandStatus;
+  trackingMode: 'account' | 'anonymous';
+  ownerUid?: string | null;
+  senderName?: string | null;
+  senderEmail?: string | null;
+  turma?: string | null;
   anonymous: boolean;
+  confidential: boolean;
   message: string;
-  createdAt: string;
+  events: DemandEvent[];
+  pendingRequestCount: number;
+  revisionCount: number;
+  evaluation?: DemandEvaluation | null;
   dispatchedEmail: boolean;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string | null;
+  // Local/demo-only fields (never persisted to Firestore)
+  accessKeyHash?: string;
+  accessKeyDemo?: string;
+}
+
+export interface SavedAnonymousProtocol {
+  protocolNumber: string;
+  accessKey: string;
+  topic: DemandTopic;
+  subject?: string;
+  savedAt: string;
 }
 
 export interface ClubPromotion {

@@ -11,7 +11,16 @@ export interface CartEntry {
   product: ShopProduct;
   size: string;
   colorName?: string;
+  extraOptionSelected?: boolean;
   quantity: number;
+}
+
+export function getCartEntryUnitPriceCents(entry: CartEntry): number {
+  const extraCents =
+    entry.extraOptionSelected && entry.product.extraOption?.enabled
+      ? entry.product.extraOption.priceCents
+      : 0;
+  return entry.product.priceCents + extraCents;
 }
 
 const CART_STORAGE_KEY = 'camblu.shop_cart.v1';
@@ -27,9 +36,20 @@ interface ShopCartContextValue {
   subtotalCents: number;
   discountCents: number;
   totalCents: number;
-  addToCart: (product: ShopProduct, size: string, colorName?: string) => boolean;
-  updateQuantity: (productId: string, size: string, colorName: string | undefined, delta: number) => void;
-  removeFromCart: (productId: string, size: string, colorName?: string) => void;
+  addToCart: (product: ShopProduct, size: string, colorName?: string, extraOptionSelected?: boolean) => boolean;
+  updateQuantity: (
+    productId: string,
+    size: string,
+    colorName: string | undefined,
+    delta: number,
+    extraOptionSelected?: boolean,
+  ) => void;
+  removeFromCart: (
+    productId: string,
+    size: string,
+    colorName?: string,
+    extraOptionSelected?: boolean,
+  ) => void;
   checkout: (onRequireProfile: () => void) => Promise<void>;
 }
 
@@ -62,7 +82,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart]);
 
-  const subtotalCents = cart.reduce((acc, item) => acc + item.product.priceCents * item.quantity, 0);
+  const subtotalCents = cart.reduce((acc, item) => acc + getCartEntryUnitPriceCents(item) * item.quantity, 0);
   const { totalCents, discountCents } = calculateShopPrice(
     subtotalCents,
     profile?.membershipTier || 'none',
@@ -70,16 +90,26 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
   );
   const totalItemsCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
-  const addToCart = (product: ShopProduct, size: string, colorName?: string): boolean => {
+  const addToCart = (
+    product: ShopProduct,
+    size: string,
+    colorName?: string,
+    extraOptionSelected?: boolean,
+  ): boolean => {
     const sizeInfo = product.sizes.find((s) => s.size === size);
     if (!sizeInfo || sizeInfo.stock <= 0) {
       notify('Tamanho sem estoque no momento.', 'error');
       return false;
     }
+    const useExtra = Boolean(extraOptionSelected && product.extraOption?.enabled);
 
     setCart((prev) => {
       const idx = prev.findIndex(
-        (i) => i.product.id === product.id && i.size === size && (i.colorName || '') === (colorName || ''),
+        (i) =>
+          i.product.id === product.id &&
+          i.size === size &&
+          (i.colorName || '') === (colorName || '') &&
+          Boolean(i.extraOptionSelected) === useExtra,
       );
       if (idx >= 0) {
         const copy = [...prev];
@@ -87,22 +117,32 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         copy[idx] = { ...copy[idx], quantity: nextQty };
         return copy;
       }
-      return [...prev, { product, size, colorName, quantity: 1 }];
+      return [...prev, { product, size, colorName, extraOptionSelected: useExtra, quantity: 1 }];
     });
 
     const variantLabel = colorName ? `${size} · ${colorName}` : size;
-    notify(`${product.name} (${variantLabel}) adicionado à sacola!`);
+    const extraSuffix = useExtra
+      ? ` + ${product.extraOption?.type === 'fast_delivery' ? 'Entrega rápida' : product.extraOption?.label || 'Adicional'}`
+      : '';
+    notify(`${product.name} (${variantLabel}${extraSuffix}) adicionado à sacola!`);
     return true;
   };
 
-  const updateQuantity = (productId: string, size: string, colorName: string | undefined, delta: number) => {
+  const updateQuantity = (
+    productId: string,
+    size: string,
+    colorName: string | undefined,
+    delta: number,
+    extraOptionSelected?: boolean,
+  ) => {
     setCart((prev) =>
       prev
         .map((item) => {
           if (
             item.product.id !== productId ||
             item.size !== size ||
-            (item.colorName || '') !== (colorName || '')
+            (item.colorName || '') !== (colorName || '') ||
+            Boolean(item.extraOptionSelected) !== Boolean(extraOptionSelected)
           ) {
             return item;
           }
@@ -114,14 +154,20 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const removeFromCart = (productId: string, size: string, colorName?: string) => {
+  const removeFromCart = (
+    productId: string,
+    size: string,
+    colorName?: string,
+    extraOptionSelected?: boolean,
+  ) => {
     setCart((prev) =>
       prev.filter(
         (x) =>
           !(
             x.product.id === productId &&
             x.size === size &&
-            (x.colorName || '') === (colorName || '')
+            (x.colorName || '') === (colorName || '') &&
+            Boolean(x.extraOptionSelected) === Boolean(extraOptionSelected)
           ),
       ),
     );
@@ -142,13 +188,28 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
 
     setSubmitting(true);
     try {
-      const orderItems: ShopOrderItem[] = cart.map((c) => ({
-        productId: c.product.id,
-        productName: c.product.name,
-        size: c.size,
-        quantity: c.quantity,
-        unitPriceCents: c.product.priceCents,
-      }));
+      const orderItems: ShopOrderItem[] = cart.map((c) => {
+        const extraEnabled = Boolean(c.extraOptionSelected && c.product.extraOption?.enabled);
+        const extraPriceCents = extraEnabled ? c.product.extraOption!.priceCents : 0;
+        return {
+          productId: c.product.id,
+          productName: c.product.name,
+          size: c.size,
+          quantity: c.quantity,
+          unitPriceCents: c.product.priceCents + extraPriceCents,
+          ...(extraEnabled
+            ? {
+                extraOptionSelected: true,
+                extraOptionLabel:
+                  c.product.extraOption!.type === 'fast_delivery'
+                    ? 'Entrega rápida'
+                    : c.product.extraOption!.label || 'Adicional',
+                extraOptionDays: c.product.extraOption!.deliveryDays,
+                extraOptionPriceCents: extraPriceCents,
+              }
+            : {}),
+        };
+      });
 
       const selectedColorNotes = cart
         .filter((c) => c.colorName)
