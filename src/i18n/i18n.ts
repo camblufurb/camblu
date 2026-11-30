@@ -17,7 +17,7 @@ const dictionary = {
     'nav.apps': 'Apps',
     'nav.calendar': 'Calendário',
     'nav.editais': 'Editais',
-    'nav.demands': 'Demandas & CAMBLU Mulher',
+    'nav.demands': 'Enviar Demanda',
     'nav.officialDiary': 'Diário Oficial',
     'nav.cambluMulher': 'CAMBLU Mulher',
     'nav.myDemands': 'Minhas Demandas',

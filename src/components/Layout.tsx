@@ -83,6 +83,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
     { to: '/eventos', label: t('nav.events'), icon: 'confirmation_number' },
     { to: '/lojinha', label: t('nav.shop'), icon: 'shopping_bag' },
     { to: '/clube', label: t('nav.club'), icon: 'workspace_premium' },
+    { to: '/demandas', label: t('nav.demands'), icon: 'support_agent' },
   ];
 
   const academicLinks: NavItem[] = [
@@ -99,7 +100,6 @@ export function Layout({ children, userSlot }: LayoutProps) {
     { to: '/medfurb/instituicoes', label: 'Instituições Estudantis', icon: 'handshake' },
     { to: '/gestoes', label: t('nav.gestoes'), icon: 'groups' },
     { to: '/transparencia', label: t('nav.transparency'), icon: 'monitoring' },
-    { to: '/demandas', label: t('nav.demands'), icon: 'support_agent' },
     { to: '/diario-oficial', label: t('nav.officialDiary'), icon: 'newspaper' },
   ];
 
