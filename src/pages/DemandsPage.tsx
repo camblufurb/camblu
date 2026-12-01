@@ -423,9 +423,9 @@ export function DemandsPage() {
         <div className="page-hero-inner">
           <span className="m3-label-large" style={{ color: '#f1de97', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
             <Icon name="gavel" size={18} />
-            <span>Sistema eProc Discente & Acolhimento Sigiloso</span>
+            <span>Ouvidoria Discente & Acolhimento Sigiloso</span>
           </span>
-          <AnimatedClimateTitle tone="light" accessibleHeading="Demandas, Ouvidoria eProc e CAMBLU Mulher">
+          <AnimatedClimateTitle tone="light" accessibleHeading="Demandas, Ouvidoria e CAMBLU Mulher">
             DEMANDAS & AJUDA
           </AnimatedClimateTitle>
           <p className="page-hero-desc">

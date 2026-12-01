@@ -666,7 +666,7 @@ export function AdminDemandsPage() {
     <div className="m3-motion-panel" style={{ display: 'grid', gap: '1.5rem' }}>
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.85rem' }}>
         <div style={{ display: 'grid', gap: '0.35rem' }}>
-          <h1 style={{ margin: 0 }}>Demandas, Ouvidoria eProc & CAMBLU Mulher</h1>
+          <h1 style={{ margin: 0 }}>Demandas, Ouvidoria & CAMBLU Mulher</h1>
           <p className="text-muted" style={{ margin: 0 }}>
             Gerencie processos autuados em <code>/demandas</code>, cadastre demandas manuais e publique resoluções
             anonimizadas no Diário Oficial.

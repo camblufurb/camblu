@@ -409,7 +409,7 @@ export function buildReceiptText(params: {
   const lines = [
     '====================================================',
     '  CAMBLU — CENTRO ACADÊMICO DE MEDICINA DE BLUMENAU',
-    '  COMPROVANTE DE PROTOCOLO ELETRÔNICO (eProc)',
+    '  COMPROVANTE DE PROTOCOLO ELETRÔNICO',
     '====================================================',
     '',
     `Protocolo:        ${params.protocolNumber}`,

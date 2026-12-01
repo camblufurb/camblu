@@ -300,7 +300,7 @@ export function AdminDashboardPage() {
                 {demands.filter((d) => d.status === 'em_revisao').length} em revisão
               </span>
               <Link to="/back/demandas" style={{ fontSize: '0.82rem', color: 'var(--camblu-action-blue)' }}>
-                Abrir central eProc
+                Abrir central de demandas
               </Link>
             </div>
           </div>

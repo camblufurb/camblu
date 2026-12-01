@@ -17,7 +17,7 @@ const PRIVACY_SECTIONS = [
     paragraphs: [
       'Autenticação Google (Firebase Auth): recebemos apenas nome completo, endereço de e-mail e URL da foto de perfil fornecidos pela sua Conta Google ao clicar em entrar. Não acessamos sua senha nem outros dados privados da sua conta Google.',
       'Cadastro acadêmico e perfil (/perfil): coletamos CPF, telefone/celular, vínculo institucional (FURB ou externo), turma e condição de calouro (incluindo tamanho de camiseta para benefícios aplicáveis) exclusivamente para identificação nominal em ingressos, retirada de itens na Lojinha e emissão de certificados.',
-      'Demandas, eProc e CAMBLU Mulher (/demandas): ao optar pelo envio anônimo, o nome, o e-mail e a conta do remetente não são gravados no banco de dados nem incluídos nas notificações — o acompanhamento e o envio de documentos ocorrem exclusivamente via Nº de Protocolo e Chave de Acesso (armazenada apenas em hash criptográfico). Anexos enviados no processo ficam em armazenamento privado com acesso restrito ao solicitante e à diretoria.',
+      'Demandas, Ouvidoria e CAMBLU Mulher (/demandas): ao optar pelo envio anônimo, o nome, o e-mail e a conta do remetente não são gravados no banco de dados nem incluídos nas notificações — o acompanhamento e o envio de documentos ocorrem exclusivamente via Nº de Protocolo e Chave de Acesso (armazenada apenas em hash criptográfico). Anexos enviados no processo ficam em armazenamento privado com acesso restrito ao solicitante e à diretoria.',
     ],
   },
   {

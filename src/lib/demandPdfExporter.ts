@@ -96,7 +96,7 @@ export async function exportDemandProcessPdf(params: {
 }): Promise<{ blob: Blob; fileName: string; attachedCount: number; failedAttachments: string[] }> {
   const { demand } = params;
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`Processo ${demand.protocolNumber} — CAMBLU eProc`);
+  pdfDoc.setTitle(`Processo ${demand.protocolNumber} — Ouvidoria CAMBLU`);
   pdfDoc.setAuthor('Centro Acadêmico de Medicina de Blumenau (CAMBLU)');
 
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);

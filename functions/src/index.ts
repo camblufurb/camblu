@@ -2173,7 +2173,7 @@ app.post('/api/demands/send', async (req, res) => {
       replyTo: cleanSenderEmail || undefined,
       subject: `[${typedTopic}] Protocolo ${createdDemand.protocolNumber}${cleanSubject ? ` — ${cleanSubject}` : ''}`,
       text: [
-        `Novo processo autuado no eProc CAMBLU`,
+        'Novo processo autuado na Ouvidoria CAMBLU',
         `Protocolo: ${createdDemand.protocolNumber}`,
         `Tópico: ${typedTopic}${isConfidential ? ' (SIGILOSO — leitura restrita às duas integrantes mulheres da gestão)' : ''}`,
         cleanSubject ? `Assunto: ${cleanSubject}` : null,
@@ -2583,7 +2583,7 @@ app.post('/api/demands/:id/respond', async (req, res) => {
     void sendDemandEmail({
       to: ADMIN_EMAIL,
       replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
-      subject: `[eProc ${updatedDemand.protocolNumber}] Nova manifestação do solicitante (${updatedDemand.topic})`,
+      subject: `[Protocolo ${updatedDemand.protocolNumber}] Nova manifestação do solicitante (${updatedDemand.topic})`,
       text: [
         `O solicitante enviou uma nova resposta no processo ${updatedDemand.protocolNumber}.`,
         `Tópico: ${updatedDemand.topic}`,
@@ -2797,7 +2797,7 @@ app.post('/api/demands/:id/reopen', async (req, res) => {
     void sendDemandEmail({
       to: ADMIN_EMAIL,
       replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
-      subject: `[REVISÃO eProc ${updatedDemand.protocolNumber}] Demanda reaberta pelo solicitante`,
+      subject: `[REVISÃO ${updatedDemand.protocolNumber}] Demanda reaberta pelo solicitante`,
       text: [
         `O protocolo ${updatedDemand.protocolNumber} foi reaberto mediante pedido de revisão.`,
         `Tópico: ${updatedDemand.topic}`,
@@ -3008,7 +3008,7 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
 
       notifiedByEmail = await sendDemandEmail({
         to: updatedDemand.senderEmail,
-        subject: `[CAMBLU eProc ${updatedDemand.protocolNumber}] ${actionHeading}`,
+        subject: `[CAMBLU ${updatedDemand.protocolNumber}] ${actionHeading}`,
         text: [
           `Olá${updatedDemand.senderName ? `, ${updatedDemand.senderName}` : ''}!`,
           '',

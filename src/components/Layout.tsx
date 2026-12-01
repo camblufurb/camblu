@@ -424,7 +424,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
                 <li><Link to="/editais">Editais (E-PAF, E-PAATC, E-PAFLIEC)</Link></li>
                 <li><Link to="/demandas">Demandas & CAMBLU Mulher</Link></li>
                 <li><Link to="/diario-oficial">Diário Oficial (Resoluções)</Link></li>
-                <li><Link to="/demandas?aba=acompanhar">Acompanhar Protocolo (eProc)</Link></li>
+                <li><Link to="/demandas?aba=acompanhar">Acompanhar Protocolo</Link></li>
                 <li><Link to="/camblu-mulher">Acolhimento CAMBLU Mulher</Link></li>
                 <li><Link to="/privacidade">Política de Privacidade</Link></li>
                 <li>

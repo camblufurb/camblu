@@ -167,9 +167,9 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
   },
   {
     path: '/demandas',
-    title: 'Demandas, Ouvidoria eProc & CAMBLU Mulher | CAMBLU',
+    title: 'Demandas, Ouvidoria & CAMBLU Mulher | CAMBLU',
     description:
-      'Central unificada de demandas estudantis, ouvidoria com acompanhamento estilo eProc (por conta Google ou protocolo anônimo) e canal sigiloso CAMBLU Mulher.',
+      'Central unificada de demandas estudantis, ouvidoria com acompanhamento de protocolos (por conta Google ou protocolo anônimo) e canal sigiloso CAMBLU Mulher.',
     priority: '0.7',
     changefreq: 'monthly',
     indexable: true,
@@ -248,7 +248,7 @@ const NON_INDEXABLE_PREFIXES: Array<{ prefix: string; title: string; description
   },
   {
     prefix: '/demandas/',
-    title: 'Consulta de Protocolo eProc | CAMBLU',
+    title: 'Consulta de Protocolo | CAMBLU',
     description: 'Acompanhamento privado de processo eletrônico estudantil no CAMBLU.',
   },
   {
