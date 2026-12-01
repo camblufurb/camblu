@@ -3,57 +3,39 @@ import { useAppData } from '../context/AppDataContext';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { aggregateDirectionCategories } from '../lib/transparencyPosterGenerator';
+import { buildTransparencyPeriodSummary } from '../lib/transparencyStats';
 import { formatBrlFromCents } from '../lib/validators';
-
-const MONTH_ORDER = [
-  'Dezembro',
-  'Janeiro',
-  'Fevereiro',
-  'Março',
-  'Abril',
-  'Maio',
-  'Junho',
-  'Julho',
-  'Agosto',
-  'Setembro',
-  'Outubro',
-  'Novembro',
-  'SECIMED',
-];
 
 export function TransparencyPage() {
   const { transparencyEntries, transparencyMeta } = useAppData();
-  const [selectedSheet, setSelectedSheet] = useState('Todos');
+  const [selectedPeriod, setSelectedPeriod] = useState('Todos');
   const [selectedType, setSelectedType] = useState<'todos' | 'receita' | 'despesa'>('todos');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
 
   // 5.2: Saldo atual NÃO é exibido no front — apenas entradas, saídas, categorias e heatmap!
-  const monthlyStats = useMemo(() => {
-    return MONTH_ORDER.map((sheet) => {
-      const items = transparencyEntries.filter((e) => e.sheet === sheet);
-      const receitas = items.filter((e) => e.type === 'receita').reduce((s, e) => s + e.amountCents, 0);
-      const despesas = items.filter((e) => e.type === 'despesa').reduce((s, e) => s + e.amountCents, 0);
-      return { sheet, receitas, despesas, count: items.length };
-    }).filter((m) => m.receitas > 0 || m.despesas > 0);
-  }, [transparencyEntries]);
+  const { monthlyStats, regularEntries, secimedEditions } = useMemo(
+    () => buildTransparencyPeriodSummary(transparencyEntries, 12),
+    [transparencyEntries],
+  );
 
-  // Heatmap desconsidera a SECIMED para não distorcer a intensidade dos meses regulares
-  const heatmapMonths = useMemo(
-    () => monthlyStats.filter((m) => m.sheet.toLowerCase() !== 'secimed'),
-    [monthlyStats],
+  const periodOptions = useMemo(
+    () => [
+      ...monthlyStats.map((m) => ({ key: m.key, label: m.label, entries: m.entries })),
+      ...secimedEditions.map((s) => ({ key: s.key, label: s.label, entries: s.entries })),
+    ],
+    [monthlyStats, secimedEditions],
   );
 
   const maxMonthlyVal = Math.max(1, ...monthlyStats.flatMap((m) => [m.receitas, m.despesas]));
-  const maxHeatmapVal = Math.max(1, ...heatmapMonths.flatMap((m) => [m.receitas, m.despesas]));
 
   const incomeCategories = useMemo(
-    () => aggregateDirectionCategories(transparencyEntries, 'receita'),
-    [transparencyEntries],
+    () => aggregateDirectionCategories(regularEntries, 'receita'),
+    [regularEntries],
   );
 
   const expenseCategories = useMemo(
-    () => aggregateDirectionCategories(transparencyEntries, 'despesa'),
-    [transparencyEntries],
+    () => aggregateDirectionCategories(regularEntries, 'despesa'),
+    [regularEntries],
   );
 
   const maxIncomeCat = Math.max(1, ...incomeCategories.map((c) => c.cents));
@@ -68,17 +50,20 @@ export function TransparencyPage() {
   );
 
   const filteredEntries = useMemo(() => {
-    return transparencyEntries
-      .filter((e) => selectedSheet === 'Todos' || e.sheet === selectedSheet)
+    const baseEntries =
+      selectedPeriod === 'Todos'
+        ? transparencyEntries
+        : periodOptions.find((p) => p.key === selectedPeriod)?.entries ?? [];
+    return baseEntries
       .filter((e) => selectedType === 'todos' || e.type === selectedType)
       .filter((e) => selectedCategory === 'Todas' || e.category === selectedCategory)
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transparencyEntries, selectedSheet, selectedType, selectedCategory]);
+  }, [transparencyEntries, periodOptions, selectedPeriod, selectedType, selectedCategory]);
 
-  const totalReceitasPeriod = transparencyEntries
+  const totalReceitasPeriod = regularEntries
     .filter((e) => e.type === 'receita')
     .reduce((s, e) => s + e.amountCents, 0);
-  const totalDespesasPeriod = transparencyEntries
+  const totalDespesasPeriod = regularEntries
     .filter((e) => e.type === 'despesa')
     .reduce((s, e) => s + e.amountCents, 0);
 
@@ -112,7 +97,7 @@ export function TransparencyPage() {
       <div className="grid-two">
         <div className="m3-card m3-card--tonal">
           <span className="m3-label-small" style={{ color: 'var(--md-sys-color-success)' }}>
-            Total de Entradas no Período
+            Total de Entradas (Últimos 12 meses)
           </span>
           <strong style={{ display: 'block', fontSize: '2rem', marginBlockStart: '0.25rem' }}>
             {formatBrlFromCents(totalReceitasPeriod)}
@@ -120,7 +105,7 @@ export function TransparencyPage() {
         </div>
         <div className="m3-card m3-card--tonal">
           <span className="m3-label-small" style={{ color: 'var(--camblu-action-blue)' }}>
-            Total de Saídas / Investimentos em Ações
+            Total de Saídas / Investimentos (Últimos 12 meses)
           </span>
           <strong style={{ display: 'block', fontSize: '2rem', marginBlockStart: '0.25rem' }}>
             {formatBrlFromCents(totalDespesasPeriod)}
@@ -128,17 +113,19 @@ export function TransparencyPage() {
         </div>
       </div>
 
-      {/* Gráfico mensal: Entradas x Saídas por Mês / SECIMED */}
+      {/* Gráfico mensal: Entradas x Saídas por Mês (Últimos 12 meses, mais recente -> mais antigo) */}
       <article className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
         <div>
-          <h2>Entradas x Saídas por Mês / SECIMED</h2>
-          <p className="text-muted">Comparativo mensal do fluxo de caixa operacional.</p>
+          <h2>Entradas x Saídas por Mês (Últimos 12 meses)</h2>
+          <p className="text-muted">
+            Comparativo mensal do fluxo de caixa operacional (do mês mais recente ao mais antigo, sem SECIMED).
+          </p>
         </div>
         <div style={{ display: 'grid', gap: '0.65rem' }}>
           {monthlyStats.map((m) => (
-            <div key={m.sheet} style={{ display: 'grid', gap: '0.25rem' }}>
+            <div key={m.key} style={{ display: 'grid', gap: '0.25rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
-                <strong>{m.sheet}</strong>
+                <strong>{m.label}</strong>
                 <span>
                   +{formatBrlFromCents(m.receitas)} / -{formatBrlFromCents(m.despesas)}
                 </span>
@@ -247,12 +234,12 @@ export function TransparencyPage() {
         </article>
       </div>
 
-      {/* Heatmap de Meses com mais Entradas e Saídas (sem SECIMED) */}
+      {/* Heatmap de Meses com mais Entradas e Saídas (Últimos 12 meses, sem SECIMED) */}
       <article className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
         <div>
           <h2>Heatmap de Intensidade Financeira por Mês</h2>
           <p className="text-muted">
-            Intensidade visual indicando os meses regulares com maior volume de entradas e saídas (desconsiderando SECIMED).
+            Intensidade visual dos últimos 12 meses regulares (do mais recente ao mais antigo, desconsiderando SECIMED).
           </p>
         </div>
 
@@ -267,12 +254,12 @@ export function TransparencyPage() {
               </tr>
             </thead>
             <tbody>
-              {heatmapMonths.map((m) => {
-                const inAlpha = 0.12 + 0.78 * (m.receitas / maxHeatmapVal);
-                const outAlpha = 0.12 + 0.78 * (m.despesas / maxHeatmapVal);
+              {monthlyStats.map((m) => {
+                const inAlpha = 0.12 + 0.78 * (m.receitas / maxMonthlyVal);
+                const outAlpha = 0.12 + 0.78 * (m.despesas / maxMonthlyVal);
                 return (
-                  <tr key={m.sheet}>
-                    <th scope="row">{m.sheet}</th>
+                  <tr key={m.key}>
+                    <th scope="row">{m.label}</th>
                     <td
                       style={{
                         textAlign: 'center',
@@ -302,6 +289,140 @@ export function TransparencyPage() {
         </div>
       </article>
 
+      {/* Sessão separada da SECIMED para não distorcer os gráficos mensais */}
+      {secimedEditions.length > 0 && (
+        <article className="m3-card" style={{ display: 'grid', gap: '1.25rem' }}>
+          <div>
+            <h2>SECIMED · Prestação de Contas em Separado</h2>
+            <p className="text-muted">
+              Os números da Semana Científica de Medicina são exibidos em seção própria por ano de edição para não
+              distorcer a escala dos meses regulares.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gap: '1.25rem' }}>
+            {secimedEditions.map((ed) => {
+              const secInCats = aggregateDirectionCategories(ed.entries, 'receita');
+              const secOutCats = aggregateDirectionCategories(ed.entries, 'despesa');
+              const maxSecIn = Math.max(1, ...secInCats.map((c) => c.cents));
+              const maxSecOut = Math.max(1, ...secOutCats.map((c) => c.cents));
+              const netPrefix = ed.netCents >= 0 ? '+' : '-';
+
+              return (
+                <section
+                  key={ed.key}
+                  className="m3-card m3-card--tonal"
+                  style={{ display: 'grid', gap: '1rem' }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <h3 style={{ margin: 0 }}>{ed.label}</h3>
+                    <span className="m3-badge">{ed.count} lançamentos</span>
+                  </div>
+
+                  <div className="grid-cards">
+                    <div className="m3-card" style={{ padding: '0.9rem 1rem' }}>
+                      <span className="m3-label-small" style={{ color: 'var(--md-sys-color-success)' }}>
+                        Entradas ({ed.label})
+                      </span>
+                      <strong style={{ display: 'block', fontSize: '1.35rem', marginBlockStart: '0.2rem' }}>
+                        +{formatBrlFromCents(ed.receitas)}
+                      </strong>
+                    </div>
+                    <div className="m3-card" style={{ padding: '0.9rem 1rem' }}>
+                      <span className="m3-label-small" style={{ color: 'var(--camblu-action-blue)' }}>
+                        Saídas ({ed.label})
+                      </span>
+                      <strong style={{ display: 'block', fontSize: '1.35rem', marginBlockStart: '0.2rem' }}>
+                        -{formatBrlFromCents(ed.despesas)}
+                      </strong>
+                    </div>
+                    <div className="m3-card" style={{ padding: '0.9rem 1rem' }}>
+                      <span className="m3-label-small text-muted">Resultado ({ed.label})</span>
+                      <strong style={{ display: 'block', fontSize: '1.35rem', marginBlockStart: '0.2rem' }}>
+                        {netPrefix}
+                        {formatBrlFromCents(Math.abs(ed.netCents))}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="grid-two">
+                    <div style={{ display: 'grid', gap: '0.6rem', alignContent: 'start' }}>
+                      <strong>Entradas por Categoria ({ed.label})</strong>
+                      {secInCats.map((c) => (
+                        <div key={`${ed.key}-in-${c.label}`} style={{ display: 'grid', gap: '0.2rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.84rem' }}>
+                            <span>
+                              {c.label} <span className="text-muted">({c.percent}%)</span>
+                            </span>
+                            <strong>{formatBrlFromCents(c.cents)}</strong>
+                          </div>
+                          <div
+                            style={{
+                              blockSize: '8px',
+                              inlineSize: '100%',
+                              borderRadius: '9999px',
+                              background: 'var(--md-sys-color-surface-container-high)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                blockSize: '100%',
+                                inlineSize: `${Math.max(3, Math.min(100, (c.cents / maxSecIn) * 100))}%`,
+                                background: 'var(--md-sys-color-success)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gap: '0.6rem', alignContent: 'start' }}>
+                      <strong>Saídas por Categoria ({ed.label})</strong>
+                      {secOutCats.map((c) => (
+                        <div key={`${ed.key}-out-${c.label}`} style={{ display: 'grid', gap: '0.2rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.84rem' }}>
+                            <span>
+                              {c.label} <span className="text-muted">({c.percent}%)</span>
+                            </span>
+                            <strong>{formatBrlFromCents(c.cents)}</strong>
+                          </div>
+                          <div
+                            style={{
+                              blockSize: '8px',
+                              inlineSize: '100%',
+                              borderRadius: '9999px',
+                              background: 'var(--md-sys-color-surface-container-high)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                blockSize: '100%',
+                                inlineSize: `${Math.max(3, Math.min(100, (c.cents / maxSecOut) * 100))}%`,
+                                background: 'var(--camblu-action-blue)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </article>
+      )}
+
       {/* 10 Últimas Movimentações + Link para a Planilha Google Completa */}
       <article className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
@@ -315,14 +436,14 @@ export function TransparencyPage() {
             <select
               className="m3-select"
               style={{ inlineSize: 'auto' }}
-              aria-label="Filtrar por mês ou aba"
-              value={selectedSheet}
-              onChange={(e) => setSelectedSheet(e.target.value)}
+              aria-label="Filtrar por mês ou edição"
+              value={selectedPeriod}
+              onChange={(e) => setSelectedPeriod(e.target.value)}
             >
               <option value="Todos">Todos os períodos</option>
-              {MONTH_ORDER.map((m) => (
-                <option key={m} value={m}>
-                  {m}
+              {periodOptions.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
                 </option>
               ))}
             </select>

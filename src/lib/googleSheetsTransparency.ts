@@ -12,6 +12,8 @@ export interface SheetSyncResult {
   entries: TransparencyEntry[];
   currentBalanceCents: number;
   projectedBalanceCents: number;
+  hasCurrentBalance: boolean;
+  hasProjectedBalance: boolean;
   savedCategories: string[];
   tabCount: number;
   lastSyncedAt: string;
@@ -203,12 +205,17 @@ export function parseOverviewCsv(csvText: string): {
 /**
  * Extracts all financial transactions from a monthly or SECIMED CSV sheet tab.
  */
-export function parseSheetTransactionsCsv(sheetName: string, csvText: string): TransparencyEntry[] {
+export function parseSheetTransactionsCsv(
+  sheetName: string,
+  csvText: string,
+  spreadsheetId?: string,
+): TransparencyEntry[] {
   const rows = parseCsvRows(csvText);
   const detected = detectColumnGroups(rows);
   if (!detected) return [];
 
   const isSecimed = normalizeHeader(sheetName) === 'secimed';
+  const idPrefix = spreadsheetId ? `gs-${spreadsheetId.slice(0, 12)}` : 'gs';
   const results: TransparencyEntry[] = [];
 
   for (let r = detected.headerRowIdx + 1; r < rows.length; r += 1) {
@@ -228,7 +235,7 @@ export function parseSheetTransactionsCsv(sheetName: string, csvText: string): T
       const year = Number.parseInt(isoDate.slice(0, 4), 10) || new Date().getFullYear();
 
       results.push({
-        id: `gs-${normalizeHeader(sheetName)}-${r}-${groupIdx}-${isoDate}`,
+        id: `${idPrefix}-${normalizeHeader(sheetName)}-${r}-${groupIdx}-${isoDate}`,
         sheet: sheetName,
         year,
         date: isoDate,
@@ -236,6 +243,7 @@ export function parseSheetTransactionsCsv(sheetName: string, csvText: string): T
         category,
         description: desc,
         amountCents: Math.abs(cents),
+        ...(spreadsheetId ? { spreadsheetId } : {}),
         createdAt: `${isoDate}T12:00:00.000Z`,
       });
     });
@@ -301,6 +309,8 @@ export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promi
 
   let currentBalanceCents = 0;
   let projectedBalanceCents = 0;
+  let hasCurrentBalance = false;
+  let hasProjectedBalance = false;
   const entries: TransparencyEntry[] = [];
 
   for (const { tab, csv } of csvPairs) {
@@ -308,11 +318,17 @@ export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promi
     const normName = normalizeHeader(tab.name);
     if (normName === 'overview') {
       const ov = parseOverviewCsv(csv);
-      if (ov.currentBalanceCents !== undefined) currentBalanceCents = ov.currentBalanceCents;
-      if (ov.projectedBalanceCents !== undefined) projectedBalanceCents = ov.projectedBalanceCents;
+      if (ov.currentBalanceCents !== undefined) {
+        currentBalanceCents = ov.currentBalanceCents;
+        hasCurrentBalance = true;
+      }
+      if (ov.projectedBalanceCents !== undefined) {
+        projectedBalanceCents = ov.projectedBalanceCents;
+        hasProjectedBalance = true;
+      }
       continue;
     }
-    entries.push(...parseSheetTransactionsCsv(tab.name, csv));
+    entries.push(...parseSheetTransactionsCsv(tab.name, csv, spreadsheetId));
   }
 
   const savedCategories = Array.from(new Set(entries.map((e) => e.category).filter(Boolean))).sort();
@@ -321,6 +337,8 @@ export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promi
     tabCount: discoveredTabs.length,
     entriesCount: entries.length,
     categoriesCount: savedCategories.length,
+    hasCurrentBalance,
+    hasProjectedBalance,
   });
 
   return {
@@ -328,10 +346,51 @@ export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promi
     entries,
     currentBalanceCents,
     projectedBalanceCents,
+    hasCurrentBalance,
+    hasProjectedBalance,
     savedCategories,
     tabCount: discoveredTabs.length,
     lastSyncedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Merges newly synced spreadsheet entries with existing transparency entries.
+ * When a new gestão links a new spreadsheet (`previousSpreadsheetId !== targetSpreadsheetId`),
+ * all entries from previous spreadsheets are preserved for charts and history.
+ */
+export function mergeTransparencyEntriesForSync(params: {
+  existingEntries: TransparencyEntry[];
+  incomingEntries: TransparencyEntry[];
+  targetSpreadsheetId: string;
+  previousSpreadsheetId: string | null;
+}): TransparencyEntry[] {
+  const { existingEntries, incomingEntries, targetSpreadsheetId, previousSpreadsheetId } = params;
+  const isNewSpreadsheet = Boolean(previousSpreadsheetId && previousSpreadsheetId !== targetSpreadsheetId);
+  const byId = new Map<string, TransparencyEntry>();
+
+  for (const existing of existingEntries) {
+    if (existing.spreadsheetId === targetSpreadsheetId) {
+      continue;
+    }
+    if (!existing.spreadsheetId) {
+      if (!isNewSpreadsheet) {
+        continue;
+      }
+      byId.set(existing.id, { ...existing, spreadsheetId: previousSpreadsheetId! });
+      continue;
+    }
+    byId.set(existing.id, existing);
+  }
+
+  for (const incoming of incomingEntries) {
+    byId.set(incoming.id, {
+      ...incoming,
+      spreadsheetId: incoming.spreadsheetId || targetSpreadsheetId,
+    });
+  }
+
+  return Array.from(byId.values());
 }
 
 export interface GeminiCategorizeResponse {
@@ -353,11 +412,15 @@ export async function requestGeminiTransparencyCategorization(
     persist?: boolean;
     meta?: {
       spreadsheetUrl?: string;
+      spreadsheetId?: string;
+      previousSpreadsheetId?: string;
+      previousSpreadsheetUrls?: string[];
       lastSyncedAt?: string;
       driveMinutesUrl?: string;
       currentBalanceCents?: number;
       projectedBalanceCents?: number;
       replaceSyncedSheetEntries?: boolean;
+      replaceLegacyGsEntries?: boolean;
     };
   },
 ): Promise<GeminiCategorizeResponse> {

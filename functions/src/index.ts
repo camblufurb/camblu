@@ -397,20 +397,29 @@ app.post('/api/transparency/categorize', async (req, res) => {
       category?: string;
       description?: string;
       amountCents?: number;
+      spreadsheetId?: string;
       createdAt?: string;
     }>;
     persist?: boolean;
     meta?: {
       spreadsheetUrl?: string;
+      spreadsheetId?: string;
+      previousSpreadsheetId?: string;
+      previousSpreadsheetUrls?: string[];
       lastSyncedAt?: string;
       driveMinutesUrl?: string;
       currentBalanceCents?: number;
       projectedBalanceCents?: number;
       replaceSyncedSheetEntries?: boolean;
+      replaceLegacyGsEntries?: boolean;
     };
   };
 
   try {
+    const metaSpreadsheetId = body.meta?.spreadsheetId
+      ? sanitizeHeaderString(body.meta.spreadsheetId, 80)
+      : undefined;
+
     let sourceDocs: Array<{
       id: string;
       sheet: string;
@@ -420,6 +429,7 @@ app.post('/api/transparency/categorize', async (req, res) => {
       category: string;
       description: string;
       amountCents: number;
+      spreadsheetId?: string;
       createdAt: string;
     }> = [];
 
@@ -436,6 +446,10 @@ app.post('/api/transparency/categorize', async (req, res) => {
             e.type === 'receita' || e.type === 'despesa' || e.type === 'ativo' || e.type === 'passivo'
               ? e.type
               : 'despesa';
+          const entrySpreadsheetId =
+            typeof e.spreadsheetId === 'string' && e.spreadsheetId.trim()
+              ? sanitizeHeaderString(e.spreadsheetId, 80)
+              : metaSpreadsheetId;
           return {
             id: sanitizeHeaderString(e.id, 120),
             sheet: sanitizeHeaderString(e.sheet || 'Geral', 60) || 'Geral',
@@ -445,6 +459,7 @@ app.post('/api/transparency/categorize', async (req, res) => {
             category: sanitizeHeaderString(e.category || '', 60),
             description: sanitizeHeaderString(e.description, 240),
             amountCents: Math.abs(Math.round(Number(e.amountCents) || 0)),
+            ...(entrySpreadsheetId ? { spreadsheetId: entrySpreadsheetId } : {}),
             createdAt: String(e.createdAt || `${date}T12:00:00.000Z`),
           };
         });
@@ -462,6 +477,7 @@ app.post('/api/transparency/categorize', async (req, res) => {
           category: String(data.category || ''),
           description: String(data.description || ''),
           amountCents: Math.abs(Number(data.amountCents) || 0),
+          ...(typeof data.spreadsheetId === 'string' && data.spreadsheetId ? { spreadsheetId: data.spreadsheetId } : {}),
           createdAt: String(data.createdAt || `${date}T12:00:00.000Z`),
         };
       });
@@ -489,12 +505,38 @@ app.post('/api/transparency/categorize', async (req, res) => {
     if (shouldPersist) {
       const incomingIds = new Set(categorizedEntries.map((e) => e.id));
       const ops: Array<{ type: 'set'; id: string; data: Record<string, unknown> } | { type: 'delete'; id: string }> = [];
+      const preservedCategories = new Set<string>();
 
       if (body.meta?.replaceSyncedSheetEntries) {
+        const targetSpreadsheetId = metaSpreadsheetId || '';
+        const previousSpreadsheetId = body.meta?.previousSpreadsheetId
+          ? sanitizeHeaderString(body.meta.previousSpreadsheetId, 80)
+          : '';
+        const isNewSpreadsheet = Boolean(
+          previousSpreadsheetId && targetSpreadsheetId && previousSpreadsheetId !== targetSpreadsheetId,
+        );
+        const replaceLegacyGsEntries = body.meta?.replaceLegacyGsEntries === true && !isNewSpreadsheet;
+
         const existingSnap = await db.collection('transparencyEntries').get();
         existingSnap.docs.forEach((docSnap) => {
-          if (docSnap.id.startsWith('gs-') && !incomingIds.has(docSnap.id)) {
+          if (incomingIds.has(docSnap.id)) return;
+          const docData = docSnap.data();
+          const docSpreadsheetId = typeof docData.spreadsheetId === 'string' ? docData.spreadsheetId : '';
+
+          if (targetSpreadsheetId && docSpreadsheetId === targetSpreadsheetId) {
             ops.push({ type: 'delete', id: docSnap.id });
+            return;
+          }
+          if (!docSpreadsheetId && docSnap.id.startsWith('gs-') && (replaceLegacyGsEntries || !targetSpreadsheetId)) {
+            ops.push({ type: 'delete', id: docSnap.id });
+            return;
+          }
+
+          if (!docSpreadsheetId && isNewSpreadsheet && previousSpreadsheetId) {
+            ops.push({ type: 'set', id: docSnap.id, data: { spreadsheetId: previousSpreadsheetId } });
+          }
+          if (typeof docData.category === 'string' && docData.category.trim()) {
+            preservedCategories.add(docData.category.trim());
           }
         });
       }
@@ -514,28 +556,35 @@ app.post('/api/transparency/categorize', async (req, res) => {
         await batch.commit();
       }
 
+      const mergedSavedCategories = Array.from(
+        new Set([...preservedCategories, ...aiResult.categories].filter(Boolean)),
+      ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
       const publicPatch: Record<string, unknown> = {
-        savedCategories: aiResult.categories,
+        savedCategories: mergedSavedCategories,
         aiCategorizationModel: GEMINI_CATEGORIZER_MODEL,
         aiCategorizedAt: categorizedAt,
         updatedAt: categorizedAt,
       };
       if (body.meta?.spreadsheetUrl) publicPatch.spreadsheetUrl = body.meta.spreadsheetUrl;
+      if (Array.isArray(body.meta?.previousSpreadsheetUrls) && body.meta.previousSpreadsheetUrls.length > 0) {
+        publicPatch.previousSpreadsheetUrls = body.meta.previousSpreadsheetUrls
+          .map((u) => sanitizeHeaderString(u, 300))
+          .filter(Boolean);
+      }
       if (body.meta?.lastSyncedAt) publicPatch.lastSyncedAt = body.meta.lastSyncedAt;
       if (body.meta?.driveMinutesUrl) publicPatch.driveMinutesUrl = body.meta.driveMinutesUrl;
 
       const configPatch: Record<string, unknown> = { ...publicPatch };
       if (
         typeof body.meta?.currentBalanceCents === 'number' &&
-        Number.isFinite(body.meta.currentBalanceCents) &&
-        body.meta.currentBalanceCents > 0
+        Number.isFinite(body.meta.currentBalanceCents)
       ) {
         configPatch.currentBalanceCents = Math.round(body.meta.currentBalanceCents);
       }
       if (
         typeof body.meta?.projectedBalanceCents === 'number' &&
-        Number.isFinite(body.meta.projectedBalanceCents) &&
-        body.meta.projectedBalanceCents > 0
+        Number.isFinite(body.meta.projectedBalanceCents)
       ) {
         configPatch.projectedBalanceCents = Math.round(body.meta.projectedBalanceCents);
       }

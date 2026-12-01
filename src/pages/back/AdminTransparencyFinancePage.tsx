@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
@@ -34,6 +34,25 @@ export function AdminTransparencyFinancePage() {
   const [driveUrl, setDriveUrl] = useState(transparencyMeta.driveMinutesUrl);
   const [sheetUrl, setSheetUrl] = useState(transparencyMeta.spreadsheetUrl || '');
   const [syncingSheet, setSyncingSheet] = useState(false);
+
+  useEffect(() => {
+    if (transparencyMeta.spreadsheetUrl) {
+      setSheetUrl(transparencyMeta.spreadsheetUrl);
+    }
+  }, [transparencyMeta.spreadsheetUrl]);
+
+  useEffect(() => {
+    if (transparencyMeta.driveMinutesUrl) {
+      setDriveUrl(transparencyMeta.driveMinutesUrl);
+    }
+  }, [transparencyMeta.driveMinutesUrl]);
+
+  const availableSheets = useMemo(() => {
+    const extra = Array.from(
+      new Set(transparencyEntries.map((e) => e.sheet).filter((s) => s && !TRANSPARENCY_SHEETS.includes(s))),
+    );
+    return [...TRANSPARENCY_SHEETS, ...extra];
+  }, [transparencyEntries]);
 
   const sheetEntries = useMemo(
     () => transparencyEntries.filter((e) => e.sheet === sheet).sort((a, b) => b.date.localeCompare(a.date)),
@@ -131,6 +150,11 @@ export function AdminTransparencyFinancePage() {
             </a>
           )}
         </div>
+        <p className="text-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          Ao trocar para a planilha de uma nova gestão, os lançamentos das planilhas anteriores continuam visíveis nos
+          gráficos e históricos do portal, enquanto Saldo Atual e Saldo Projetado passam a confiar na aba overview da
+          planilha mais recente.
+        </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
           {transparencyMeta.lastSyncedAt && (
             <span className="text-muted" style={{ fontSize: '0.82rem' }}>
@@ -194,7 +218,7 @@ export function AdminTransparencyFinancePage() {
           <div className="m3-field" style={{ minInlineSize: '12rem', margin: 0 }}>
             <label htmlFor="tr-sheet">Mês / Aba (inclui SECIMED)</label>
             <select id="tr-sheet" className="m3-select" value={sheet} onChange={(e) => setSheet(e.target.value)}>
-              {TRANSPARENCY_SHEETS.map((s) => (
+              {availableSheets.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>

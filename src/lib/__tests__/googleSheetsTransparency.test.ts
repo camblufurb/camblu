@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   extractGoogleSheetId,
+  mergeTransparencyEntriesForSync,
   parseBrDateToIso,
   parseBrlValueToCents,
   parseGoogleSheetTabs,
   parseOverviewCsv,
   parseSheetTransactionsCsv,
+  syncGoogleSheetTransparency,
 } from '../googleSheetsTransparency';
 import { aggregateDirectionCategories, aggregateForPie } from '../transparencyPosterGenerator';
 import type { TransparencyEntry } from '../../types/domain';
@@ -107,5 +109,106 @@ describe('googleSheetsTransparency parser', () => {
 
     const pie = aggregateForPie(sampleEntries.filter((e) => e.type === 'despesa'));
     expect(pie.map((s) => s.label)).toEqual(['Lojinha & Produtos', 'Espaços & Patrimônio']);
+  });
+
+  it('preserves old spreadsheet entries when a new gestão links a new spreadsheet and replaces only same-sheet entries on resync', () => {
+    const oldSheetId = 'sheetOld1234567890';
+    const newSheetId = 'sheetNew9876543210';
+
+    const legacyOldEntries: TransparencyEntry[] = [
+      {
+        id: 'gs-outubro-2-0-2026-10-10',
+        sheet: 'Outubro',
+        year: 2026,
+        date: '2026-10-10',
+        type: 'receita',
+        category: 'Lojinha & Produtos',
+        description: 'Venda gestão anterior',
+        amountCents: 15000,
+        createdAt: '2026-10-10T12:00:00.000Z',
+      },
+    ];
+
+    const newSheetEntriesV1: TransparencyEntry[] = [
+      {
+        id: `gs-${newSheetId.slice(0, 12)}-dezembro-2-0-2026-12-05`,
+        sheet: 'Dezembro',
+        year: 2026,
+        date: '2026-12-05',
+        type: 'despesa',
+        category: 'Administrativo & Taxas',
+        description: 'Cartório nova gestão',
+        amountCents: 20000,
+        spreadsheetId: newSheetId,
+        createdAt: '2026-12-05T12:00:00.000Z',
+      },
+    ];
+
+    // 1. Switch from oldSheetId to newSheetId: old entries are preserved and stamped with oldSheetId
+    const afterSwitch = mergeTransparencyEntriesForSync({
+      existingEntries: legacyOldEntries,
+      incomingEntries: newSheetEntriesV1,
+      targetSpreadsheetId: newSheetId,
+      previousSpreadsheetId: oldSheetId,
+    });
+    expect(afterSwitch).toHaveLength(2);
+    expect(afterSwitch.find((e) => e.id === 'gs-outubro-2-0-2026-10-10')?.spreadsheetId).toBe(oldSheetId);
+    expect(afterSwitch.find((e) => e.spreadsheetId === newSheetId)?.description).toBe('Cartório nova gestão');
+
+    // 2. Re-sync newSheetId with updated rows: oldSheetId entries stay intact, newSheetId entries are replaced
+    const newSheetEntriesV2: TransparencyEntry[] = [
+      {
+        id: `gs-${newSheetId.slice(0, 12)}-janeiro-2-0-2027-01-10`,
+        sheet: 'Janeiro',
+        year: 2027,
+        date: '2027-01-10',
+        type: 'receita',
+        category: 'Clube CAMBLU',
+        description: 'Assinaturas janeiro',
+        amountCents: 50000,
+        spreadsheetId: newSheetId,
+        createdAt: '2027-01-10T12:00:00.000Z',
+      },
+    ];
+    const afterResyncNew = mergeTransparencyEntriesForSync({
+      existingEntries: afterSwitch,
+      incomingEntries: newSheetEntriesV2,
+      targetSpreadsheetId: newSheetId,
+      previousSpreadsheetId: newSheetId,
+    });
+    expect(afterResyncNew).toHaveLength(2);
+    expect(afterResyncNew.some((e) => e.spreadsheetId === oldSheetId)).toBe(true);
+    expect(afterResyncNew.some((e) => e.description === 'Cartório nova gestão')).toBe(false);
+    expect(afterResyncNew.some((e) => e.description === 'Assinaturas janeiro')).toBe(true);
+  });
+
+  it('reports hasCurrentBalance and hasProjectedBalance even when overview balance is zero or negative', async () => {
+    const html = `
+      items.push({name: "overview", pageUrl: "...", gid: "0"});
+      items.push({name: "Dezembro", pageUrl: "...", gid: "11"});
+    `;
+    const overviewCsv = ['Saldo atual,"0,00"', 'Saldo projetado,"-150,50"'].join('\n');
+    const decCsv = ['Data,Categoria,Descrição,Valor', '02/12/2026,despesa,Taxa bancária,"R$ 15,00"'].join('\n');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/htmlview')) return new Response(html, { status: 200 });
+      if (url.includes('gid=0')) return new Response(overviewCsv, { status: 200 });
+      return new Response(decCsv, { status: 200 });
+    });
+
+    try {
+      const result = await syncGoogleSheetTransparency(
+        'https://docs.google.com/spreadsheets/d/sheetNew9876543210/edit?usp=sharing',
+      );
+      expect(result.hasCurrentBalance).toBe(true);
+      expect(result.currentBalanceCents).toBe(0);
+      expect(result.hasProjectedBalance).toBe(true);
+      expect(result.projectedBalanceCents).toBe(-15050);
+      expect(result.entries).toHaveLength(1);
+      expect(result.entries[0].spreadsheetId).toBe('sheetNew9876543210');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

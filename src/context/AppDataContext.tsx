@@ -8,7 +8,9 @@ import { sortGestaoTermsDesc } from '../lib/gestoes';
 import { buildPublicDiaryEntry, normalizeDemand } from '../lib/demands';
 import { LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
 import {
+  extractGoogleSheetId,
   fetchGoogleSheetAuditCsvs,
+  mergeTransparencyEntriesForSync,
   requestGeminiTransparencyCategorization,
   requestMonthAuditWithGemini,
   syncGoogleSheetTransparency,
@@ -464,11 +466,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         return { count: 0, categoriesCount: 0, usedAi: false };
       }
 
+      const previousSpreadsheetUrl = (state.transparencyMeta.spreadsheetUrl ?? '').trim();
+      const previousSpreadsheetId = previousSpreadsheetUrl ? extractGoogleSheetId(previousSpreadsheetUrl) : null;
+
       logInfo('Sheets', 'Iniciando sincronização da planilha de transparência', { targetUrl });
       const synced = await syncGoogleSheetTransparency(targetUrl);
 
+      const isNewSpreadsheet = Boolean(previousSpreadsheetId && previousSpreadsheetId !== synced.spreadsheetId);
+      const existingPrevUrls = state.transparencyMeta.previousSpreadsheetUrls || [];
+      const nextPreviousUrls =
+        isNewSpreadsheet && previousSpreadsheetUrl
+          ? Array.from(new Set([...existingPrevUrls, previousSpreadsheetUrl]))
+          : existingPrevUrls;
+      const replaceLegacyGsEntries = !isNewSpreadsheet && existingPrevUrls.length === 0;
+      const nextCurrentBalanceCents = synced.hasCurrentBalance
+        ? synced.currentBalanceCents
+        : state.transparencyMeta.currentBalanceCents;
+      const nextProjectedBalanceCents = synced.hasProjectedBalance
+        ? synced.projectedBalanceCents
+        : state.transparencyMeta.projectedBalanceCents;
+
       let finalEntries = synced.entries;
-      let finalCategories = synced.savedCategories;
       let aiModel: string | undefined;
       let aiCategorizedAt: string | undefined;
       let usedAi = false;
@@ -480,21 +498,18 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             persist: true,
             meta: {
               spreadsheetUrl: targetUrl,
+              spreadsheetId: synced.spreadsheetId,
+              previousSpreadsheetId: previousSpreadsheetId || undefined,
+              previousSpreadsheetUrls: nextPreviousUrls.length > 0 ? nextPreviousUrls : undefined,
               lastSyncedAt: synced.lastSyncedAt,
               driveMinutesUrl: state.transparencyMeta.driveMinutesUrl,
-              currentBalanceCents:
-                synced.currentBalanceCents > 0
-                  ? synced.currentBalanceCents
-                  : state.transparencyMeta.currentBalanceCents,
-              projectedBalanceCents:
-                synced.projectedBalanceCents > 0
-                  ? synced.projectedBalanceCents
-                  : state.transparencyMeta.projectedBalanceCents,
+              currentBalanceCents: nextCurrentBalanceCents,
+              projectedBalanceCents: nextProjectedBalanceCents,
               replaceSyncedSheetEntries: true,
+              replaceLegacyGsEntries,
             },
           });
           finalEntries = aiRes.entries;
-          finalCategories = aiRes.categories;
           aiModel = aiRes.model;
           aiCategorizedAt = aiRes.categorizedAt || synced.lastSyncedAt;
           usedAi = true;
@@ -504,17 +519,24 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const mergedEntries = mergeTransparencyEntriesForSync({
+        existingEntries: state.transparencyEntries,
+        incomingEntries: finalEntries,
+        targetSpreadsheetId: synced.spreadsheetId,
+        previousSpreadsheetId,
+      });
+      const mergedCategories = Array.from(
+        new Set(mergedEntries.map((e) => e.category).filter(Boolean)),
+      ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
       const nextMeta: TransparencyMeta = {
         ...state.transparencyMeta,
         spreadsheetUrl: targetUrl,
+        ...(nextPreviousUrls.length > 0 ? { previousSpreadsheetUrls: nextPreviousUrls } : {}),
         lastSyncedAt: synced.lastSyncedAt,
-        currentBalanceCents:
-          synced.currentBalanceCents > 0 ? synced.currentBalanceCents : state.transparencyMeta.currentBalanceCents,
-        projectedBalanceCents:
-          synced.projectedBalanceCents > 0
-            ? synced.projectedBalanceCents
-            : state.transparencyMeta.projectedBalanceCents,
-        savedCategories: finalCategories,
+        currentBalanceCents: nextCurrentBalanceCents,
+        projectedBalanceCents: nextProjectedBalanceCents,
+        savedCategories: mergedCategories,
         aiCategorizationModel: aiModel ?? state.transparencyMeta.aiCategorizationModel,
         aiCategorizedAt: aiCategorizedAt ?? state.transparencyMeta.aiCategorizedAt,
         updatedAt: synced.lastSyncedAt,
@@ -522,7 +544,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
       setState((p) => ({
         ...p,
-        transparencyEntries: finalEntries,
+        transparencyEntries: mergedEntries,
         transparencyMeta: nextMeta,
       }));
 
@@ -530,13 +552,21 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         await persistDoc('transparencyMeta', 'public', {
           driveMinutesUrl: nextMeta.driveMinutesUrl,
           spreadsheetUrl: nextMeta.spreadsheetUrl,
+          ...(nextPreviousUrls.length > 0 ? { previousSpreadsheetUrls: nextPreviousUrls } : {}),
           lastSyncedAt: nextMeta.lastSyncedAt,
           savedCategories: nextMeta.savedCategories,
         });
         await persistDoc('transparencyMeta', 'config', nextMeta);
-        for (let i = 0; i < finalEntries.length; i += 400) {
+        const entriesToPersist = isNewSpreadsheet
+          ? mergedEntries.filter(
+              (entry) =>
+                entry.spreadsheetId === synced.spreadsheetId ||
+                entry.spreadsheetId === previousSpreadsheetId,
+            )
+          : finalEntries;
+        for (let i = 0; i < entriesToPersist.length; i += 400) {
           const batch = writeBatch(db);
-          for (const entry of finalEntries.slice(i, i + 400)) {
+          for (const entry of entriesToPersist.slice(i, i + 400)) {
             batch.set(doc(db, 'transparencyEntries', entry.id), stripUndefinedDeep(entry), { merge: true });
           }
           await batch.commit();
@@ -545,12 +575,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
       return {
         count: finalEntries.length,
-        categoriesCount: finalCategories.length,
+        categoriesCount: mergedCategories.length,
         usedAi,
         warning,
       };
     },
-    [isAdmin, persistDoc, state.transparencyMeta],
+    [isAdmin, persistDoc, state.transparencyEntries, state.transparencyMeta],
   );
 
   const categorizeTransparencyWithGemini = useCallback(async () => {
@@ -839,6 +869,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               ...prev.transparencyMeta,
               driveMinutesUrl: d.driveMinutesUrl ?? prev.transparencyMeta.driveMinutesUrl,
               spreadsheetUrl: d.spreadsheetUrl ?? prev.transparencyMeta.spreadsheetUrl,
+              previousSpreadsheetUrls: d.previousSpreadsheetUrls ?? prev.transparencyMeta.previousSpreadsheetUrls,
               lastSyncedAt: d.lastSyncedAt ?? prev.transparencyMeta.lastSyncedAt,
               savedCategories: d.savedCategories ?? prev.transparencyMeta.savedCategories,
               aiCategorizationModel: d.aiCategorizationModel ?? prev.transparencyMeta.aiCategorizationModel,

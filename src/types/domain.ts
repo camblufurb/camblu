@@ -257,12 +257,14 @@ export interface TransparencyEntry {
   category: string; // typeable + saved suggestions
   description: string;
   amountCents: number;
+  spreadsheetId?: string;
   createdAt: string;
 }
 
 export interface TransparencyMeta {
   driveMinutesUrl: string;
   spreadsheetUrl?: string;
+  previousSpreadsheetUrls?: string[];
   lastSyncedAt?: string;
   currentBalanceCents: number;
   projectedBalanceCents: number;
