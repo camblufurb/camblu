@@ -27,6 +27,7 @@ export function TransparencyPage() {
   );
 
   const maxMonthlyVal = Math.max(1, ...monthlyStats.flatMap((m) => [m.receitas, m.despesas]));
+  const maxMonthlyCount = Math.max(1, ...monthlyStats.map((m) => m.count));
 
   const incomeCategories = useMemo(
     () => aggregateDirectionCategories(regularEntries, 'receita'),
@@ -257,6 +258,7 @@ export function TransparencyPage() {
               {monthlyStats.map((m) => {
                 const inAlpha = 0.12 + 0.78 * (m.receitas / maxMonthlyVal);
                 const outAlpha = 0.12 + 0.78 * (m.despesas / maxMonthlyVal);
+                const countAlpha = 0.12 + 0.78 * (m.count / maxMonthlyCount);
                 return (
                   <tr key={m.key}>
                     <th scope="row">{m.label}</th>
@@ -273,14 +275,23 @@ export function TransparencyPage() {
                     <td
                       style={{
                         textAlign: 'center',
-                        background: `rgb(59 130 247 / ${outAlpha.toFixed(2)})`,
+                        background: `rgb(179 38 30 / ${outAlpha.toFixed(2)})`,
                         color: outAlpha > 0.48 ? '#ffffff' : 'inherit',
                         fontWeight: 650,
                       }}
                     >
                       {formatBrlFromCents(m.despesas)}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{m.count}</td>
+                    <td
+                      style={{
+                        textAlign: 'center',
+                        background: `rgb(59 130 247 / ${countAlpha.toFixed(2)})`,
+                        color: countAlpha > 0.48 ? '#ffffff' : 'inherit',
+                        fontWeight: 650,
+                      }}
+                    >
+                      {m.count}
+                    </td>
                   </tr>
                 );
               })}
@@ -293,7 +304,7 @@ export function TransparencyPage() {
       {secimedEditions.length > 0 && (
         <article className="m3-card" style={{ display: 'grid', gap: '1.25rem' }}>
           <div>
-            <h2>SECIMED · Prestação de Contas em Separado</h2>
+            <h2>SECIMED</h2>
             <p className="text-muted">
               Os números da Semana Científica de Medicina são exibidos em seção própria por ano de edição para não
               distorcer a escala dos meses regulares.
