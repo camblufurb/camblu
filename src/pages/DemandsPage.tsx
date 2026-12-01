@@ -33,27 +33,17 @@ import {
 } from '../lib/demandsService';
 import type { DemandSubmission, DemandTopic, SavedAnonymousProtocol } from '../types/domain';
 
-type DemandsTab = 'nova' | 'acompanhar' | 'mulher';
+type DemandsTab = 'nova' | 'acompanhar';
 
 const TABS: ReadonlyArray<{ id: DemandsTab; label: string; shortLabel: string; icon: string }> = [
   { id: 'nova', label: 'Nova Demanda', shortLabel: 'Nova', icon: 'edit_document' },
   { id: 'acompanhar', label: 'Acompanhar Processo', shortLabel: 'Acompanhar', icon: 'folder_managed' },
-  { id: 'mulher', label: 'CAMBLU Mulher', shortLabel: 'CAMBLU Mulher', icon: 'shield_with_heart' },
 ];
-
-const VIOLENCE_ICONS: Record<string, string> = {
-  Física: 'front_hand',
-  Psicológica: 'psychology',
-  Sexual: 'gpp_maybe',
-  Patrimonial: 'account_balance_wallet',
-  Moral: 'record_voice_over',
-};
 
 function resolveInitialTab(searchParams: URLSearchParams, routeProtocol?: string): DemandsTab {
   if (routeProtocol) return 'acompanhar';
   const raw = (searchParams.get('aba') || '').toLowerCase();
   if (raw === 'acompanhar' || raw === 'processos' || raw === 'eproc') return 'acompanhar';
-  if (raw === 'mulher' || raw === 'camblu-mulher') return 'mulher';
   return 'nova';
 }
 
@@ -108,13 +98,18 @@ export function DemandsPage() {
   const [activeProcess, setActiveProcess] = useState<DemandSubmission | null>(null);
   const [activeAnonCreds, setActiveAnonCreds] = useState<AnonymousCredentials | undefined>(undefined);
 
-  // Keep tab synced with query string changes (e.g. clicking "Minhas Demandas" or /camblu-mulher redirect)
+  // Keep tab & preselected topic synced with query string changes
   useEffect(() => {
     const nextTab = resolveInitialTab(searchParams, routeProtocol);
     setActiveTab(nextTab);
     const paramProto = normalizeProtocolNumber(routeProtocol || searchParams.get('protocolo') || '');
     if (paramProto) {
       setLookupProto(paramProto);
+    }
+    const rawTopic = (searchParams.get('topico') || '').toLowerCase();
+    if (rawTopic === 'camblu mulher' || rawTopic === 'mulher') {
+      setTopic('CAMBLU Mulher');
+      setTrackingMode('anonymous');
     }
   }, [searchParams, routeProtocol]);
 
@@ -182,15 +177,6 @@ export function DemandsPage() {
     if (next === 'CAMBLU Mulher') {
       setTrackingMode('anonymous');
     }
-  };
-
-  const handleStartCambluMulherReport = () => {
-    setTopic('CAMBLU Mulher');
-    setTrackingMode('anonymous');
-    selectTab('nova');
-    window.setTimeout(() => {
-      formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
   };
 
   const handleInlineGoogleLogin = async () => {
@@ -472,15 +458,14 @@ export function DemandsPage() {
               </button>
             )}
 
-            <button
-              type="button"
+            <Link
+              to="/camblu-mulher"
               className="m3-btn m3-btn--outlined"
               style={{ color: '#ffffff', borderColor: 'rgb(255 255 255 / 0.34)' }}
-              onClick={() => selectTab('mulher')}
             >
               <Icon name="shield_with_heart" size={19} />
               <span>CAMBLU Mulher & Rede de Apoio</span>
-            </button>
+            </Link>
             <Link
               to="/diario-oficial"
               className="m3-btn m3-btn--outlined"
@@ -702,15 +687,14 @@ export function DemandsPage() {
                           <Icon name="call" size={15} />
                           <span>Ligue 180 (24h gratuito)</span>
                         </a>
-                        <button
-                          type="button"
+                        <Link
+                          to="/camblu-mulher"
                           className="m3-btn m3-btn--text"
                           style={{ minBlockSize: '34px', padding: '0.25rem 0.75rem', fontSize: '0.82rem' }}
-                          onClick={() => selectTab('mulher')}
                         >
                           <Icon name="info" size={16} />
                           <span>Ver todos os canais de apoio e tipos de violência</span>
-                        </button>
+                        </Link>
                       </div>
                     </div>
                   </div>
@@ -1080,91 +1064,6 @@ export function DemandsPage() {
               </section>
             </div>
           )}
-        </div>
-      )}
-
-      {/* TAB 3 — CAMBLU MULHER (UNIFICADO) */}
-      {activeTab === 'mulher' && (
-        <div role="tabpanel" aria-labelledby="demands-tab-mulher" className="m3-motion-panel" style={{ display: 'grid', gap: '1.5rem' }}>
-          <div className="m3-card eproc-mulher-hero" style={{ display: 'grid', gap: '0.9rem' }}>
-            <span className="m3-label-large" style={{ color: '#f1de97', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Icon name="shield_with_heart" size={19} />
-              <span>Acolhimento, Escuta e Sigilo Absoluto</span>
-            </span>
-            <h2 style={{ margin: 0, color: '#ffffff' }}>CAMBLU Mulher</h2>
-            <p style={{ margin: 0, color: '#e6f2ec', lineHeight: 1.65 }}>
-              {CAMBLU_MULHER_INFO.intro}
-            </p>
-            <p style={{ margin: 0, color: '#f1de97', fontWeight: 650 }}>
-              {CAMBLU_MULHER_INFO.confidentiality}
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBlockStart: '0.25rem' }}>
-              <button
-                type="button"
-                className="m3-btn m3-btn--gold btn-primary-25d"
-                onClick={handleStartCambluMulherReport}
-              >
-                <Icon name="lock" size={18} />
-                <span>Enviar Relato Sigiloso / Anônimo</span>
-              </button>
-              <a
-                href="tel:180"
-                className="m3-btn m3-btn--outlined"
-                style={{ color: '#ffffff', borderColor: 'rgb(255 255 255 / 0.36)' }}
-              >
-                <Icon name="call" size={18} />
-                <span>Emergência — Ligue 180</span>
-              </a>
-            </div>
-          </div>
-
-          <div className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
-            <div style={{ display: 'grid', gap: '0.2rem' }}>
-              <h2 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Icon name="support" size={22} />
-                <span>Canais de Atendimento e Rede de Apoio</span>
-              </h2>
-              <p className="text-muted" style={{ margin: 0 }}>
-                Além do acompanhamento interno e sigiloso pelo portal, você pode acionar diretamente serviços públicos e
-                coletivos especializados em Blumenau.
-              </p>
-            </div>
-            <div className="grid-two">
-              {CAMBLU_MULHER_INFO.emergencyNumbers.map((item) => (
-                <div key={item.label} className="m3-card m3-card--tonal" style={{ padding: '1.05rem', display: 'grid', gap: '0.35rem' }}>
-                  <span className="m3-label-small" style={{ color: 'var(--camblu-action-blue)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <Icon name="local_phone" size={15} />
-                    <span>{item.label}</span>
-                  </span>
-                  <strong>{item.value}</strong>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
-            <div>
-              <h2 style={{ margin: 0 }}>Tipos de Violência (Lei Maria da Penha — Lei nº 11.340)</h2>
-              <p className="text-muted" style={{ margin: '0.25rem 0 0' }}>
-                Informação para reconhecer situações que violam direitos humanos e exigem acolhimento, denúncia e proteção.
-              </p>
-            </div>
-            <div className="grid-cards">
-              {CAMBLU_MULHER_INFO.violenceTypes.map((v) => (
-                <article key={v.title} className="m3-card m3-card--tonal" style={{ padding: '1.15rem', display: 'grid', gap: '0.45rem', alignContent: 'start' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="eproc-violence-icon" aria-hidden="true">
-                      <Icon name={VIOLENCE_ICONS[v.title] || 'shield'} size={19} />
-                    </span>
-                    <h3 style={{ margin: 0 }}>Violência {v.title}</h3>
-                  </div>
-                  <p className="text-muted" style={{ margin: 0, fontSize: '0.92rem' }}>
-                    {v.summary}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </div>
         </div>
       )}
 

@@ -92,6 +92,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
     { to: '/ligas', label: t('nav.ligas'), icon: 'biotech' },
     { to: '/secimed/anais-secimed', label: t('nav.anais'), icon: 'menu_book' },
     { to: '/manual-do-calouro', label: t('nav.freshman'), icon: 'school' },
+    { to: '/camblu-mulher', label: t('nav.cambluMulher'), icon: 'shield_with_heart' },
   ];
 
   const institutionalLinks: NavItem[] = [
@@ -424,7 +425,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
                 <li><Link to="/demandas">Demandas & CAMBLU Mulher</Link></li>
                 <li><Link to="/diario-oficial">Diário Oficial (Resoluções)</Link></li>
                 <li><Link to="/demandas?aba=acompanhar">Acompanhar Protocolo (eProc)</Link></li>
-                <li><Link to="/demandas?aba=mulher">Acolhimento CAMBLU Mulher</Link></li>
+                <li><Link to="/camblu-mulher">Acolhimento CAMBLU Mulher</Link></li>
                 <li><Link to="/privacidade">Política de Privacidade</Link></li>
                 <li>
                   <a href="mailto:camblufurb@gmail.com">camblufurb@gmail.com</a>
