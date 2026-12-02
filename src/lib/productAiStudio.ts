@@ -1,18 +1,14 @@
-import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured, storage } from './firebase';
-
-const FURB_REF_IMAGE_MODULES = import.meta.glob<string>(
-  '../ai_ref/**/*.{png,jpg,jpeg,webp,avif,PNG,JPG,JPEG,WEBP,AVIF}',
-  { eager: true, query: '?url', import: 'default' },
-);
+import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { persistPublicImageDataUrl, uploadPrivateAiRefDataUrl } from './storageUpload';
 
 export type ProductAiShotType = 'furb_individual' | 'furb_group' | 'studio_gradient';
 
 export interface FurbReferenceAsset {
   id: string;
   path: string;
+  storagePath?: string;
   label: string;
-  url: string;
+  url?: string;
 }
 
 export interface InlineImagePayload {
@@ -116,17 +112,43 @@ function formatReferenceLabel(filePath: string): string {
 }
 
 /**
- * Lists all FURB location reference images placed inside `src/ai_ref/`.
+ * Fetches private campus reference assets stored in Firebase Storage (`admin/ai-ref/`)
+ * via the authenticated admin backend API (never bundled into public client assets).
  */
-export function getAvailableFurbReferences(): FurbReferenceAsset[] {
-  return Object.entries(FURB_REF_IMAGE_MODULES)
-    .map(([path, url], idx) => ({
-      id: `furb-ref-${idx}`,
-      path,
-      label: formatReferenceLabel(path),
-      url,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
+export async function fetchAvailableFurbReferences(): Promise<FurbReferenceAsset[]> {
+  if (!isFirebaseConfigured) return [];
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_BASE_URL}/shop/ai-refs`, {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errPayload.error || `Erro HTTP ${res.status} ao listar referências de IA.`);
+  }
+  const data = (await res.json()) as { refs?: FurbReferenceAsset[] };
+  return Array.isArray(data.refs) ? data.refs : [];
+}
+
+/**
+ * Compresses and uploads FURB campus reference photos directly to `admin/ai-ref/` in private Firebase Storage.
+ */
+export async function uploadFurbReferenceFilesToStorage(
+  files: FileList | File[],
+): Promise<FurbReferenceAsset[]> {
+  const fileList = Array.from(files);
+  const uploaded: FurbReferenceAsset[] = [];
+  for (const file of fileList) {
+    const compressed = await compressImageToInlinePayload(file, 1280);
+    const storagePath = await uploadPrivateAiRefDataUrl(file.name, compressed.dataUrl);
+    uploaded.push({
+      id: `furb-ref-${Date.now()}-${uploaded.length}`,
+      path: storagePath,
+      storagePath,
+      label: formatReferenceLabel(storagePath),
+    });
+  }
+  return uploaded;
 }
 
 /**
@@ -215,7 +237,7 @@ export function buildDynamicProductShotPlans(params: {
     avgLuminance,
     selectedShots,
     customNotes,
-    furbRefs = getAvailableFurbReferences(),
+    furbRefs = [],
     rng = Math.random,
   } = params;
 
@@ -402,6 +424,7 @@ export async function requestNanoBananaProductImages(params: {
   const uniqueUrls = Array.from(
     new Set(
       params.plans
+        .filter((p) => !p.referenceAsset?.storagePath)
         .map((p) => p.referenceAsset?.url)
         .filter((u): u is string => Boolean(u)),
     ),
@@ -415,15 +438,20 @@ export async function requestNanoBananaProductImages(params: {
     }),
   );
 
-  const shots = params.plans.map((plan) => ({
-    id: plan.id,
-    shotType: plan.shotType,
-    label: plan.label,
-    prompt: plan.prompt,
-    aspectRatio: plan.aspectRatio,
-    referenceLabel: plan.referenceLabel,
-    referenceImage: plan.referenceAsset ? compressedRefsByUrl.get(plan.referenceAsset.url) : undefined,
-  }));
+  const shots = params.plans.map((plan) => {
+    const refAsset = plan.referenceAsset;
+    const inlineRef = !refAsset?.storagePath && refAsset?.url ? compressedRefsByUrl.get(refAsset.url) : undefined;
+    return {
+      id: plan.id,
+      shotType: plan.shotType,
+      label: plan.label,
+      prompt: plan.prompt,
+      aspectRatio: plan.aspectRatio,
+      referenceLabel: plan.referenceLabel,
+      ...(refAsset?.storagePath ? { referenceStoragePath: refAsset.storagePath } : {}),
+      ...(inlineRef ? { referenceImage: inlineRef } : {}),
+    };
+  });
 
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_BASE_URL}/shop/generate-images`, {
@@ -438,7 +466,7 @@ export async function requestNanoBananaProductImages(params: {
 
   if (!res.ok) {
     const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errPayload.error || `Erro HTTP ${res.status} ao gerar imagens com gemini-nano-banana-2.1.`);
+    throw new Error(errPayload.error || `Erro HTTP ${res.status} ao gerar imagens com IA.`);
   }
 
   return (await res.json()) as { model: string; images: GeneratedProductAiImageResult[] };
@@ -446,7 +474,7 @@ export async function requestNanoBananaProductImages(params: {
 
 /**
  * Generates an engaging PT-BR catalog description for a CAMBLU shop item
- * using the backend `gemini-flash-lite-latest` endpoint.
+ * using the backend AI endpoint.
  */
 export async function requestProductDescriptionWithGemini(params: {
   name: string;
@@ -466,21 +494,10 @@ export async function requestProductDescriptionWithGemini(params: {
 
   if (!res.ok) {
     const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errPayload.error || `Erro HTTP ${res.status} ao gerar descrição com gemini-flash-lite-latest.`);
+    throw new Error(errPayload.error || `Erro HTTP ${res.status} ao gerar descrição com IA.`);
   }
 
   return (await res.json()) as { description: string; model: string };
-}
-
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, base64] = dataUrl.split(',');
-  const mime = header.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
 }
 
 /**
@@ -492,23 +509,6 @@ export async function persistProductGalleryImage(
   productKey: string,
   index: number,
 ): Promise<string> {
-  const trimmed = urlOrDataUrl.trim();
-  if (!trimmed || !trimmed.startsWith('data:image/')) {
-    return trimmed;
-  }
-
-  if (!isFirebaseConfigured || !storage) {
-    return trimmed;
-  }
-
-  const blob = dataUrlToBlob(trimmed);
-  const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
-  const safeKey = productKey.replace(/[^a-zA-Z0-9_-]/g, '') || 'item';
-  const path = `public/products/${safeKey}/${Date.now()}-${index}.${ext}`;
-  const fileRef = storageRef(storage, path);
-  await uploadBytes(fileRef, blob, {
-    contentType: blob.type || 'image/jpeg',
-    cacheControl: 'public, max-age=31536000',
-  });
-  return getDownloadURL(fileRef);
+  void index;
+  return persistPublicImageDataUrl(urlOrDataUrl, 'products', productKey);
 }

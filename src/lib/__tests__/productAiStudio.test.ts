@@ -3,6 +3,7 @@ import {
   buildDynamicProductShotPlans,
   chooseHighContrastStudioGradient,
   pickRandomFurbReferences,
+  requestNanoBananaProductImages,
   type FurbReferenceAsset,
 } from '../productAiStudio';
 import {
@@ -12,9 +13,9 @@ import {
 
 describe('productAiStudio & gemini-nano-banana-2.1 generator', () => {
   const sampleRefs: FurbReferenceAsset[] = [
-    { id: 'r1', path: '../ai_ref/bloco-j.jpg', label: 'bloco j', url: '/assets/bloco-j.jpg' },
-    { id: 'r2', path: '../ai_ref/biblioteca.jpg', label: 'biblioteca', url: '/assets/biblioteca.jpg' },
-    { id: 'r3', path: '../ai_ref/campus-verde.jpg', label: 'campus verde', url: '/assets/campus-verde.jpg' },
+    { id: 'r1', path: 'admin/ai-ref/bloco-j.jpg', storagePath: 'admin/ai-ref/bloco-j.jpg', label: 'bloco j' },
+    { id: 'r2', path: 'admin/ai-ref/biblioteca.jpg', storagePath: 'admin/ai-ref/biblioteca.jpg', label: 'biblioteca' },
+    { id: 'r3', path: 'admin/ai-ref/campus-verde.jpg', storagePath: 'admin/ai-ref/campus-verde.jpg', label: 'campus verde' },
   ];
 
   it('draws unique random FURB campus references across shots when enough references exist', () => {
@@ -134,5 +135,37 @@ describe('productAiStudio & gemini-nano-banana-2.1 generator', () => {
     expect(result.model).toBe('gemini-nano-banana-2.1');
     expect(result.images[0].dataUrl).toBe('data:image/png;base64,AQIDBA==');
     expect(result.images[0].referenceLabel).toBe('bloco j');
+  });
+
+  it('forwards Storage referenceStoragePath instead of uploading campus images from client', async () => {
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({ model: 'gemini-nano-banana-2.1', images: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchSpy as unknown as typeof fetch);
+
+    const plans = buildDynamicProductShotPlans({
+      productName: 'Jaleco CAMBLU',
+      productDescription: 'Branco',
+      productCategory: 'Vestuário',
+      avgLuminance: 0.85,
+      selectedShots: ['furb_individual'],
+      furbRefs: sampleRefs,
+      rng: () => 0,
+    });
+
+    await requestNanoBananaProductImages({
+      productImages: [{ mimeType: 'image/jpeg', data: 'QUJD' }],
+      plans,
+    });
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}')) as {
+      shots: Array<{ referenceStoragePath?: string; referenceImage?: unknown }>;
+    };
+    expect(sentBody.shots[0].referenceStoragePath).toMatch(/^admin\/ai-ref\//);
+    expect(sentBody.shots[0].referenceImage).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 });

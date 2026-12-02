@@ -33,6 +33,7 @@ const ROUTE_LABELS: Record<string, string> = {
   anais: 'Anais SECIMED',
   ligas: 'Ligas Acadêmicas',
   demandas: 'Demandas & Ouvidoria',
+  diretoria: 'Diretoria & Permissões',
 };
 
 export function AdminShell() {
@@ -78,7 +79,8 @@ export function AdminShell() {
           <Icon name="admin_panel_settings" size={48} className="m3-badge--blue" />
           <h1>Painel Administrativo (/back)</h1>
           <p className="text-muted">
-            Acesso restrito exclusivamente à conta Google oficial <strong>{ADMIN_EMAIL}</strong>.
+            Acesso restrito à conta oficial <strong>{ADMIN_EMAIL}</strong> e às diretoras e diretores autorizados no
+            painel.
           </p>
           <button
             type="button"
@@ -100,8 +102,8 @@ export function AdminShell() {
           <Icon name="gpp_bad" size={44} className="m3-badge--error" />
           <h1 style={{ marginBlock: '0.6rem 0.4rem' }}>Acesso Restrito à Diretoria</h1>
           <p className="text-muted">
-            Você está conectado como <strong>{profile.email}</strong>. Apenas <strong>{ADMIN_EMAIL}</strong> pode
-            acessar os módulos do painel <code>/back</code>.
+            Você está conectado como <strong>{profile.email}</strong>. Apenas <strong>{ADMIN_EMAIL}</strong> e contas
+            da diretoria cadastradas em <code>/back/diretoria</code> podem acessar este painel.
           </p>
         </div>
       </section>
@@ -266,6 +268,14 @@ export function AdminShell() {
             <NavLink to="/back/demandas" className="admin-rail-link">
               <Icon name="support_agent" size={19} />
               <span>Demandas{pendingDemandsCount > 0 ? ` (${pendingDemandsCount})` : ''}</span>
+            </NavLink>
+          </div>
+
+          <div className="admin-rail-group">
+            <span className="admin-rail-heading">Governança</span>
+            <NavLink to="/back/diretoria" className="admin-rail-link">
+              <Icon name="shield_person" size={19} />
+              <span>Diretoria & Permissões</span>
             </NavLink>
           </div>
         </aside>

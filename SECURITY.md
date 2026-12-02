@@ -22,4 +22,4 @@ Responderemos o mais rápido possível para coordenar a correção antes da divu
 3. **Privacidade & LGPD:**
    - Dados pessoais (CPF, telefone, e-mail) na coleção `users/{uid}` são legíveis apenas pelo próprio titular e pelo administrador.
    - A API pública do Clube CAMBLU (`/api/clube/status`) recebe CPF ou e-mail como filtro de entrada e retorna **exclusivamente** `{ active, tier, validUntil }`, nunca expondo dados cadastrais na resposta.
-   - O saldo financeiro atual nunca é exposto na interface pública da Transparência, ficando restrito ao painel administrativo.
+   - Os dados financeiros e a planilha institucional de prestação de contas são públicos na página de Transparência para auditoria discente, enquanto configurações internas de sincronização e auditoria permanecem restritas ao painel administrativo (`/back/transparencia`) em `transparencyMeta/config`.

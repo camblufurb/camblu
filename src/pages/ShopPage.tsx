@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { FloatingCartPill } from '../components/FloatingCartPill';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
 import { useShopCart } from '../context/ShopCartContext';
+import { useToast } from '../components/ToastProvider';
 import { calculateShopPrice } from '../lib/clubPricing';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
 import { CAMBLU_CLEAN_CREST_URL, getProductSlug, selectHeroMosaicProducts } from '../lib/shopHelpers';
@@ -19,7 +20,22 @@ import { formatBrlFromCents } from '../lib/validators';
 export function ShopPage() {
   const { products, orders } = useAppData();
   const { profile } = useAuth();
-  const { totalItemsCount, setCartOpen } = useShopCart();
+  const { totalItemsCount, setCartOpen, clearCart } = useShopCart();
+  const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const checkoutState = searchParams.get('checkout');
+    if (checkoutState === 'success') {
+      clearCart();
+      setCartOpen(false);
+      notify('Pagamento confirmado! Confira o seu pedido na seção Meus Pedidos.');
+      setSearchParams({}, { replace: true });
+    } else if (checkoutState === 'cancelled') {
+      notify('Pagamento cancelado. Seus itens continuam salvos na sacola.', 'info');
+      setSearchParams({}, { replace: true });
+    }
+  }, [clearCart, notify, searchParams, setCartOpen, setSearchParams]);
 
   const [category, setCategory] = useState('Todos');
   const [rankedHeroIds, setRankedHeroIds] = useState<string[] | null>(null);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { LIGAS_SEED } from '../data/ligas';
+import { isFirebaseConfigured } from '../lib/firebase';
 import { getProductSlug } from '../lib/shopHelpers';
 import { Icon } from './Icon';
 import { M3Dialog } from './M3Dialog';
@@ -49,7 +50,7 @@ function normalizeText(value: string): string {
 }
 
 export function PortalSearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { events, products } = useAppData();
+  const { events, products, ligas } = useAppData();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +89,8 @@ export function PortalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         keywords: `${prod.name} ${prod.category} ${prod.description}`,
       }));
 
-    const ligaEntries: SearchEntry[] = LIGAS_SEED.map((liga) => ({
+    const activeLigas = isFirebaseConfigured ? ligas : ligas.length > 0 ? ligas : LIGAS_SEED;
+    const ligaEntries: SearchEntry[] = activeLigas.map((liga) => ({
       id: `liga-${liga.id}`,
       title: `${liga.acronym} — ${liga.name}`,
       subtitle: `Liga Acadêmica · ${liga.area}`,
@@ -98,7 +100,7 @@ export function PortalSearchDialog({ open, onClose }: { open: boolean; onClose: 
     }));
 
     return [...STATIC_DIRECTORY, ...eventEntries, ...productEntries, ...ligaEntries];
-  }, [events, products]);
+  }, [events, products, ligas]);
 
   const results = useMemo(() => {
     const clean = normalizeText(query);

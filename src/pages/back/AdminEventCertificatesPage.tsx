@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
 import { DEFAULT_CERTIFICATE_TEMPLATE } from '../../lib/certificateRenderer';
+import { uploadPublicImageFile } from '../../lib/storageUpload';
 import { formatCpf } from '../../lib/validators';
 import type { CertificateTemplateConfig } from '../../types/domain';
 
@@ -57,7 +58,8 @@ export function AdminEventCertificatesPage() {
 
   useEffect(() => {
     setTplConfig(event.certificateTemplate || DEFAULT_CERTIFICATE_TEMPLATE);
-  }, [event]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id]);
 
   useEffect(() => {
     QRCode.toDataURL('https://camblu.org/certificados/validar/CAMBLU-2026-SECIMED-0042', {
@@ -74,23 +76,19 @@ export function AdminEventCertificatesPage() {
     [certificates, event.id],
   );
 
-  const handleUploadCanvaPng = (file: File | undefined) => {
+  const handleUploadCanvaPng = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
-      const img = new Image();
-      img.onload = () => {
-        setTplConfig((prev) => ({
-          ...prev,
-          templateImageUrl: reader.result as string,
-          templateWidthPx: img.naturalWidth || 1754,
-          templateHeightPx: img.naturalHeight || 1240,
-        }));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadPublicImageFile(file, 'certificates', event.id);
+      setTplConfig((prev) => ({
+        ...prev,
+        templateImageUrl: uploaded.url,
+        templateWidthPx: uploaded.width || 1754,
+        templateHeightPx: uploaded.height || 1240,
+      }));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao enviar arte do certificado.', 'error');
+    }
   };
 
   useEffect(() => {

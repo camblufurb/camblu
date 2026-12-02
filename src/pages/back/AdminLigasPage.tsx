@@ -4,6 +4,7 @@ import { ExpressiveShapeFrame } from '../../components/ExpressiveShapeFrame';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
+import { uploadPublicImageFile } from '../../lib/storageUpload';
 import type { LigaAcademica } from '../../types/domain';
 
 /**
@@ -20,15 +21,14 @@ export function AdminLigasPage() {
   const [ligaInsta, setLigaInsta] = useState('');
   const [ligaLogo, setLigaLogo] = useState('');
 
-  const handleLogoUpload = (file: File | undefined) => {
+  const handleLogoUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setLigaLogo(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadPublicImageFile(file, 'ligas', editingId || 'logo');
+      setLigaLogo(uploaded.url);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao enviar logo da liga.', 'error');
+    }
   };
 
   const startEditLiga = (liga: LigaAcademica) => {

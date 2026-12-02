@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { PRODUCTS_SEED } from '../data/catalogSeeds';
+import { isFirebaseConfigured } from '../lib/firebase';
 import { applyDocumentSeo, resolveRouteSeo } from '../lib/seo';
 
 /**
@@ -13,6 +14,9 @@ export function RouteSeoManager() {
   const { events, products } = useAppData();
 
   const mergedProducts = useMemo(() => {
+    if (isFirebaseConfigured) {
+      return products;
+    }
     const byId = new Map(PRODUCTS_SEED.map((item) => [item.id, item]));
     for (const p of products) {
       byId.set(p.id, p);

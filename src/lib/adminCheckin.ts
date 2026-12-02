@@ -50,21 +50,56 @@ export async function validateTicketQrCheckin({
         headers: await getAuthHeaders(),
         body: JSON.stringify({ qrCode: code, expectedEventId }),
       });
+      const payload = (await res.json().catch(() => ({}))) as {
+        ownerName?: string;
+        totalHours?: number;
+        qrLabel?: string;
+        error?: string;
+        code?: string;
+      };
       if (res.ok) {
-        const data = (await res.json()) as { ownerName: string; totalHours: number };
-        logInfo('Checkin', 'Presença confirmada pelo backend', { code, ownerName: data.ownerName });
+        const ownerName = payload.ownerName || 'Participante';
+        const totalHours = Number(payload.totalHours || 0);
+        logInfo('Checkin', 'Presença confirmada pelo backend', { code, ownerName });
         return {
           status: 'ok',
-          ownerName: data.ownerName,
-          totalHours: data.totalHours,
-          message: `Presença confirmada: ${data.ownerName} (Total ${data.totalHours}h)!`,
+          ownerName,
+          qrLabel: payload.qrLabel,
+          totalHours,
+          message: `Presença confirmada: ${ownerName} (Total ${totalHours}h)!`,
         };
       }
-      logWarn('Checkin', `Backend /api/tickets/checkin retornou HTTP ${res.status}; usando fallback local`, {
+      if (res.status === 409 && payload.code === 'wrong_event') {
+        return {
+          status: 'wrong_event',
+          message: payload.error || 'Este QR Code pertence a outro evento.',
+        };
+      }
+      if (res.status === 409) {
+        return {
+          status: 'already',
+          message: payload.error || 'Este QR Code já teve presença registrada.',
+        };
+      }
+      if (res.status === 400 || res.status === 403 || res.status === 404) {
+        return {
+          status: 'not_found',
+          message: payload.error || `QR Code "${code}" não encontrado ou inválido.`,
+        };
+      }
+      logWarn('Checkin', `Backend /api/tickets/checkin retornou HTTP ${res.status}`, {
         status: res.status,
       });
+      return {
+        status: 'not_found',
+        message: payload.error || 'Falha no servidor ao validar QR Code. Tente novamente.',
+      };
     } catch (err) {
       logError('Checkin', 'adminCheckin.confirmTicketCheckin -> POST /api/tickets/checkin', err, { code });
+      return {
+        status: 'not_found',
+        message: 'Sem conexão com o servidor de credenciamento. Tente novamente.',
+      };
     }
   }
 

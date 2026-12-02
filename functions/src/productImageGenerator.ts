@@ -16,6 +16,7 @@ export interface ProductAiShotRequest {
   prompt: string;
   aspectRatio?: '1:1' | '4:3' | '3:4' | '16:9';
   referenceLabel?: string;
+  referenceStoragePath?: string;
   referenceImage?: InlineImagePayload;
 }
 
@@ -35,7 +36,7 @@ function assertValidImage(img: InlineImagePayload, label: string): InlineImagePa
     throw new Error(`Formato inválido em ${label} (${mimeType || 'desconhecido'}). Use PNG, JPEG ou WebP.`);
   }
   const cleanData = String(img.data || '').replace(/\s+/g, '');
-  if (!cleanData || cleanData.length > 6_000_000) {
+  if (!cleanData || cleanData.length > 12_000_000) {
     throw new Error(`Tamanho inválido de imagem em ${label}.`);
   }
   return { mimeType, data: cleanData };

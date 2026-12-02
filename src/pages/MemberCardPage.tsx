@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/ToastProvider';
 import { CLUB_PLANS, getMembershipTierCode } from '../lib/clubPricing';
 import {
   buildMemberCardValidationUrl,
@@ -29,6 +30,19 @@ const NEUTRAL_TILT: CardTilt = { x: 0, y: 0 };
  */
 export function MemberCardPage() {
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
+  const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const subState = searchParams.get('assinatura');
+    if (subState === 'sucesso') {
+      notify('Assinatura do Clube CAMBLU confirmada!');
+      setSearchParams({}, { replace: true });
+    } else if (subState === 'cancelada') {
+      notify('Checkout da assinatura cancelado.', 'info');
+      setSearchParams({}, { replace: true });
+    }
+  }, [notify, searchParams, setSearchParams]);
   const [tilt, setTilt] = useState<CardTilt>(NEUTRAL_TILT);
   const [qrUrl, setQrUrl] = useState('');
   const [photoLoadError, setPhotoLoadError] = useState(false);

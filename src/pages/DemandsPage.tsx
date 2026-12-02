@@ -259,15 +259,7 @@ export function DemandsPage() {
       upsertDemandLocal(result.demand);
 
       if (result.accessKey) {
-        setSaveReceiptLocally(true);
-        const updatedSaved = saveAnonymousProtocolLocally({
-          protocolNumber: result.protocolNumber,
-          accessKey: result.accessKey,
-          topic: result.demand.topic,
-          subject: result.demand.subject,
-          savedAt: result.demand.createdAt,
-        });
-        setSavedProtocols(updatedSaved);
+        setSaveReceiptLocally(false);
       }
 
       setReceipt(result);
@@ -373,17 +365,6 @@ export function DemandsPage() {
           ? { protocolNumber: found.protocolNumber, accessKey: cleanKey }
           : undefined,
       );
-      if (found.trackingMode === 'anonymous' && cleanKey) {
-        setSavedProtocols(
-          saveAnonymousProtocolLocally({
-            protocolNumber: found.protocolNumber,
-            accessKey: cleanKey,
-            topic: found.topic,
-            subject: found.subject,
-            savedAt: new Date().toISOString(),
-          }),
-        );
-      }
       notify(`Processo ${found.protocolNumber} carregado.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Protocolo não encontrado.', 'error');

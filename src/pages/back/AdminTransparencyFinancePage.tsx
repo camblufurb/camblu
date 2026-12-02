@@ -161,10 +161,10 @@ export function AdminTransparencyFinancePage() {
               Última sincronização: {new Date(transparencyMeta.lastSyncedAt).toLocaleString('pt-BR')}
             </span>
           )}
-          {transparencyMeta.aiCategorizationModel && (
+          {transparencyMeta.aiCategorizedAt && (
             <span className="m3-badge m3-badge--blue">
               <Icon name="auto_awesome" size={14} />
-              {transparencyMeta.aiCategorizationModel} · {categoryDistribution.length} categorias ativas
+              Categorizado por IA · {categoryDistribution.length} categorias ativas
             </span>
           )}
         </div>

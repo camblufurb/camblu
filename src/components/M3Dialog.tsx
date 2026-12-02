@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './Icon';
 
 interface M3DialogProps {
@@ -12,6 +12,18 @@ interface M3DialogProps {
 export function M3Dialog({ open, onClose, title, wide = false, children }: M3DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [renderedTitle, setRenderedTitle] = useState(title);
+  const lastChildrenRef = useRef<React.ReactNode>(children);
+
+  if (open) {
+    lastChildrenRef.current = children;
+  }
+
+  useEffect(() => {
+    if (open) {
+      setRenderedTitle(title);
+    }
+  }, [open, title]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -41,7 +53,7 @@ export function M3Dialog({ open, onClose, title, wide = false, children }: M3Dia
       <div className="m3-dialog-inner">
         <header className="m3-dialog-header">
           <h2 id={titleId}>
-            {title}
+            {open ? title : renderedTitle}
           </h2>
           <button
             type="button"
@@ -52,7 +64,7 @@ export function M3Dialog({ open, onClose, title, wide = false, children }: M3Dia
             <Icon name="close" />
           </button>
         </header>
-        <div className="m3-dialog-body">{children}</div>
+        <div className="m3-dialog-body">{open ? children : lastChildrenRef.current}</div>
       </div>
     </dialog>
   );

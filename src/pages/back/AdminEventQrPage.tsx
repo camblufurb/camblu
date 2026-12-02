@@ -16,6 +16,8 @@ export function AdminEventQrPage() {
   const [scanning, setScanning] = useState(false);
   const [lastResult, setLastResult] = useState<CheckinValidationResult | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scanLockRef = useRef(false);
+  const lastScannedRef = useRef<{ code: string; atMs: number } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -71,22 +73,39 @@ export function AdminEventQrPage() {
   }, [tickets, event.id]);
 
   const handleValidateQrCode = async (rawCode: string) => {
-    const result = await validateTicketQrCheckin({
-      rawCode,
-      expectedEventId: event.id,
-      events,
-      tickets,
-      certificates,
-      updateTicket,
-      upsertCertificate,
-    });
-    setLastResult(result);
-    if (result.status === 'ok') {
-      notify(result.message);
-    } else if (result.status === 'already') {
-      notify(result.message, 'info');
-    } else {
-      notify(result.message, 'error');
+    const clean = rawCode.trim();
+    if (!clean) return;
+    const now = Date.now();
+    if (
+      scanLockRef.current ||
+      (lastScannedRef.current &&
+        lastScannedRef.current.code === clean &&
+        now - lastScannedRef.current.atMs < 3000)
+    ) {
+      return;
+    }
+    scanLockRef.current = true;
+    lastScannedRef.current = { code: clean, atMs: now };
+    try {
+      const result = await validateTicketQrCheckin({
+        rawCode: clean,
+        expectedEventId: event.id,
+        events,
+        tickets,
+        certificates,
+        updateTicket,
+        upsertCertificate,
+      });
+      setLastResult(result);
+      if (result.status === 'ok') {
+        notify(result.message);
+      } else if (result.status === 'already') {
+        notify(result.message, 'info');
+      } else {
+        notify(result.message, 'error');
+      }
+    } finally {
+      scanLockRef.current = false;
     }
   };
 

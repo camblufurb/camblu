@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
+import { doc, runTransaction } from 'firebase/firestore';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
+import { db, isFirebaseConfigured } from '../../lib/firebase';
+import { stripUndefinedDeep } from '../../lib/objectUtils';
 import type { ShopOrder, ShopProduct } from '../../types/domain';
 
 export function AdminShopStockPage() {
@@ -74,13 +77,31 @@ export function AdminShopStockPage() {
       createdAt: new Date().toISOString(),
     };
 
-    await addOrder(order);
-    await saveProduct({
-      ...selectedExtProduct,
-      sizes: selectedExtProduct.sizes.map((s) =>
-        s.size === extSize ? { ...s, stock: Math.max(0, s.stock - qty) } : s,
-      ),
-    });
+    if (isFirebaseConfigured && db) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const pRef = doc(db!, 'products', selectedExtProduct.id);
+          const pSnap = await tx.get(pRef);
+          if (!pSnap.exists()) throw new Error('Produto não encontrado no estoque.');
+          const freshSizes = ((pSnap.data().sizes as ShopProduct['sizes'] | undefined) || []).map((s) =>
+            s.size === extSize ? { ...s, stock: Math.max(0, Number(s.stock || 0) - qty) } : s,
+          );
+          tx.update(pRef, { sizes: freshSizes });
+          tx.set(doc(db!, 'orders', order.id), stripUndefinedDeep(order));
+        });
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Erro ao atualizar estoque transacional.', 'error');
+        return;
+      }
+    } else {
+      await addOrder(order);
+      await saveProduct({
+        ...selectedExtProduct,
+        sizes: selectedExtProduct.sizes.map((s) =>
+          s.size === extSize ? { ...s, stock: Math.max(0, s.stock - qty) } : s,
+        ),
+      });
+    }
 
     setExtBuyerName('');
     setExtBuyerPhone('');

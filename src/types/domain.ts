@@ -151,6 +151,7 @@ export interface Ticket {
   discountReason?: string;
   status: 'valid' | 'used' | 'cancelled';
   qrInstances: TicketQrInstance[];
+  qrCodes?: string[];
   transferHistory: TicketTransferLog[];
   purchasedAt: string;
 }
@@ -220,6 +221,7 @@ export interface ShopOrderItem {
   productId: string;
   productName: string;
   size: string;
+  colorName?: string;
   quantity: number;
   unitPriceCents: number;
   extraOptionSelected?: boolean;
@@ -492,4 +494,16 @@ export interface ClubPromotionTurmaProgress {
   goalCount: number;
   percent: number;
   goalReached: boolean;
+}
+
+export interface BoardDirector {
+  email: string;
+  name: string;
+  cargo?: string;
+  active: boolean;
+  cambluMulherAccess: boolean;
+  addedAt: string;
+  addedByEmail?: string;
+  updatedAt: string;
+  updatedByEmail?: string;
 }

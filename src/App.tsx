@@ -8,37 +8,40 @@ import { ShopCartProvider } from './context/ShopCartContext';
 import { Layout } from './components/Layout';
 import { AccountMenuButton } from './components/AccountMenuButton';
 import { RouteSeoManager } from './components/RouteSeoManager';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { isEnrollmentRenewalNeeded } from './lib/memberCard';
 import { HomePage } from './pages/HomePage';
-import { ProfilePage } from './pages/ProfilePage';
-import { AboutSpacesPage } from './pages/AboutSpacesPage';
-import { MedfurbPage } from './pages/MedfurbPage';
-import { InstituicoesPage } from './pages/InstituicoesPage';
-import { LigasPage } from './pages/LigasPage';
-import { GestoesPage } from './pages/GestoesPage';
-import { ManualCalouroPage } from './pages/ManualCalouroPage';
-import { EventsPage } from './pages/EventsPage';
-import { EventDetailPage } from './pages/EventDetailPage';
-import { MyShopOrdersPage } from './pages/MyShopOrdersPage';
-import { MyTicketsHistoryPage } from './pages/MyTicketsHistoryPage';
-import { MyTicketsPage } from './pages/MyTicketsPage';
-import { SecimedPage } from './pages/SecimedPage';
-import { AnaisSecimedPage } from './pages/AnaisSecimedPage';
-import { ShopPage } from './pages/ShopPage';
-import { ProductDetailPage } from './pages/ProductDetailPage';
-import { ClubPage } from './pages/ClubPage';
-import { ClubPromotionPage } from './pages/ClubPromotionPage';
-import { MemberCardPage } from './pages/MemberCardPage';
-import { MemberCardValidationPage } from './pages/MemberCardValidationPage';
-import { TransparencyPage } from './pages/TransparencyPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { EditaisPage } from './pages/EditaisPage';
-import { DemandsPage } from './pages/DemandsPage';
-import { OfficialDiaryPage } from './pages/OfficialDiaryPage';
-import { CambluMulherPage } from './pages/CambluMulherPage';
-import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { Icon } from './components/Icon';
 
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const AboutSpacesPage = lazy(() => import('./pages/AboutSpacesPage').then((m) => ({ default: m.AboutSpacesPage })));
+const MedfurbPage = lazy(() => import('./pages/MedfurbPage').then((m) => ({ default: m.MedfurbPage })));
+const InstituicoesPage = lazy(() => import('./pages/InstituicoesPage').then((m) => ({ default: m.InstituicoesPage })));
+const LigasPage = lazy(() => import('./pages/LigasPage').then((m) => ({ default: m.LigasPage })));
+const GestoesPage = lazy(() => import('./pages/GestoesPage').then((m) => ({ default: m.GestoesPage })));
+const ManualCalouroPage = lazy(() => import('./pages/ManualCalouroPage').then((m) => ({ default: m.ManualCalouroPage })));
+const EventsPage = lazy(() => import('./pages/EventsPage').then((m) => ({ default: m.EventsPage })));
+const EventDetailPage = lazy(() => import('./pages/EventDetailPage').then((m) => ({ default: m.EventDetailPage })));
+const MyShopOrdersPage = lazy(() => import('./pages/MyShopOrdersPage').then((m) => ({ default: m.MyShopOrdersPage })));
+const MyTicketsHistoryPage = lazy(() => import('./pages/MyTicketsHistoryPage').then((m) => ({ default: m.MyTicketsHistoryPage })));
+const MyTicketsPage = lazy(() => import('./pages/MyTicketsPage').then((m) => ({ default: m.MyTicketsPage })));
+const SecimedPage = lazy(() => import('./pages/SecimedPage').then((m) => ({ default: m.SecimedPage })));
+const AnaisSecimedPage = lazy(() => import('./pages/AnaisSecimedPage').then((m) => ({ default: m.AnaisSecimedPage })));
+const ShopPage = lazy(() => import('./pages/ShopPage').then((m) => ({ default: m.ShopPage })));
+const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage })));
+const ClubPage = lazy(() => import('./pages/ClubPage').then((m) => ({ default: m.ClubPage })));
+const ClubPromotionPage = lazy(() => import('./pages/ClubPromotionPage').then((m) => ({ default: m.ClubPromotionPage })));
+const MemberCardPage = lazy(() => import('./pages/MemberCardPage').then((m) => ({ default: m.MemberCardPage })));
+const MemberCardValidationPage = lazy(() =>
+  import('./pages/MemberCardValidationPage').then((m) => ({ default: m.MemberCardValidationPage })),
+);
+const TransparencyPage = lazy(() => import('./pages/TransparencyPage').then((m) => ({ default: m.TransparencyPage })));
+const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
+const EditaisPage = lazy(() => import('./pages/EditaisPage').then((m) => ({ default: m.EditaisPage })));
+const DemandsPage = lazy(() => import('./pages/DemandsPage').then((m) => ({ default: m.DemandsPage })));
+const OfficialDiaryPage = lazy(() => import('./pages/OfficialDiaryPage').then((m) => ({ default: m.OfficialDiaryPage })));
+const CambluMulherPage = lazy(() => import('./pages/CambluMulherPage').then((m) => ({ default: m.CambluMulherPage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
 const CertificatesPage = lazy(() =>
   import('./pages/CertificatesPage').then((m) => ({ default: m.CertificatesPage })),
 );
@@ -123,6 +126,7 @@ export function App() {
                 <RouteSeoManager />
                 <Layout userSlot={<AccountMenuButton />}>
                 <ProfileIncompleteBanner />
+                <ErrorBoundary>
                 <Suspense
                   fallback={
                     <section className="page-section container">
@@ -175,6 +179,7 @@ export function App() {
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
                 </Suspense>
+                </ErrorBoundary>
               </Layout>
             </BrowserRouter>
             </ShopCartProvider>

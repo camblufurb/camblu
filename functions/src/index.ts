@@ -1,4 +1,4 @@
-import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
@@ -9,6 +9,17 @@ import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import Stripe from 'stripe';
 import nodemailer from 'nodemailer';
+import {
+  addMonthsClamped,
+  createMulherUnlockToken,
+  generateHighEntropyTicketQrCode,
+  hashPinScryptServer,
+  isAllowedCorsOrigin,
+  isValidCpfServer,
+  isValidEmailStrict,
+  verifyMulherUnlockToken,
+  verifyPinHashServer,
+} from './securityHelpers.js';
 import {
   CLUB_PRICE_MAP,
   computeEventPricing,
@@ -41,6 +52,15 @@ import {
   type ProductAiShotRequest,
 } from './productImageGenerator.js';
 import { generateProductDescriptionWithFlashLite } from './productDescriptionGenerator.js';
+import {
+  createGovernanceRouter,
+  listCambluMulherNotificationEmails,
+  PRIMARY_ADMIN_EMAIL,
+  resolveAdminAccess,
+  type AdminAccessResolution,
+} from './governance.js';
+import { createProfileRouter } from './profileRoutes.js';
+import { listAiReferenceFiles, loadAiReferenceInlinePayload } from './aiRefStorage.js';
 import {
   isEnrollmentVerifiedActive,
   verifyEnrollmentSummaryWithFlashLite,
@@ -79,7 +99,7 @@ const authAdmin = getAuth();
 const storageAdmin = getStorage();
 const STORAGE_BUCKET = process.env.STORAGE_BUCKET || 'camblu.firebasestorage.app';
 
-const ADMIN_EMAIL = 'camblufurb@gmail.com';
+const ADMIN_EMAIL = PRIMARY_ADMIN_EMAIL;
 const SITE_ORIGIN = process.env.SITE_ORIGIN || 'https://camblu.web.app';
 const ALLOWED_PUBLIC_ORIGINS = new Set([
   'https://camblu.web.app',
@@ -105,7 +125,6 @@ function resolveSiteOrigin(req: { headers: Record<string, string | string[] | un
 const stripeRestrictedKey = defineSecret('STRIPE_RESTRICTED_KEY');
 const stripeWebhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 const smtpPass = defineSecret('SMTP_PASS');
-const geminiApiKey = defineSecret('GEMINI_API_KEY');
 
 let cachedStripe: Stripe | null = null;
 function getStripeClient(): Stripe {
@@ -113,6 +132,95 @@ function getStripeClient(): Stripe {
     cachedStripe = new Stripe(stripeRestrictedKey.value());
   }
   return cachedStripe;
+}
+
+function getClientIp(req: Request): string {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const raw = forwarded || req.ip || 'unknown';
+  return raw.replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 64) || 'unknown';
+}
+
+async function enforceRateLimit(bucketKey: string, maxRequests: number, windowMs: number): Promise<boolean> {
+  const safeKey = bucketKey.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140);
+  const ref = db.collection('rateLimits').doc(safeKey);
+  const now = Date.now();
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.exists ? snap.data() || {} : {};
+      const windowStart = typeof data.windowStartMs === 'number' ? data.windowStartMs : 0;
+      const count = typeof data.count === 'number' ? data.count : 0;
+
+      if (!windowStart || now - windowStart >= windowMs) {
+        tx.set(ref, { windowStartMs: now, count: 1, updatedAt: new Date(now).toISOString() });
+        return true;
+      }
+      if (count >= maxRequests) {
+        return false;
+      }
+      tx.update(ref, { count: count + 1, updatedAt: new Date(now).toISOString() });
+      return true;
+    });
+  } catch (err) {
+    console.warn('[CAMBLU-API] Falha ao consultar rate limit; mantendo fluxo disponível', {
+      bucketKey: safeKey,
+      message: (err as Error)?.message,
+    });
+    return true;
+  }
+}
+
+let cachedMulherSigningKey: string | null = null;
+async function getMulherSigningKeyHex(): Promise<string> {
+  if (cachedMulherSigningKey) return cachedMulherSigningKey;
+  const ref = db.collection('systemSecrets').doc('mulherTokenSigningKey');
+  const snap = await ref.get();
+  const existing = snap.exists ? snap.data()?.keyHex : null;
+  if (typeof existing === 'string' && existing.length >= 32) {
+    cachedMulherSigningKey = existing;
+    return existing;
+  }
+  const created = randomBytes(32).toString('hex');
+  await ref.set({ keyHex: created, createdAt: new Date().toISOString() }, { merge: true });
+  cachedMulherSigningKey = created;
+  return created;
+}
+
+async function getPinLockStatus(lockKey: string): Promise<{ locked: boolean; retryMinutes: number }> {
+  try {
+    const snap = await db.collection('rateLimits').doc(lockKey).get();
+    if (!snap.exists) return { locked: false, retryMinutes: 0 };
+    const lockedUntilMs = Number(snap.data()?.lockedUntilMs || 0);
+    if (lockedUntilMs > Date.now()) {
+      const retryMinutes = Math.max(1, Math.ceil((lockedUntilMs - Date.now()) / 60_000));
+      return { locked: true, retryMinutes };
+    }
+    return { locked: false, retryMinutes: 0 };
+  } catch {
+    return { locked: false, retryMinutes: 0 };
+  }
+}
+
+async function recordPinFailure(lockKey: string, maxAttempts = 5, lockMs = 15 * 60 * 1000): Promise<void> {
+  const ref = db.collection('rateLimits').doc(lockKey);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.exists ? snap.data() || {} : {};
+    const lockedUntilMs = Number(data.lockedUntilMs || 0);
+    const prevAttempts = lockedUntilMs > 0 && now > lockedUntilMs ? 0 : Number(data.attempts || 0);
+    const nextAttempts = prevAttempts + 1;
+    const nextLockedUntil = nextAttempts >= maxAttempts ? now + lockMs : 0;
+    tx.set(ref, {
+      attempts: nextAttempts,
+      lockedUntilMs: nextLockedUntil,
+      updatedAt: new Date(now).toISOString(),
+    });
+  }).catch(() => undefined);
+}
+
+async function clearPinFailures(lockKey: string): Promise<void> {
+  await db.collection('rateLimits').doc(lockKey).delete().catch(() => undefined);
 }
 
 function digitsOnly(v: string): string {
@@ -163,8 +271,32 @@ async function verifyBearerToken(req: Request): Promise<DecodedIdToken | null> {
   }
 }
 
+function extractSubscriptionId(sub: string | Stripe.Subscription | null | undefined): string | null {
+  if (!sub) return null;
+  if (typeof sub === 'string') return sub.trim() || null;
+  return typeof sub.id === 'string' ? sub.id.trim() || null : null;
+}
+
+function resolveMembershipPeriodEndIso(endUnixSeconds: number | null | undefined, cycle: MembershipCycle): string {
+  if (typeof endUnixSeconds === 'number' && Number.isFinite(endUnixSeconds) && endUnixSeconds > 0) {
+    return new Date(endUnixSeconds * 1000).toISOString();
+  }
+  const months = cycle === 'mensal' ? 1 : 6;
+  return addMonthsClamped(new Date(), months).toISOString();
+}
+
 const app = express();
-app.use(cors({ origin: true }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (isAllowedCorsOrigin(origin, ALLOWED_PUBLIC_ORIGINS)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
+  }),
+);
 app.use((req: Request, res: Response, next) => {
   const startedAt = Date.now();
   console.info(`[CAMBLU-API] -> ${req.method} ${req.path}`);
@@ -221,18 +353,23 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
       if (kind === 'event_ticket' && uid && meta.eventId && meta.lotId) {
         const ticketId = `tkt-${session.id.slice(-14)}`;
         const ticketRef = db.collection('tickets').doc(ticketId);
+        let fulfillmentIssue: string | null = null;
         await db.runTransaction(async (tx) => {
           const existing = await tx.get(ticketRef);
           if (existing.exists) return;
           const evSnap = await tx.get(db.collection('events').doc(meta.eventId));
           const userSnap = await tx.get(db.collection('users').doc(uid));
-          if (!evSnap.exists || !userSnap.exists) return;
+          if (!evSnap.exists || !userSnap.exists) {
+            fulfillmentIssue = !evSnap.exists ? 'event_not_found' : 'user_not_found';
+            return;
+          }
 
           const evData = evSnap.data()!;
           const userData = userSnap.data()!;
           const lots = (evData.lots || []) as Array<{
             id: string;
             name: string;
+            totalQuantity?: number;
             soldQuantity: number;
             qrDefinitions: Array<{
               id: string;
@@ -242,11 +379,29 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
             }>;
           }>;
           const lot = lots.find((l) => l.id === meta.lotId);
-          if (!lot) return;
+          if (!lot) {
+            fulfillmentIssue = 'lot_not_found';
+            return;
+          }
+
+          const currentSold = Number(lot.soldQuantity || 0);
+          const totalCap = Number(lot.totalQuantity || 0);
+          const overallocated = totalCap > 0 && currentSold >= totalCap;
+          if (overallocated) {
+            fulfillmentIssue = 'lot_overallocated';
+          }
 
           const updatedLots = lots.map((l) =>
-            l.id === meta.lotId ? { ...l, soldQuantity: (l.soldQuantity || 0) + 1 } : l,
+            l.id === meta.lotId ? { ...l, soldQuantity: currentSold + 1 } : l,
           );
+          const qrInstances = (lot.qrDefinitions || []).map((q, idx) => ({
+            qrCode: generateHighEntropyTicketQrCode(evData.slug, idx),
+            definitionId: q.id,
+            label: q.label,
+            dateTime: q.dateTime,
+            certificateHours: q.certificateHours,
+            checkedInAt: null,
+          }));
           tx.update(evSnap.ref, { lots: updatedLots });
           tx.set(ticketRef, {
             id: ticketId,
@@ -262,30 +417,71 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
             paidCents: session.amount_total || 0,
             discountReason: meta.discountReason || '',
             status: 'valid',
+            ...(overallocated ? { overallocated: true } : {}),
             purchasedAt: new Date().toISOString(),
             transferHistory: [],
-            qrInstances: (lot.qrDefinitions || []).map((q, idx) => ({
-              qrCode: `CAMBLU-${String(evData.slug).slice(0, 8).toUpperCase()}-${idx + 1}-${ticketId.slice(-5).toUpperCase()}`,
-              definitionId: q.id,
-              label: q.label,
-              dateTime: q.dateTime,
-              certificateHours: q.certificateHours,
-              checkedInAt: null,
-            })),
+            qrInstances,
+            qrCodes: qrInstances.map((q) => q.qrCode),
           });
         });
+
+        if (fulfillmentIssue) {
+          console.error('[CAMBLU-CRITICAL] Alerta de cumprimento de ingresso pago no webhook', {
+            sessionId: session.id,
+            uid,
+            eventId: meta.eventId,
+            lotId: meta.lotId,
+            issue: fulfillmentIssue,
+          });
+          await db.collection('fulfillmentAlerts').doc(session.id).set({
+            kind: 'event_ticket',
+            issue: fulfillmentIssue,
+            uid,
+            eventId: meta.eventId,
+            lotId: meta.lotId,
+            amountTotal: session.amount_total || 0,
+            resolved: false,
+            createdAt: new Date().toISOString(),
+          });
+        }
       }
 
-      if (kind === 'shop_order' && uid && meta.itemsJson) {
+      if (kind === 'shop_order' && uid && (meta.draftId || meta.itemsJson)) {
         const orderId = `ord-${session.id.slice(-14)}`;
         const orderRef = db.collection('orders').doc(orderId);
-        const items = JSON.parse(meta.itemsJson) as Array<{
+        let items: Array<{
           productId: string;
           productName: string;
           size: string;
+          colorName?: string;
           quantity: number;
           unitPriceCents: number;
-        }>;
+          extraOptionSelected?: boolean;
+          extraOptionLabel?: string;
+          extraOptionDays?: number;
+          extraOptionPriceCents?: number;
+        }> = [];
+        let subtotalCents = Number(meta.subtotalCents || 0);
+        let discountCents = Number(meta.discountCents || 0);
+        let draftRef: FirebaseFirestore.DocumentReference | null = null;
+
+        if (meta.draftId) {
+          draftRef = db.collection('checkoutDrafts').doc(meta.draftId);
+          const draftSnap = await draftRef.get();
+          if (draftSnap.exists) {
+            const draftData = draftSnap.data() || {};
+            if (Array.isArray(draftData.items)) {
+              items = draftData.items as typeof items;
+            }
+            if (typeof draftData.subtotalCents === 'number') subtotalCents = draftData.subtotalCents;
+            if (typeof draftData.discountCents === 'number') discountCents = draftData.discountCents;
+          }
+        }
+        if (items.length === 0 && meta.itemsJson) {
+          items = JSON.parse(meta.itemsJson) as typeof items;
+        }
+
+        const stockShortages: Array<{ productId: string; size: string; deficit: number }> = [];
         await db.runTransaction(async (tx) => {
           const existing = await tx.get(orderRef);
           if (existing.exists) return;
@@ -295,13 +491,30 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
           for (const item of items) {
             const pRef = db.collection('products').doc(item.productId);
             const pSnap = await tx.get(pRef);
-            if (!pSnap.exists) continue;
+            if (!pSnap.exists) {
+              stockShortages.push({ productId: item.productId, size: item.size, deficit: item.quantity });
+              continue;
+            }
             const sizes = (pSnap.data()!.sizes || []) as Array<{ size: string; stock: number }>;
-            const nextSizes = sizes.map((s) =>
-              s.size === item.size ? { ...s, stock: Math.max(0, s.stock - item.quantity) } : s,
-            );
+            const nextSizes = sizes.map((s) => {
+              if (s.size !== item.size) return s;
+              const remaining = s.stock - item.quantity;
+              if (remaining < 0) {
+                stockShortages.push({
+                  productId: item.productId,
+                  size: item.size,
+                  deficit: Math.abs(remaining),
+                });
+              }
+              return { ...s, stock: Math.max(0, remaining) };
+            });
             tx.update(pRef, { sizes: nextSizes });
           }
+
+          const colorNotes = items
+            .filter((i) => typeof i.colorName === 'string' && i.colorName.trim())
+            .map((i) => `${i.productName} (${i.size}): ${i.colorName!.trim()}`)
+            .join(' | ');
 
           tx.set(orderRef, {
             id: orderId,
@@ -310,36 +523,149 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
             buyerEmail: userData.email || '',
             buyerPhone: userData.phone || '',
             items,
-            subtotalCents: Number(meta.subtotalCents || 0),
-            discountCents: Number(meta.discountCents || 0),
+            subtotalCents,
+            discountCents,
             totalCents: session.amount_total || 0,
             paymentMethod: session.payment_method_types?.includes('pix') ? 'stripe_pix' : 'stripe_card',
             paymentStatus: 'paid',
             delivered: false,
+            ...(colorNotes ? { notes: colorNotes } : {}),
+            ...(stockShortages.length > 0 ? { stockShortages } : {}),
             createdAt: new Date().toISOString(),
           });
+
+          if (draftRef) {
+            tx.set(
+              draftRef,
+              { status: 'completed', orderId, completedAt: new Date().toISOString() },
+              { merge: true },
+            );
+          }
         });
+
+        if (stockShortages.length > 0) {
+          console.error('[CAMBLU-CRITICAL] Compra da Lojinha concluída com déficit de estoque no webhook', {
+            sessionId: session.id,
+            orderId,
+            uid,
+            stockShortages,
+          });
+          await db.collection('fulfillmentAlerts').doc(session.id).set({
+            kind: 'shop_order',
+            issue: 'stock_shortage',
+            orderId,
+            uid,
+            stockShortages,
+            resolved: false,
+            createdAt: new Date().toISOString(),
+          });
+        }
       }
 
       if (kind === 'club_membership' && uid && meta.tier && meta.cycle) {
-        const months = meta.cycle === 'mensal' ? 1 : 6;
+        const cycle = meta.cycle as MembershipCycle;
         const nowIso = new Date().toISOString();
-        const validUntil = new Date();
-        validUntil.setMonth(validUntil.getMonth() + months);
-        await db.collection('users').doc(uid).set(
+        const newSubId = extractSubscriptionId(session.subscription as string | Stripe.Subscription | null);
+        const stripeCustomerId = typeof session.customer === 'string' ? session.customer : null;
+
+        let stripePeriodEndSec: number | null = null;
+        if (newSubId) {
+          try {
+            const subObj = await getStripeClient().subscriptions.retrieve(newSubId);
+            stripePeriodEndSec = subObj.current_period_end;
+          } catch {
+            // fallback para addMonthsClamped
+          }
+        }
+
+        const userRef = db.collection('users').doc(uid);
+        const existingUserSnap = await userRef.get();
+        const prevSubId =
+          typeof existingUserSnap.data()?.stripeSubscriptionId === 'string'
+            ? existingUserSnap.data()!.stripeSubscriptionId.trim()
+            : '';
+
+        if (prevSubId && prevSubId !== newSubId) {
+          await getStripeClient()
+            .subscriptions.cancel(prevSubId)
+            .catch((cancelErr) => {
+              console.warn('[CAMBLU-API] Falha não-crítica ao cancelar assinatura Stripe anterior do usuário', {
+                uid,
+                prevSubId,
+                message: (cancelErr as Error)?.message,
+              });
+            });
+        }
+
+        await userRef.set(
           {
             membershipTier: meta.tier,
-            membershipCycle: meta.cycle,
+            membershipCycle: cycle,
             membershipActive: true,
             membershipSubscribedAt: nowIso,
-            membershipValidUntil: validUntil.toISOString(),
-            stripeCustomerId: typeof session.customer === 'string' ? session.customer : null,
-            stripeSubscriptionId:
-              typeof session.subscription === 'string' ? session.subscription : null,
+            membershipValidUntil: resolveMembershipPeriodEndIso(stripePeriodEndSec, cycle),
+            stripeCustomerId,
+            stripeSubscriptionId: newSubId,
+            lastPaymentFailedAt: FieldValue.delete(),
             updatedAt: nowIso,
           },
           { merge: true },
         );
+      }
+    }
+
+    if (event.type === 'invoice.paid' || event.type === 'invoice.payment_succeeded') {
+      const invoice = event.data.object as Stripe.Invoice;
+      const subId = extractSubscriptionId(invoice.subscription);
+      if (subId) {
+        const snap = await db
+          .collection('users')
+          .where('stripeSubscriptionId', '==', subId)
+          .limit(1)
+          .get();
+        if (!snap.empty) {
+          const userDoc = snap.docs[0];
+          const uData = userDoc.data();
+          const linePeriodEnd = invoice.lines?.data?.[0]?.period?.end;
+          let periodEndSec = typeof linePeriodEnd === 'number' ? linePeriodEnd : undefined;
+          if (!periodEndSec) {
+            const subObj = await getStripeClient().subscriptions.retrieve(subId).catch(() => null);
+            periodEndSec = subObj?.current_period_end;
+          }
+          const nextValidUntil = resolveMembershipPeriodEndIso(
+            periodEndSec,
+            (uData.membershipCycle || 'mensal') as MembershipCycle,
+          );
+          await userDoc.ref.update({
+            membershipActive: true,
+            membershipValidUntil: nextValidUntil,
+            lastPaymentFailedAt: FieldValue.delete(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+    }
+
+    if (event.type === 'invoice.payment_failed') {
+      const invoice = event.data.object as Stripe.Invoice;
+      const subId = extractSubscriptionId(invoice.subscription);
+      if (subId) {
+        const snap = await db
+          .collection('users')
+          .where('stripeSubscriptionId', '==', subId)
+          .limit(1)
+          .get();
+        if (!snap.empty) {
+          console.warn('[CAMBLU-API] Falha de cobrança recorrente no Clube CAMBLU', {
+            uid: snap.docs[0].id,
+            subId,
+            attemptCount: invoice.attempt_count,
+          });
+          await snap.docs[0].ref.update({
+            lastPaymentFailedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
       }
     }
 
@@ -354,6 +680,7 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
         await snap.docs[0].ref.update({
           membershipActive: false,
           membershipTier: 'none',
+          stripeSubscriptionId: null,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -361,15 +688,43 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
 
     res.json({ received: true });
   } catch (err) {
+    console.error('[CAMBLU-API] Erro ao processar webhook Stripe', {
+      eventType: event.type,
+      message: (err as Error)?.message,
+    });
     res.status(500).json({ error: (err as Error).message });
   }
 });
 
-app.use(express.json({ limit: '16mb' }));
+const jsonSmall = express.json({ limit: '512kb' });
+const jsonMedium = express.json({ limit: '2mb' });
+const jsonLarge = express.json({ limit: '16mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/stripe/webhook') {
+    next();
+    return;
+  }
+  if (
+    req.path === '/api/shop/generate-images' ||
+    req.path === '/api/shop/generate-description' ||
+    /^\/api\/demands\/[^/]+\/attachments$/.test(req.path)
+  ) {
+    jsonLarge(req, res, next);
+    return;
+  }
+  if (req.path.startsWith('/api/transparency/')) {
+    jsonMedium(req, res, next);
+    return;
+  }
+  jsonSmall(req, res, next);
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'camblu-api' });
 });
+
+app.use('/api', createGovernanceRouter({ db, authAdmin, verifyBearerToken }));
+app.use('/api', createProfileRouter({ db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl }));
 
 function getServerGeminiAuth(): GeminiAuthInput {
   return {
@@ -380,8 +735,9 @@ function getServerGeminiAuth(): GeminiAuthInput {
 
 app.post('/api/transparency/categorize', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas camblufurb@gmail.com pode categorizar a transparência.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode categorizar a transparência.' });
     return;
   }
 
@@ -668,8 +1024,9 @@ async function fetchGoogleSheetCsvsFromServer(
 
 app.post('/api/transparency/audit-month', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas camblufurb@gmail.com pode auditar a transparência.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode auditar a transparência.' });
     return;
   }
 
@@ -863,10 +1220,30 @@ app.get('/api/shop/hero-ranking', async (_req, res) => {
   }
 });
 
+app.get('/api/shop/ai-refs', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode listar as referências de IA.' });
+    return;
+  }
+  try {
+    const refs = await listAiReferenceFiles(storageAdmin, STORAGE_BUCKET);
+    res.json({ ok: true, refs });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em GET /api/shop/ai-refs', {
+      origin: 'functions -> /api/shop/ai-refs',
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível listar as fotos de referência do campus no Storage.' });
+  }
+});
+
 app.post('/api/shop/generate-images', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas camblufurb@gmail.com pode gerar imagens de produtos com IA.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode gerar imagens de produtos com IA.' });
     return;
   }
 
@@ -891,9 +1268,28 @@ app.post('/api/shop/generate-images', async (req, res) => {
       return;
     }
 
+    const refCache = new Map<string, InlineImagePayload>();
+    const resolvedShots: ProductAiShotRequest[] = [];
+    for (const rawShot of body.shots.slice(0, 4)) {
+      if (rawShot.referenceStoragePath && !rawShot.referenceImage) {
+        let loaded = refCache.get(rawShot.referenceStoragePath);
+        if (!loaded) {
+          loaded = await loadAiReferenceInlinePayload(
+            storageAdmin,
+            STORAGE_BUCKET,
+            rawShot.referenceStoragePath,
+          );
+          refCache.set(rawShot.referenceStoragePath, loaded);
+        }
+        resolvedShots.push({ ...rawShot, referenceImage: loaded });
+      } else {
+        resolvedShots.push(rawShot);
+      }
+    }
+
     const result = await generateProductImagesWithNanoBanana({
       productImages: inlineProducts,
-      shots: body.shots.slice(0, 4),
+      shots: resolvedShots,
       apiKey: geminiAuth,
     });
     res.json({ ok: true, ...result });
@@ -904,15 +1300,16 @@ app.post('/api/shop/generate-images', async (req, res) => {
       stack: (err as Error)?.stack,
     });
     res.status(502).json({
-      error: (err as Error)?.message || 'Falha ao gerar imagens do produto com Gemini Nano Banana 2.1.',
+      error: (err as Error)?.message || 'Falha ao gerar imagens do produto com IA.',
     });
   }
 });
 
 app.post('/api/shop/generate-description', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas camblufurb@gmail.com pode gerar descrições com IA.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode gerar descrições com IA.' });
     return;
   }
 
@@ -951,7 +1348,7 @@ app.post('/api/shop/generate-description', async (req, res) => {
       stack: (err as Error)?.stack,
     });
     res.status(502).json({
-      error: (err as Error)?.message || 'Falha ao gerar descrição com gemini-flash-lite-latest.',
+      error: (err as Error)?.message || 'Falha ao gerar descrição do produto com IA.',
     });
   }
 });
@@ -964,6 +1361,13 @@ app.post('/api/profile/verify-enrollment', async (req, res) => {
   }
 
   const uid = decoded.uid;
+  const allowed = await enforceRateLimit(`verifyEnroll_${uid}`, 5, 15 * 60 * 1000);
+  if (!allowed) {
+    res.status(429).json({
+      error: 'Muitas tentativas seguidas de verificação de matrícula. Aguarde alguns minutos e tente novamente.',
+    });
+    return;
+  }
   try {
     const userRef = db.collection('users').doc(uid);
     const snap = await userRef.get();
@@ -1119,11 +1523,15 @@ app.get('/api/clube/status', async (req, res) => {
     res.status(400).json({ error: 'Informe cpf ou email na query.' });
     return;
   }
+  if (rawCpf && !isValidCpfServer(rawCpf)) {
+    res.status(400).json({ error: 'CPF inválido informado na consulta.' });
+    return;
+  }
 
   try {
     let snap;
     if (rawCpf) {
-      snap = await db.collection('users').where('cpf', '==', rawCpf).limit(1).get();
+      snap = await db.collection('users').where('cpf', '==', rawCpf).limit(2).get();
     } else {
       snap = await db.collection('users').where('email', '==', rawEmail).limit(1).get();
     }
@@ -1135,7 +1543,17 @@ app.get('/api/clube/status', async (req, res) => {
       return;
     }
 
-    const u = snap.docs[0].data();
+    if (rawCpf && snap.size > 1) {
+      console.warn('[CAMBLU-API] CPF duplicado detectado em /api/clube/status', {
+        docCount: snap.size,
+      });
+    }
+
+    const chosenDoc =
+      rawCpf && snap.size > 1
+        ? snap.docs.find((docSnap) => docSnap.data()?.enrollmentVerified === true) || snap.docs[0]
+        : snap.docs[0];
+    const u = chosenDoc.data();
     const validUntil = u.membershipValidUntil || null;
     const stillValid = Boolean(
       u.membershipActive && (!validUntil || new Date(validUntil).getTime() > Date.now()),
@@ -1525,6 +1943,15 @@ app.post('/api/checkout/event', async (req, res) => {
           throw new Error('Lote indisponível ou esgotado.');
         }
 
+        const qrInstances = (freshLot.qrDefinitions || []).map((q, idx) => ({
+          qrCode: generateHighEntropyTicketQrCode(evData.slug, idx),
+          definitionId: q.id,
+          label: q.label,
+          dateTime: q.dateTime,
+          certificateHours: q.certificateHours,
+          checkedInAt: null,
+        }));
+
         tx.set(ticketRef, {
           id: ticketId,
           eventId: evSnap.id,
@@ -1541,14 +1968,8 @@ app.post('/api/checkout/event', async (req, res) => {
           status: 'valid',
           purchasedAt: new Date().toISOString(),
           transferHistory: [],
-          qrInstances: (freshLot.qrDefinitions || []).map((q, idx) => ({
-            qrCode: `CAMBLU-${String(evData.slug).slice(0, 8).toUpperCase()}-${idx + 1}-${ticketId.slice(-5).toUpperCase()}`,
-            definitionId: q.id,
-            label: q.label,
-            dateTime: q.dateTime,
-            certificateHours: q.certificateHours,
-            checkedInAt: null,
-          })),
+          qrInstances,
+          qrCodes: qrInstances.map((q) => q.qrCode),
         });
 
         tx.update(evSnap.ref, {
@@ -1612,7 +2033,7 @@ app.post('/api/checkout/shop', async (req, res) => {
   }
 
   const { items, paymentMethod } = req.body as {
-    items?: Array<{ productId: string; size: string; quantity: number; extraOptionSelected?: boolean }>;
+    items?: Array<{ productId: string; size: string; colorName?: string; quantity: number; extraOptionSelected?: boolean }>;
     paymentMethod?: 'stripe_pix' | 'stripe_card';
   };
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
@@ -1633,6 +2054,7 @@ app.post('/api/checkout/shop', async (req, res) => {
       productId: string;
       productName: string;
       size: string;
+      colorName?: string;
       quantity: number;
       unitPriceCents: number;
       extraOptionSelected?: boolean;
@@ -1667,6 +2089,10 @@ app.post('/api/checkout/shop', async (req, res) => {
         res.status(400).json({ error: `Estoque insuficiente para ${pData.name} (${item.size}).` });
         return;
       }
+      const cleanColorName =
+        typeof item.colorName === 'string' && item.colorName.trim()
+          ? item.colorName.trim().slice(0, 80)
+          : undefined;
       const extraEnabled = Boolean(pData.extraOption?.enabled);
       const extraSelected = Boolean(item.extraOptionSelected) && extraEnabled;
       const extraPriceCents = extraSelected
@@ -1684,6 +2110,7 @@ app.post('/api/checkout/shop', async (req, res) => {
         productId: pSnap.id,
         productName: pData.name,
         size: item.size,
+        ...(cleanColorName ? { colorName: cleanColorName } : {}),
         quantity: item.quantity,
         unitPriceCents,
         ...(extraSelected
@@ -1704,6 +2131,17 @@ app.post('/api/checkout/shop', async (req, res) => {
       membershipValid,
     );
 
+    const draftId = `draft-${randomUUID()}`;
+    await db.collection('checkoutDrafts').doc(draftId).set({
+      uid: decoded.uid,
+      items: resolvedItems,
+      subtotalCents,
+      discountCents: pricing.discountCents,
+      totalCents: pricing.totalCents,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+
     const siteOrigin = resolveSiteOrigin(req);
     const stripe = getStripeClient();
     const session = await stripe.checkout.sessions.create({
@@ -1719,8 +2157,9 @@ app.post('/api/checkout/shop', async (req, res) => {
             product_data: {
               name: 'Pedido Lojinha CAMBLU',
               description: resolvedItems
-                .map((i) => `${i.quantity}x ${i.productName} (${i.size})`)
-                .join(', '),
+                .map((i) => `${i.quantity}x ${i.productName} (${i.size}${i.colorName ? ` · ${i.colorName}` : ''})`)
+                .join(', ')
+                .slice(0, 480),
             },
           },
         },
@@ -1728,9 +2167,9 @@ app.post('/api/checkout/shop', async (req, res) => {
       metadata: {
         kind: 'shop_order',
         uid: decoded.uid,
+        draftId,
         subtotalCents: String(subtotalCents),
         discountCents: String(pricing.discountCents),
-        itemsJson: JSON.stringify(resolvedItems),
       },
       success_url: `${siteOrigin}/lojinha?checkout=success`,
       cancel_url: `${siteOrigin}/lojinha?checkout=cancelled`,
@@ -1881,15 +2320,25 @@ app.post('/api/tickets/transfer', async (req, res) => {
 
   const { ticketId, toCpf } = req.body as { ticketId?: string; toCpf?: string };
   const cleanCpf = digitsOnly(toCpf || '');
-  if (!ticketId || cleanCpf.length !== 11) {
+  if (!ticketId || !isValidCpfServer(cleanCpf)) {
     res.status(400).json({ error: 'ticketId e CPF válido (11 dígitos) são obrigatórios.' });
     return;
   }
 
   try {
-    const recipientSnap = await db.collection('users').where('cpf', '==', cleanCpf).limit(1).get();
+    const recipientSnap = await db.collection('users').where('cpf', '==', cleanCpf).limit(2).get();
     if (recipientSnap.empty) {
       res.status(404).json({ error: 'Nenhuma conta cadastrada encontrada com este CPF.' });
+      return;
+    }
+    if (recipientSnap.size > 1) {
+      console.error('[CAMBLU-CRITICAL] Conflito de CPF duplicado em /api/tickets/transfer', {
+        uid: decoded.uid,
+        matches: recipientSnap.size,
+      });
+      res.status(409).json({
+        error: 'Há mais de uma conta associada a este CPF. Entre em contato com o suporte CAMBLU antes de transferir.',
+      });
       return;
     }
     const dest = recipientSnap.docs[0].data();
@@ -1953,55 +2402,134 @@ app.post('/api/tickets/transfer', async (req, res) => {
 // Item 1.4 — Check-in administrativo de QR Code e emissão automática de certificado
 app.post('/api/tickets/checkin', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas camblufurb@gmail.com pode validar ingressos.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode validar ingressos.' });
     return;
   }
 
-  const { qrCode } = req.body as { qrCode?: string };
+  const { qrCode, expectedEventId } = req.body as { qrCode?: string; expectedEventId?: string };
   const cleanQr = typeof qrCode === 'string' ? qrCode.trim() : '';
+  const cleanExpectedEventId = typeof expectedEventId === 'string' ? expectedEventId.trim() : '';
   if (!cleanQr || cleanQr.length > 160) {
     res.status(400).json({ error: 'qrCode obrigatório.' });
     return;
   }
 
   try {
-    const allSnap = await db.collection('tickets').get();
-    const targetDoc = allSnap.docs.find((d) =>
-      ((d.data().qrInstances || []) as Array<{ qrCode: string }>).some((q) => q.qrCode === cleanQr),
-    );
+    let targetDoc: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    const indexedSnap = await db
+      .collection('tickets')
+      .where('qrCodes', 'array-contains', cleanQr)
+      .limit(1)
+      .get();
+    if (!indexedSnap.empty) {
+      targetDoc = indexedSnap.docs[0];
+    } else {
+      // Fallback apenas para ingressos legados ainda sem o campo indexado `qrCodes`
+      const legacySnap = cleanExpectedEventId
+        ? await db.collection('tickets').where('eventId', '==', cleanExpectedEventId).get()
+        : await db.collection('tickets').get();
+      targetDoc = legacySnap.docs.find((d) =>
+        ((d.data().qrInstances || []) as Array<{ qrCode: string }>).some((q) => q.qrCode === cleanQr),
+      );
+      if (!targetDoc && cleanExpectedEventId) {
+        const globalSnap = await db.collection('tickets').get();
+        targetDoc = globalSnap.docs.find((d) =>
+          ((d.data().qrInstances || []) as Array<{ qrCode: string }>).some((q) => q.qrCode === cleanQr),
+        );
+      }
+    }
+
     if (!targetDoc) {
       res.status(404).json({ error: 'QR Code não encontrado.' });
       return;
     }
 
-    const tData = targetDoc.data();
-    const existingQrs = (tData.qrInstances || []) as Array<{
-      qrCode: string;
-      certificateHours: number;
-      checkedInAt?: string | null;
-      checkedInBy?: string | null;
-    }>;
-    const targetQrInstance = existingQrs.find((q) => q.qrCode === cleanQr);
-    if (targetQrInstance?.checkedInAt) {
+    let checkInResult: {
+      status: 'ok' | 'already' | 'wrong_event';
+      ownerName?: string;
+      eventTitle?: string;
+      qrLabel?: string;
+      totalHours?: number;
+      ticketData?: FirebaseFirestore.DocumentData;
+      now?: string;
+    } = { status: 'ok' };
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(targetDoc!.ref);
+      if (!freshSnap.exists) {
+        throw new Error('Ingresso não encontrado.');
+      }
+      const tData = freshSnap.data()!;
+      if (cleanExpectedEventId && tData.eventId !== cleanExpectedEventId) {
+        checkInResult = {
+          status: 'wrong_event',
+          eventTitle: String(tData.eventTitle || 'outro evento'),
+        };
+        return;
+      }
+
+      const existingQrs = (tData.qrInstances || []) as Array<{
+        qrCode: string;
+        label?: string;
+        certificateHours: number;
+        checkedInAt?: string | null;
+        checkedInBy?: string | null;
+      }>;
+      const targetQrInstance = existingQrs.find((q) => q.qrCode === cleanQr);
+      if (!targetQrInstance) {
+        throw new Error('QR Code não encontrado no ingresso.');
+      }
+      if (targetQrInstance.checkedInAt) {
+        checkInResult = {
+          status: 'already',
+          ownerName: String(tData.ownerName || 'o participante'),
+          qrLabel: targetQrInstance.label,
+        };
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const nextQrs = existingQrs.map((q) =>
+        q.qrCode === cleanQr && !q.checkedInAt
+          ? { ...q, checkedInAt: now, checkedInBy: access.email || ADMIN_EMAIL }
+          : q,
+      );
+      const qrCodes = nextQrs.map((q) => q.qrCode).filter(Boolean);
+      tx.update(freshSnap.ref, { qrInstances: nextQrs, qrCodes });
+
+      const totalHours = nextQrs
+        .filter((q) => Boolean(q.checkedInAt))
+        .reduce((acc, q) => acc + (q.certificateHours || 0), 0);
+
+      checkInResult = {
+        status: 'ok',
+        ownerName: String(tData.ownerName || ''),
+        qrLabel: targetQrInstance.label,
+        totalHours,
+        ticketData: tData,
+        now,
+      };
+    });
+
+    if (checkInResult.status === 'wrong_event') {
       res.status(409).json({
-        error: `Este QR Code já teve presença registrada para ${tData.ownerName || 'o participante'}.`,
+        code: 'wrong_event',
+        error: `Este QR Code pertence a "${checkInResult.eventTitle}", não ao evento aberto.`,
       });
       return;
     }
 
-    const now = new Date().toISOString();
-    const nextQrs = existingQrs.map((q) =>
-      q.qrCode === cleanQr && !q.checkedInAt
-        ? { ...q, checkedInAt: now, checkedInBy: ADMIN_EMAIL }
-        : q,
-    );
-    await targetDoc.ref.update({ qrInstances: nextQrs });
+    if (checkInResult.status === 'already') {
+      res.status(409).json({
+        code: 'already_checked_in',
+        error: `Este QR Code já teve presença registrada para ${checkInResult.ownerName}.`,
+      });
+      return;
+    }
 
-    const totalHours = nextQrs
-      .filter((q) => Boolean(q.checkedInAt))
-      .reduce((acc, q) => acc + (q.certificateHours || 0), 0);
-
+    const tData = checkInResult.ticketData!;
     const certId = `cert-${targetDoc.id}`;
     const evSnap = await db.collection('events').doc(tData.eventId).get();
     const evData = evSnap.data() || {};
@@ -2017,14 +2545,19 @@ app.post('/api/tickets/checkin', async (req, res) => {
         ownerUid: tData.ownerUid,
         ownerName: tData.ownerName,
         ownerCpf: tData.ownerCpf,
-        totalHours,
-        issuedAt: now,
+        totalHours: checkInResult.totalHours || 0,
+        issuedAt: checkInResult.now,
         templateConfig: evData.certificateTemplate || null,
       },
       { merge: true },
     );
 
-    res.json({ ok: true, totalHours, ownerName: tData.ownerName });
+    res.json({
+      ok: true,
+      totalHours: checkInResult.totalHours || 0,
+      ownerName: checkInResult.ownerName || '',
+      qrLabel: checkInResult.qrLabel,
+    });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em /api/tickets/checkin', {
       origin: 'functions -> /api/tickets/checkin',
@@ -2039,7 +2572,7 @@ app.post('/api/tickets/checkin', async (req, res) => {
 // ============================================================================
 
 async function sendDemandEmail(params: {
-  to: string;
+  to: string | string[];
   replyTo?: string;
   subject: string;
   text: string;
@@ -2072,17 +2605,38 @@ async function sendDemandEmail(params: {
 
 type DemandCallerRole = 'admin' | 'owner' | 'anonymous';
 
+async function findDemandById(demandId: string): Promise<{
+  ref: FirebaseFirestore.DocumentReference;
+  snap: FirebaseFirestore.DocumentSnapshot;
+  isConfidentialCollection: boolean;
+} | null> {
+  const regularRef = db.collection('demands').doc(demandId);
+  const regularSnap = await regularRef.get();
+  if (regularSnap.exists) {
+    return { ref: regularRef, snap: regularSnap, isConfidentialCollection: false };
+  }
+  const confidentialRef = db.collection('confidentialDemands').doc(demandId);
+  const confidentialSnap = await confidentialRef.get();
+  if (confidentialSnap.exists) {
+    return { ref: confidentialRef, snap: confidentialSnap, isConfidentialCollection: true };
+  }
+  return null;
+}
+
 async function resolveDemandCaller(
   req: Request,
   demand: ServerDemandDoc,
   creds?: { protocolNumber?: unknown; accessKey?: unknown },
 ): Promise<DemandCallerRole | null> {
   const decoded = await verifyBearerToken(req);
-  if (decoded && decoded.email?.toLowerCase() === ADMIN_EMAIL && decoded.email_verified) {
-    return 'admin';
-  }
-  if (decoded && demand.trackingMode === 'account' && demand.ownerUid && decoded.uid === demand.ownerUid) {
-    return 'owner';
+  if (decoded) {
+    const access = await resolveAdminAccess(db, decoded);
+    if (access.isAdmin && (!demand.confidential || access.canAccessCambluMulher)) {
+      return 'admin';
+    }
+    if (demand.trackingMode === 'account' && demand.ownerUid && decoded.uid === demand.ownerUid) {
+      return 'owner';
+    }
   }
   if (
     demand.trackingMode === 'anonymous' &&
@@ -2095,8 +2649,40 @@ async function resolveDemandCaller(
   return null;
 }
 
+async function ensureMulherUnlockedForAdmin(
+  req: Request,
+  role: DemandCallerRole | null,
+  demand: ServerDemandDoc,
+): Promise<{ ok: boolean; error?: string; access?: AdminAccessResolution }> {
+  if (role !== 'admin' || !demand.confidential) {
+    return { ok: true };
+  }
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher) {
+    return { ok: false, error: 'Acesso restrito às diretoras autorizadas para o canal CAMBLU Mulher.' };
+  }
+  const secretHex = await getMulherSigningKeyHex();
+  if (!verifyMulherUnlockToken(req.header('x-mulher-unlock-token'), decoded.uid, secretHex)) {
+    return {
+      ok: false,
+      error: 'Desbloqueie o canal CAMBLU Mulher com o PIN de 6 dígitos no painel antes desta operação.',
+    };
+  }
+  return { ok: true, access };
+}
+
 // 8.1 — Autuação (Abertura) de Demanda / CAMBLU Mulher
 app.post('/api/demands/send', async (req, res) => {
+  const clientIp = getClientIp(req);
+  const sendAllowed = await enforceRateLimit(`demandSend_${clientIp}`, 8, 10 * 60 * 1000);
+  if (!sendAllowed) {
+    res.status(429).json({
+      error: 'Muitas solicitações enviadas em sequência. Aguarde alguns minutos e tente novamente.',
+    });
+    return;
+  }
+
   const { topic, subject, trackingMode, anonymous, userAllowsPublic, senderName, senderEmail, turma, message } = req.body as {
     topic?: string;
     subject?: string;
@@ -2138,7 +2724,8 @@ app.post('/api/demands/send', async (req, res) => {
     }
     ownerUid = decoded.uid;
     cleanSenderName = sanitizeHeaderString(senderName || decoded.name || 'Acadêmico(a) CAMBLU', 140) || null;
-    cleanSenderEmail = sanitizeHeaderString(decoded.email || senderEmail || '', 160).toLowerCase() || null;
+    const rawEmailCandidate = sanitizeHeaderString(decoded.email || senderEmail || '', 160).toLowerCase();
+    cleanSenderEmail = isValidEmailStrict(rawEmailCandidate) ? rawEmailCandidate : null;
   }
 
   const cleanSubject = sanitizeHeaderString(subject, 140) || null;
@@ -2151,7 +2738,7 @@ app.post('/api/demands/send', async (req, res) => {
 
   try {
     const counterRef = db.collection('systemCounters').doc(`demands_${year}`);
-    const demandRef = db.collection('demands').doc(id);
+    const demandRef = db.collection(isConfidential ? 'confidentialDemands' : 'demands').doc(id);
 
     let generatedAccessKey: string | null = null;
     let createdDemand!: ServerDemandDoc;
@@ -2196,7 +2783,7 @@ app.post('/api/demands/send', async (req, res) => {
         turma: cleanTurma,
         anonymous: resolvedMode === 'anonymous',
         confidential: isConfidential,
-        userAllowsPublic: Boolean(userAllowsPublic),
+        userAllowsPublic: isConfidential ? false : Boolean(userAllowsPublic),
         isPublic: false,
         publicDemandText: null,
         publicResolutionText: null,
@@ -2217,27 +2804,43 @@ app.post('/api/demands/send', async (req, res) => {
     });
 
     const siteOrigin = resolveSiteOrigin(req);
-    const dispatchedEmail = await sendDemandEmail({
-      to: ADMIN_EMAIL,
-      replyTo: cleanSenderEmail || undefined,
-      subject: `[${typedTopic}] Protocolo ${createdDemand.protocolNumber}${cleanSubject ? ` — ${cleanSubject}` : ''}`,
-      text: [
-        'Novo processo autuado na Ouvidoria CAMBLU',
-        `Protocolo: ${createdDemand.protocolNumber}`,
-        `Tópico: ${typedTopic}${isConfidential ? ' (SIGILOSO — leitura restrita às duas integrantes mulheres da gestão)' : ''}`,
-        cleanSubject ? `Assunto: ${cleanSubject}` : null,
-        `Modalidade: ${createdDemand.anonymous ? 'Anônimo (acompanhamento por protocolo e chave)' : 'Identificado (Conta Google)'}`,
-        cleanSenderName ? `Nome: ${cleanSenderName}` : null,
-        cleanSenderEmail ? `E-mail: ${cleanSenderEmail}` : null,
-        cleanTurma ? `Turma: ${cleanTurma}` : null,
-        '',
-        cleanMessage,
-        '',
-        `Gerenciar no painel: ${siteOrigin}/back/demandas`,
-      ]
-        .filter((line) => line !== null)
-        .join('\n'),
-    });
+    const mulherRecipients = isConfidential ? await listCambluMulherNotificationEmails(db) : [];
+    const emailPayload = isConfidential
+      ? {
+          to: mulherRecipients,
+          subject: `[CAMBLU Mulher — Sigiloso] Novo protocolo ${createdDemand.protocolNumber}`,
+          text: [
+            'Novo relato sigiloso autuado no canal CAMBLU Mulher.',
+            `Protocolo: ${createdDemand.protocolNumber}`,
+            '',
+            'Por proteção ao sigilo das partes, o conteúdo completo, assunto e identificação não são enviados por e-mail e ficam acessíveis apenas às diretoras autorizadas no painel /back mediante PIN do CAMBLU Mulher.',
+            '',
+            `Acessar painel restrito: ${siteOrigin}/back/demandas`,
+          ].join('\n'),
+        }
+      : {
+          to: ADMIN_EMAIL,
+          replyTo: cleanSenderEmail && isValidEmailStrict(cleanSenderEmail) ? cleanSenderEmail : undefined,
+          subject: `[${typedTopic}] Protocolo ${createdDemand.protocolNumber}${cleanSubject ? ` — ${cleanSubject}` : ''}`,
+          text: [
+            'Novo processo autuado na Ouvidoria CAMBLU',
+            `Protocolo: ${createdDemand.protocolNumber}`,
+            `Tópico: ${typedTopic}`,
+            cleanSubject ? `Assunto: ${cleanSubject}` : null,
+            `Modalidade: ${createdDemand.anonymous ? 'Anônimo (acompanhamento por protocolo e chave)' : 'Identificado (Conta Google)'}`,
+            cleanSenderName ? `Nome: ${cleanSenderName}` : null,
+            cleanSenderEmail ? `E-mail: ${cleanSenderEmail}` : null,
+            cleanTurma ? `Turma: ${cleanTurma}` : null,
+            '',
+            cleanMessage,
+            '',
+            `Gerenciar no painel: ${siteOrigin}/back/demandas`,
+          ]
+            .filter((line) => line !== null)
+            .join('\n'),
+        };
+
+    const dispatchedEmail = await sendDemandEmail(emailPayload);
 
     if (dispatchedEmail) {
       createdDemand.dispatchedEmail = true;
@@ -2262,7 +2865,7 @@ app.post('/api/demands/send', async (req, res) => {
   }
 });
 
-// 8.2 — Listar processos vinculados à Conta Google do usuário logado
+// 8.2 — Listar processos vinculados à Conta Google do usuário logado (inclui CAMBLU Mulher próprios)
 app.get('/api/demands/mine', async (req, res) => {
   const decoded = await verifyBearerToken(req);
   if (!decoded) {
@@ -2271,8 +2874,11 @@ app.get('/api/demands/mine', async (req, res) => {
   }
 
   try {
-    const snap = await db.collection('demands').where('ownerUid', '==', decoded.uid).get();
-    const list = snap.docs
+    const [regularSnap, confidentialSnap] = await Promise.all([
+      db.collection('demands').where('ownerUid', '==', decoded.uid).get(),
+      db.collection('confidentialDemands').where('ownerUid', '==', decoded.uid).get(),
+    ]);
+    const list = [...regularSnap.docs, ...confidentialSnap.docs]
       .map((docSnap) => sanitizeDemandForClient(normalizeStoredDemand(docSnap.id, docSnap.data())))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     res.json({ ok: true, demands: list });
@@ -2285,8 +2891,47 @@ app.get('/api/demands/mine', async (req, res) => {
   }
 });
 
+// 8.2b — Listar relatos sigilosos do CAMBLU Mulher (apenas diretora autorizada + PIN desbloqueado)
+app.get('/api/demands/confidential/list', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher) {
+    res.status(403).json({ error: 'Acesso restrito às diretoras autorizadas do CAMBLU Mulher.' });
+    return;
+  }
+
+  const secretHex = await getMulherSigningKeyHex();
+  if (!verifyMulherUnlockToken(req.header('x-mulher-unlock-token'), decoded.uid, secretHex)) {
+    res.status(403).json({ error: 'Desbloqueie o canal CAMBLU Mulher com o PIN antes de listar relatos.' });
+    return;
+  }
+
+  try {
+    const snap = await db.collection('confidentialDemands').get();
+    const list = snap.docs
+      .map((docSnap) => sanitizeDemandForClient(normalizeStoredDemand(docSnap.id, docSnap.data())))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ ok: true, demands: list });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em GET /api/demands/confidential/list', {
+      origin: 'functions -> /api/demands/confidential/list',
+      message: (err as Error)?.message,
+    });
+    res.status(500).json({ error: 'Não foi possível carregar os relatos do CAMBLU Mulher.' });
+  }
+});
+
 // 8.3 — Consultar processo por Nº de Protocolo (+ Chave de Acesso para anônimo ou Bearer Token para dono/admin)
 app.post('/api/demands/lookup', async (req, res) => {
+  const clientIp = getClientIp(req);
+  const lookupAllowed = await enforceRateLimit(`demandLookup_${clientIp}`, 30, 10 * 60 * 1000);
+  if (!lookupAllowed) {
+    res.status(429).json({
+      error: 'Muitas consultas realizadas em sequência. Aguarde alguns minutos e tente novamente.',
+    });
+    return;
+  }
+
   const { protocolNumber, accessKey } = req.body as {
     protocolNumber?: string;
     accessKey?: string;
@@ -2299,14 +2944,22 @@ app.post('/api/demands/lookup', async (req, res) => {
   }
 
   try {
-    const snap = await db
+    let snap = await db
       .collection('demands')
       .where('protocolNumber', '==', normalizedProto)
       .limit(1)
       .get();
 
     if (snap.empty) {
-      res.status(404).json({ error: 'Protocolo não encontrado ou chave de acesso inválida.' });
+      snap = await db
+        .collection('confidentialDemands')
+        .where('protocolNumber', '==', normalizedProto)
+        .limit(1)
+        .get();
+    }
+
+    if (snap.empty) {
+      res.status(404).json({ error: 'Protocolo não encontrado ou credenciais inválidas.' });
       return;
     }
 
@@ -2315,14 +2968,13 @@ app.post('/api/demands/lookup', async (req, res) => {
     const role = await resolveDemandCaller(req, demand, { protocolNumber: normalizedProto, accessKey });
 
     if (!role) {
-      if (demand.trackingMode === 'account') {
-        res.status(403).json({
-          error:
-            'Este protocolo está vinculado a uma Conta Google. Faça login com a conta utilizada na abertura para consultá-lo.',
-        });
-        return;
-      }
-      res.status(404).json({ error: 'Protocolo não encontrado ou chave de acesso inválida.' });
+      res.status(404).json({ error: 'Protocolo não encontrado ou credenciais inválidas.' });
+      return;
+    }
+
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, role, demand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
       return;
     }
 
@@ -2372,17 +3024,22 @@ app.post('/api/demands/:id/attachments', async (req, res) => {
   }
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { ref: demandRef, snap } = found;
 
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
     if (!role) {
       res.status(403).json({ error: 'Sem permissão para anexar arquivos a este processo.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, role, demand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
       return;
     }
 
@@ -2481,15 +3138,21 @@ app.post('/api/demands/:id/attachments/:attachmentId/download', async (req, res)
   }
 
   try {
-    const snap = await db.collection('demands').doc(demandId).get();
-    if (!snap.exists) {
+    const foundDemand = await findDemandById(demandId);
+    if (!foundDemand) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { snap } = foundDemand;
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
     if (!role) {
       res.status(403).json({ error: 'Sem permissão para baixar este documento.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, role, demand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
       return;
     }
 
@@ -2545,12 +3208,12 @@ app.post('/api/demands/:id/respond', async (req, res) => {
   }
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { ref: demandRef, snap } = found;
 
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
@@ -2629,22 +3292,39 @@ app.post('/api/demands/:id/respond', async (req, res) => {
     });
 
     const siteOrigin = resolveSiteOrigin(req);
-    void sendDemandEmail({
-      to: ADMIN_EMAIL,
-      replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
-      subject: `[Protocolo ${updatedDemand.protocolNumber}] Nova manifestação do solicitante (${updatedDemand.topic})`,
-      text: [
-        `O solicitante enviou uma nova resposta no processo ${updatedDemand.protocolNumber}.`,
-        `Tópico: ${updatedDemand.topic}`,
-        updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
-        '',
-        cleanMessage,
-        '',
-        `Abrir processo no painel: ${siteOrigin}/back/demandas`,
-      ]
-        .filter((line) => line !== null)
-        .join('\n'),
-    });
+    const recipients = updatedDemand.confidential
+      ? await listCambluMulherNotificationEmails(db)
+      : ADMIN_EMAIL;
+    void sendDemandEmail(
+      updatedDemand.confidential
+        ? {
+            to: recipients,
+            subject: `[CAMBLU Mulher — Sigiloso] Atualização no protocolo ${updatedDemand.protocolNumber}`,
+            text: [
+              `Nova manifestação registrada no processo sigiloso ${updatedDemand.protocolNumber}.`,
+              '',
+              'Por proteção ao sigilo das partes, o conteúdo completo não é enviado por e-mail e fica acessível apenas às diretoras autorizadas no painel /back mediante PIN do CAMBLU Mulher.',
+              '',
+              `Abrir painel restrito: ${siteOrigin}/back/demandas`,
+            ].join('\n'),
+          }
+        : {
+            to: recipients,
+            replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
+            subject: `[Protocolo ${updatedDemand.protocolNumber}] Nova manifestação do solicitante (${updatedDemand.topic})`,
+            text: [
+              `O solicitante enviou uma nova resposta no processo ${updatedDemand.protocolNumber}.`,
+              `Tópico: ${updatedDemand.topic}`,
+              updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
+              '',
+              cleanMessage,
+              '',
+              `Abrir processo no painel: ${siteOrigin}/back/demandas`,
+            ]
+              .filter((line) => line !== null)
+              .join('\n'),
+          },
+    );
 
     res.json({
       ok: true,
@@ -2680,12 +3360,12 @@ app.post('/api/demands/:id/evaluate', async (req, res) => {
   const cleanComment = String(comment || '').trim().slice(0, 1500);
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { ref: demandRef, snap } = found;
 
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
@@ -2777,12 +3457,12 @@ app.post('/api/demands/:id/reopen', async (req, res) => {
   }
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { ref: demandRef, snap } = found;
 
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
@@ -2843,23 +3523,40 @@ app.post('/api/demands/:id/reopen', async (req, res) => {
     });
 
     const siteOrigin = resolveSiteOrigin(req);
-    void sendDemandEmail({
-      to: ADMIN_EMAIL,
-      replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
-      subject: `[REVISÃO ${updatedDemand.protocolNumber}] Demanda reaberta pelo solicitante`,
-      text: [
-        `O protocolo ${updatedDemand.protocolNumber} foi reaberto mediante pedido de revisão.`,
-        `Tópico: ${updatedDemand.topic}`,
-        updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
-        '',
-        `Comentário do solicitante:`,
-        cleanComment,
-        '',
-        `Revisar no painel: ${siteOrigin}/back/demandas`,
-      ]
-        .filter((line) => line !== null)
-        .join('\n'),
-    });
+    const recipients = updatedDemand.confidential
+      ? await listCambluMulherNotificationEmails(db)
+      : ADMIN_EMAIL;
+    void sendDemandEmail(
+      updatedDemand.confidential
+        ? {
+            to: recipients,
+            subject: `[CAMBLU Mulher — Sigiloso] Pedido de revisão ${updatedDemand.protocolNumber}`,
+            text: [
+              `O protocolo sigiloso ${updatedDemand.protocolNumber} foi reaberto mediante pedido de revisão.`,
+              '',
+              'Por proteção ao sigilo das partes, os detalhes ficam acessíveis apenas às diretoras autorizadas no painel /back mediante PIN do CAMBLU Mulher.',
+              '',
+              `Revisar no painel: ${siteOrigin}/back/demandas`,
+            ].join('\n'),
+          }
+        : {
+            to: recipients,
+            replyTo: updatedDemand.anonymous ? undefined : updatedDemand.senderEmail || undefined,
+            subject: `[REVISÃO ${updatedDemand.protocolNumber}] Demanda reaberta pelo solicitante`,
+            text: [
+              `O protocolo ${updatedDemand.protocolNumber} foi reaberto mediante pedido de revisão.`,
+              `Tópico: ${updatedDemand.topic}`,
+              updatedDemand.subject ? `Assunto: ${updatedDemand.subject}` : null,
+              '',
+              `Comentário do solicitante:`,
+              cleanComment,
+              '',
+              `Revisar no painel: ${siteOrigin}/back/demandas`,
+            ]
+              .filter((line) => line !== null)
+              .join('\n'),
+          },
+    );
 
     res.json({
       ok: true,
@@ -2879,8 +3576,9 @@ app.post('/api/demands/:id/reopen', async (req, res) => {
 // 8.9 — Ações da Diretoria (/back): enviar atualização, solicitar documentos/resposta ou finalizar protocolo
 app.post('/api/demands/:id/admin-action', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas a diretoria autenticada (camblufurb@gmail.com) pode despachar processos.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode despachar processos.' });
     return;
   }
 
@@ -2942,10 +3640,21 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
       : undefined;
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+    const { ref: demandRef, snap } = found;
+
+    const preCheckDemand = normalizeStoredDemand(snap.id, snap.data()!);
+    if (preCheckDemand.confidential && !access.canAccessCambluMulher) {
+      res.status(403).json({ error: 'Sem permissão para despachar relatos do CAMBLU Mulher.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, 'admin', preCheckDemand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
       return;
     }
 
@@ -2998,7 +3707,17 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
       const pendingRequestCount = nextEvents.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
       const closedAt = action === 'finalize' ? nowIso : null;
 
-      const nextIsPublic = typeof publishToDiary === 'boolean' ? publishToDiary : Boolean(fresh.isPublic);
+      const requestedPublish = typeof publishToDiary === 'boolean' ? publishToDiary : Boolean(fresh.isPublic);
+      if (requestedPublish && (fresh.confidential || !fresh.userAllowsPublic)) {
+        if (typeof publishToDiary === 'boolean' && publishToDiary) {
+          throw new Error(
+            fresh.confidential
+              ? 'Relatos sigilosos do CAMBLU Mulher não podem ser publicados no Diário Oficial.'
+              : 'O solicitante não autorizou a publicação deste processo no Diário Oficial.',
+          );
+        }
+      }
+      const nextIsPublic = requestedPublish && !fresh.confidential && Boolean(fresh.userAllowsPublic);
       const cleanPubDemand =
         typeof publicDemandText === 'string' && publicDemandText.trim()
           ? publicDemandText.trim().slice(0, 4000)
@@ -3109,7 +3828,8 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
 // 8.10 — Cadastro manual de demanda pela Diretoria (/back) com opção de Diário Oficial
 app.post('/api/demands/admin-create', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin) {
     res.status(403).json({ error: 'Apenas a diretoria autenticada pode cadastrar demandas manualmente.' });
     return;
   }
@@ -3149,6 +3869,17 @@ app.post('/api/demands/admin-create', async (req, res) => {
 
   const typedTopic = topic as ServerDemandTopic;
   const isConfidential = typedTopic === 'CAMBLU Mulher';
+  if (isConfidential) {
+    if (!access.canAccessCambluMulher) {
+      res.status(403).json({ error: 'Sem permissão para criar registros no canal CAMBLU Mulher.' });
+      return;
+    }
+    const secretHex = await getMulherSigningKeyHex();
+    if (!verifyMulherUnlockToken(req.header('x-mulher-unlock-token'), decoded.uid, secretHex)) {
+      res.status(403).json({ error: 'Desbloqueie o canal CAMBLU Mulher com o PIN antes desta operação.' });
+      return;
+    }
+  }
   const isAnon = Boolean(anonymous) || (!senderName?.trim() && !senderEmail?.trim());
   const cleanSenderName = isAnon ? null : sanitizeHeaderString(senderName, 140) || null;
   const cleanSenderEmail = isAnon ? null : sanitizeHeaderString(senderEmail, 160).toLowerCase() || null;
@@ -3165,7 +3896,7 @@ app.post('/api/demands/admin-create', async (req, res) => {
 
   try {
     const counterRef = db.collection('systemCounters').doc(`demands_${year}`);
-    const demandRef = db.collection('demands').doc(id);
+    const demandRef = db.collection(isConfidential ? 'confidentialDemands' : 'demands').doc(id);
     let createdDemand!: ServerDemandDoc;
 
     await db.runTransaction(async (tx) => {
@@ -3201,7 +3932,10 @@ app.post('/api/demands/admin-create', async (req, res) => {
         });
       }
 
-      const publish = Boolean(isPublic);
+      const publish = !isConfidential && Boolean(isPublic);
+      if (isConfidential && Boolean(isPublic)) {
+        throw new Error('Relatos sigilosos do CAMBLU Mulher não podem ser publicados no Diário Oficial.');
+      }
       const cleanPubDemand =
         typeof publicDemandText === 'string' && publicDemandText.trim()
           ? publicDemandText.trim().slice(0, 4000)
@@ -3267,7 +4001,8 @@ app.post('/api/demands/admin-create', async (req, res) => {
 // 8.11 — Publicar, editar redação [REDACTED] ou remover processo do Diário Oficial (/back)
 app.post('/api/demands/:id/diary', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
     res.status(403).json({ error: 'Apenas a diretoria autenticada pode gerenciar o Diário Oficial.' });
     return;
   }
@@ -3280,7 +4015,23 @@ app.post('/api/demands/:id/diary', async (req, res) => {
   };
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
+    const found = await findDemandById(demandId);
+    if (!found) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+    const { ref: demandRef, snap: preSnap } = found;
+    const preDemand = normalizeStoredDemand(preSnap.id, preSnap.data()!);
+    if (preDemand.confidential && !access.canAccessCambluMulher) {
+      res.status(403).json({ error: 'Sem permissão para gerenciar este processo sigiloso.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, 'admin', preDemand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     let updatedDemand!: ServerDemandDoc;
 
@@ -3290,6 +4041,13 @@ app.post('/api/demands/:id/diary', async (req, res) => {
       const fresh = normalizeStoredDemand(snap.id, snap.data()!);
 
       const nextIsPublic = Boolean(isPublic);
+      if (nextIsPublic && (fresh.confidential || !fresh.userAllowsPublic)) {
+        throw new Error(
+          fresh.confidential
+            ? 'Relatos sigilosos do CAMBLU Mulher não podem ser publicados no Diário Oficial.'
+            : 'O solicitante não autorizou a publicação deste processo no Diário Oficial.',
+        );
+      }
       const nextPubDemand =
         typeof publicDemandText === 'string' && publicDemandText.trim()
           ? publicDemandText.trim().slice(0, 4000)
@@ -3347,12 +4105,12 @@ app.post('/api/demands/:id/public-consent', async (req, res) => {
   };
 
   try {
-    const demandRef = db.collection('demands').doc(demandId);
-    const snap = await demandRef.get();
-    if (!snap.exists) {
+    const found = await findDemandById(demandId);
+    if (!found) {
       res.status(404).json({ error: 'Processo não encontrado.' });
       return;
     }
+    const { ref: demandRef, snap } = found;
 
     const demand = normalizeStoredDemand(snap.id, snap.data()!);
     const role = await resolveDemandCaller(req, demand, { protocolNumber, accessKey });
@@ -3362,14 +4120,41 @@ app.post('/api/demands/:id/public-consent', async (req, res) => {
     }
 
     const nextConsent = Boolean(userAllowsPublic);
-    const nowIso = new Date().toISOString();
-    await demandRef.update({ userAllowsPublic: nextConsent, updatedAt: nowIso });
+    if (demand.confidential && nextConsent) {
+      res.status(400).json({ error: 'Relatos sigilosos do CAMBLU Mulher não podem ser publicados no Diário Oficial.' });
+      return;
+    }
 
-    const updated: ServerDemandDoc = {
-      ...demand,
-      userAllowsPublic: nextConsent,
-      updatedAt: nowIso,
-    };
+    const nowIso = new Date().toISOString();
+    let updated!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(demandRef);
+      if (!freshSnap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(freshSnap.id, freshSnap.data()!);
+      const nextIsPublic = nextConsent ? Boolean(fresh.isPublic) : false;
+      const nextPublishedAt = nextIsPublic ? fresh.publishedAt || null : null;
+
+      tx.update(demandRef, {
+        userAllowsPublic: nextConsent,
+        isPublic: nextIsPublic,
+        publishedAt: nextPublishedAt,
+        updatedAt: nowIso,
+      });
+
+      if (!nextConsent) {
+        tx.delete(db.collection('publicDiary').doc(demandId));
+      }
+
+      updated = {
+        ...fresh,
+        userAllowsPublic: nextConsent,
+        isPublic: nextIsPublic,
+        publishedAt: nextPublishedAt,
+        updatedAt: nowIso,
+      };
+    });
+
     res.json({ ok: true, demand: sanitizeDemandForClient(updated) });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em POST /api/demands/:id/public-consent', {
@@ -3382,27 +4167,25 @@ app.post('/api/demands/:id/public-consent', async (req, res) => {
 });
 
 // ============================================================================
-// 8.13 — PIN de 6 dígitos do CAMBLU Mulher (/back) + Recuperação via camblufurb@gmail.com
+// 8.13 — PIN de 6 dígitos do CAMBLU Mulher (/back) + Lockout + Token HMAC
 // ============================================================================
-function hashMulherPinServer(pin: string): string {
+function legacyHashMulherPinSha256(pin: string): string {
   return createHash('sha256').update(`camblu-mulher-pin:v1:${pin}`).digest('hex');
 }
 
-function verifyMulherPinHash(pin: string, storedHash: unknown): boolean {
-  if (typeof storedHash !== 'string' || storedHash.length !== 64) return false;
-  try {
-    const a = Buffer.from(hashMulherPinServer(pin), 'hex');
-    const b = Buffer.from(storedHash, 'hex');
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
+function hashMulherPinServer(pin: string): string {
+  return hashPinScryptServer(pin);
+}
+
+function verifyMulherPinHash(pin: string, storedHash: unknown): { valid: boolean; needsUpgrade: boolean } {
+  return verifyPinHashServer(pin, storedHash, legacyHashMulherPinSha256);
 }
 
 app.get('/api/demands/mulher-pin/status', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas a diretoria autenticada pode consultar o PIN do CAMBLU Mulher.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin || !access.canAccessCambluMulher) {
+    res.status(403).json({ error: 'Apenas as diretoras autorizadas para o CAMBLU Mulher podem consultar o PIN.' });
     return;
   }
   try {
@@ -3417,10 +4200,21 @@ app.get('/api/demands/mulher-pin/status', async (req, res) => {
 
 app.post('/api/demands/mulher-pin/setup', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Apenas a diretoria autenticada pode cadastrar ou alterar o PIN.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher) {
+    res.status(403).json({ error: 'Apenas as diretoras autorizadas para o CAMBLU Mulher podem alterar o PIN.' });
     return;
   }
+
+  const lockKey = `mulherPinLock_${decoded.uid}`;
+  const lockStatus = await getPinLockStatus(lockKey);
+  if (lockStatus.locked) {
+    res.status(429).json({
+      error: `Muitas tentativas incorretas de PIN. Aguarde ${lockStatus.retryMinutes} minuto(s) antes de tentar novamente.`,
+    });
+    return;
+  }
+
   const { pin, currentPin } = req.body as { pin?: string; currentPin?: string };
   const cleanPin = String(pin || '').trim();
   if (!/^\d{6}$/.test(cleanPin)) {
@@ -3435,23 +4229,29 @@ app.post('/api/demands/mulher-pin/setup', async (req, res) => {
 
     if (existingHash) {
       const cleanCurrent = String(currentPin || '').trim();
-      if (!/^\d{6}$/.test(cleanCurrent) || !verifyMulherPinHash(cleanCurrent, existingHash)) {
+      const verified = /^\d{6}$/.test(cleanCurrent) && verifyMulherPinHash(cleanCurrent, existingHash).valid;
+      if (!verified) {
+        await recordPinFailure(lockKey);
         res.status(403).json({ error: 'PIN atual incorreto.' });
         return;
       }
     }
 
+    await clearPinFailures(lockKey);
     await ref.set(
       {
         pinHash: hashMulherPinServer(cleanPin),
         updatedAt: new Date().toISOString(),
         recoveryCodeHash: FieldValue.delete(),
         recoveryExpiresAt: FieldValue.delete(),
+        recoveryRequestedForEmail: FieldValue.delete(),
       },
       { merge: true },
     );
 
-    res.json({ ok: true, configured: true });
+    const signingKey = await getMulherSigningKeyHex();
+    const unlockToken = createMulherUnlockToken(decoded.uid, signingKey);
+    res.json({ ok: true, configured: true, unlockToken });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/setup', err);
     res.status(500).json({ error: 'Não foi possível salvar o PIN do CAMBLU Mulher.' });
@@ -3460,10 +4260,21 @@ app.post('/api/demands/mulher-pin/setup', async (req, res) => {
 
 app.post('/api/demands/mulher-pin/verify', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher) {
+    res.status(403).json({ error: 'Acesso restrito às diretoras autorizadas para o CAMBLU Mulher.' });
     return;
   }
+
+  const lockKey = `mulherPinLock_${decoded.uid}`;
+  const lockStatus = await getPinLockStatus(lockKey);
+  if (lockStatus.locked) {
+    res.status(429).json({
+      error: `Muitas tentativas incorretas de PIN. Aguarde ${lockStatus.retryMinutes} minuto(s) e tente novamente.`,
+    });
+    return;
+  }
+
   const { pin } = req.body as { pin?: string };
   const cleanPin = String(pin || '').trim();
   if (!/^\d{6}$/.test(cleanPin)) {
@@ -3472,17 +4283,26 @@ app.post('/api/demands/mulher-pin/verify', async (req, res) => {
   }
 
   try {
-    const snap = await db.collection('systemSecrets').doc('cambluMulherPin').get();
+    const ref = db.collection('systemSecrets').doc('cambluMulherPin');
+    const snap = await ref.get();
     const existingHash = snap.exists ? snap.data()?.pinHash : null;
     if (!existingHash) {
       res.status(400).json({ error: 'Nenhum PIN cadastrado ainda. Cadastre um PIN de 6 dígitos primeiro.' });
       return;
     }
-    if (!verifyMulherPinHash(cleanPin, existingHash)) {
+    const check = verifyMulherPinHash(cleanPin, existingHash);
+    if (!check.valid) {
+      await recordPinFailure(lockKey);
       res.status(403).json({ error: 'PIN incorreto.' });
       return;
     }
-    res.json({ ok: true, verified: true });
+    await clearPinFailures(lockKey);
+    if (check.needsUpgrade) {
+      await ref.set({ pinHash: hashMulherPinServer(cleanPin), updatedAt: new Date().toISOString() }, { merge: true });
+    }
+    const signingKey = await getMulherSigningKeyHex();
+    const unlockToken = createMulherUnlockToken(decoded.uid, signingKey);
+    res.json({ ok: true, verified: true, unlockToken });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/verify', err);
     res.status(500).json({ error: 'Falha ao verificar o PIN.' });
@@ -3491,8 +4311,15 @@ app.post('/api/demands/mulher-pin/verify', async (req, res) => {
 
 app.post('/api/demands/mulher-pin/recover', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher || !isValidEmailStrict(access.email)) {
+    res.status(403).json({ error: 'Acesso restrito às diretoras autorizadas para o CAMBLU Mulher.' });
+    return;
+  }
+
+  const recoverAllowed = await enforceRateLimit(`mulherPinRecover_${decoded.uid}`, 3, 15 * 60 * 1000);
+  if (!recoverAllowed) {
+    res.status(429).json({ error: 'Aguarde alguns minutos antes de solicitar outro código de recuperação.' });
     return;
   }
 
@@ -3508,12 +4335,13 @@ app.post('/api/demands/mulher-pin/recover', async (req, res) => {
           recoveryCodeHash: hashMulherPinServer(recoveryCode),
           recoveryExpiresAt: expiresAt,
           recoveryRequestedAt: new Date().toISOString(),
+          recoveryRequestedForEmail: access.email,
         },
         { merge: true },
       );
 
     const sent = await sendDemandEmail({
-      to: ADMIN_EMAIL,
+      to: access.email,
       subject: '[CAMBLU Mulher] Código de recuperação de PIN (/back)',
       text: [
         'Foi solicitada a recuperação do PIN de acesso aos relatos sigilosos do CAMBLU Mulher no painel /back.',
@@ -3525,11 +4353,11 @@ app.post('/api/demands/mulher-pin/recover', async (req, res) => {
     });
 
     if (!sent) {
-      res.status(500).json({ error: `Não foi possível enviar o e-mail de recuperação para ${ADMIN_EMAIL}.` });
+      res.status(500).json({ error: `Não foi possível enviar o e-mail de recuperação para ${access.email}.` });
       return;
     }
 
-    res.json({ ok: true, sentTo: ADMIN_EMAIL });
+    res.json({ ok: true, sentTo: access.email });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/recover', err);
     res.status(500).json({ error: 'Falha ao enviar código de recuperação.' });
@@ -3538,8 +4366,18 @@ app.post('/api/demands/mulher-pin/recover', async (req, res) => {
 
 app.post('/api/demands/mulher-pin/reset', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
-    res.status(403).json({ error: 'Acesso restrito à diretoria.' });
+  const access = await resolveAdminAccess(db, decoded);
+  if (!decoded || !access.isAdmin || !access.canAccessCambluMulher) {
+    res.status(403).json({ error: 'Acesso restrito às diretoras autorizadas para o CAMBLU Mulher.' });
+    return;
+  }
+
+  const lockKey = `mulherPinResetLock_${decoded.uid}`;
+  const lockStatus = await getPinLockStatus(lockKey);
+  if (lockStatus.locked) {
+    res.status(429).json({
+      error: `Muitas tentativas inválidas de código de recuperação. Aguarde ${lockStatus.retryMinutes} minuto(s).`,
+    });
     return;
   }
 
@@ -3557,7 +4395,17 @@ app.post('/api/demands/mulher-pin/reset', async (req, res) => {
     const snap = await ref.get();
     const data = snap.exists ? snap.data() : null;
     if (!data?.recoveryCodeHash || !data?.recoveryExpiresAt) {
-      res.status(400).json({ error: 'Nenhuma recuperação ativa. Solicite um novo código para camblufurb@gmail.com.' });
+      res.status(400).json({ error: 'Nenhuma recuperação ativa. Solicite um novo código para o seu e-mail autorizado.' });
+      return;
+    }
+
+    if (
+      typeof data.recoveryRequestedForEmail === 'string' &&
+      data.recoveryRequestedForEmail.toLowerCase() !== access.email
+    ) {
+      res.status(403).json({
+        error: `O código ativo foi enviado para ${data.recoveryRequestedForEmail}. Solicite um código na sua conta.`,
+      });
       return;
     }
 
@@ -3566,22 +4414,28 @@ app.post('/api/demands/mulher-pin/reset', async (req, res) => {
       return;
     }
 
-    if (!verifyMulherPinHash(cleanCode, data.recoveryCodeHash)) {
+    if (!verifyMulherPinHash(cleanCode, data.recoveryCodeHash).valid) {
+      await recordPinFailure(lockKey);
       res.status(403).json({ error: 'Código de recuperação inválido.' });
       return;
     }
 
+    await clearPinFailures(lockKey);
+    await clearPinFailures(`mulherPinLock_${decoded.uid}`);
     await ref.set(
       {
         pinHash: hashMulherPinServer(cleanPin),
         updatedAt: new Date().toISOString(),
         recoveryCodeHash: FieldValue.delete(),
         recoveryExpiresAt: FieldValue.delete(),
+        recoveryRequestedForEmail: FieldValue.delete(),
       },
       { merge: true },
     );
 
-    res.json({ ok: true, configured: true });
+    const signingKey = await getMulherSigningKeyHex();
+    const unlockToken = createMulherUnlockToken(decoded.uid, signingKey);
+    res.json({ ok: true, configured: true, unlockToken });
   } catch (err) {
     console.error('[CAMBLU-API] Erro em POST /api/demands/mulher-pin/reset', err);
     res.status(500).json({ error: 'Não foi possível redefinir o PIN.' });
@@ -3591,7 +4445,8 @@ app.post('/api/demands/mulher-pin/reset', async (req, res) => {
 // 8.14 — Geração de publicação (síntese do processo, autos e resolução com [REDACTED]) via IA (gemini-flash-lite-latest)
 app.post('/api/demands/redact-ai', async (req, res) => {
   const decoded = await verifyBearerToken(req);
-  if (!decoded || decoded.email?.toLowerCase() !== ADMIN_EMAIL || !decoded.email_verified) {
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
     res.status(403).json({ error: 'Apenas a diretoria autenticada pode gerar publicações por IA.' });
     return;
   }
@@ -3713,11 +4568,31 @@ app.post('/api/demands/redact-ai', async (req, res) => {
   }
 });
 
+app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction) => {
+  if (!err) {
+    next();
+    return;
+  }
+  const statusErr = err as { status?: number; type?: string; message?: string };
+  if (statusErr.type === 'entity.too.large' || statusErr.status === 413) {
+    res.status(413).json({ error: 'Payload excede o limite máximo permitido para este endpoint.' });
+    return;
+  }
+  console.error('[CAMBLU-API] Erro inesperado no pipeline Express', {
+    message: statusErr.message || String(err),
+  });
+  if (!res.headersSent) {
+    res.status(statusErr.status && statusErr.status >= 400 ? statusErr.status : 500).json({
+      error: statusErr.message || 'Erro interno no servidor.',
+    });
+  }
+});
+
 export const api = onRequest(
   {
     region: 'southamerica-east1',
     timeoutSeconds: 180,
-    secrets: [stripeRestrictedKey, stripeWebhookSecret, smtpPass, geminiApiKey],
+    secrets: [stripeRestrictedKey, stripeWebhookSecret, smtpPass],
   },
   app,
 );
@@ -3756,13 +4631,13 @@ async function resolveDynamicSocialMeta(path: string, siteOrigin: string): Promi
   if (eventMatch?.[1]) {
     const rawSlug = decodeURIComponent(eventMatch[1]).trim();
     if (rawSlug) {
-      let snap = await db.collection('events').where('slug', '==', rawSlug).limit(1).get();
+      const snap = await db.collection('events').where('slug', '==', rawSlug).limit(1).get();
       let evData = snap.empty ? null : snap.docs[0].data();
       if (!evData) {
         const docSnap = await db.collection('events').doc(rawSlug).get();
         if (docSnap.exists) evData = docSnap.data() || null;
       }
-      if (evData) {
+      if (evData && evData.published === true) {
         return buildEventSeoMeta(evData, rawSlug, siteOrigin);
       }
     }
@@ -3782,7 +4657,7 @@ async function resolveDynamicSocialMeta(path: string, siteOrigin: string): Promi
         const docSnap = await db.collection('products').doc(rawSlug).get();
         if (docSnap.exists) productData = docSnap.data() || null;
       }
-      if (productData) {
+      if (productData && productData.active !== false) {
         return buildProductSeoMeta(productData, rawSlug, siteOrigin);
       }
     }
@@ -3824,6 +4699,8 @@ async function handleSocialPreviewRequest(
 
   res.set('Cache-Control', cacheControl);
   res.set('Content-Type', 'text/html; charset=utf-8');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'SAMEORIGIN');
   res.status(200).send(renderedHtml);
 }
 

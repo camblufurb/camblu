@@ -132,7 +132,11 @@ export function ProfilePage() {
       notify('Cadastro acadêmico atualizado com sucesso!');
     } catch (err) {
       logError('Perfil', 'ProfilePage.handleSubmit -> saveProfile', err, { affiliation, isCalouro });
-      notify('Erro ao salvar seu perfil.', 'error');
+      const msg = err instanceof Error ? err.message : 'Erro ao salvar seu perfil.';
+      if (/cpf/i.test(msg)) {
+        setCpfError(msg);
+      }
+      notify(msg, 'error');
     } finally {
       setSaving(false);
     }

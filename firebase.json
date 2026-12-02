@@ -53,12 +53,20 @@
             "value": "nosniff"
           },
           {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
             "key": "Referrer-Policy",
             "value": "strict-origin-when-cross-origin"
           },
           {
             "key": "Permissions-Policy",
             "value": "camera=(self), microphone=(), geolocation=()"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' data: blob: https://*.googleapis.com https://*.google.com https://*.firebaseio.com https://*.firebasestorage.app https://*.cloudfunctions.net wss://*.firebaseio.com https://docs.google.com https://*.googleusercontent.com https://accounts.google.com https://apis.google.com; frame-src 'self' https://camblu.firebaseapp.com https://accounts.google.com https://firebasestorage.googleapis.com https://calendar.google.com https://docs.google.com https://drive.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
           }
         ]
       },
@@ -95,11 +103,15 @@
         }
       },
       {
-        "source": "**",
+        "source": "/lojinha/*",
         "function": {
           "functionId": "socialPreview",
           "region": "southamerica-east1"
         }
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
       }
     ]
   }

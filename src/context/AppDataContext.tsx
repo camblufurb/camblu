@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where, writeBatch, type Query } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
-import { db, isFirebaseConfigured } from '../lib/firebase';
+import { API_BASE_URL, db, getAuthHeaders, isFirebaseConfigured } from '../lib/firebase';
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
@@ -300,6 +300,32 @@ function mergeDemandsLists(a: DemandSubmission[], b: DemandSubmission[]): Demand
   return Array.from(byId.values()).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
 }
 
+const EMPTY_LIVE_META: TransparencyMeta = {
+  driveMinutesUrl: '',
+  currentBalanceCents: 0,
+  projectedBalanceCents: 0,
+  investedBalanceCents: 0,
+  savedCategories: [],
+  updatedAt: new Date(0).toISOString(),
+};
+
+const EMPTY_LIVE_STATE: AppDataState = {
+  events: [],
+  tickets: [],
+  certificates: [],
+  products: [],
+  orders: [],
+  transparencyEntries: [],
+  transparencyMeta: EMPTY_LIVE_META,
+  editais: [],
+  anais: [],
+  gestoes: GESTOES_SEED,
+  ligas: [],
+  demands: [],
+  publicDiary: [],
+  clubPromotions: [],
+};
+
 const INITIAL_STATE: AppDataState = {
   events: EVENTS_SEED,
   tickets: DEFAULT_TICKETS,
@@ -367,6 +393,9 @@ interface AppDataContextValue extends AppDataState {
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
 function loadState(): AppDataState {
+  if (isFirebaseConfigured) {
+    return EMPTY_LIVE_STATE;
+  }
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return INITIAL_STATE;
@@ -817,10 +846,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         q,
         (snap) => {
           logInfo('Firestore', `Snapshot "${String(key)}" recebido`, { size: snap.size, empty: snap.empty });
-          if (!snap.empty) {
-            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            setState((prev) => ({ ...prev, [key]: list as AppDataState[K] }));
-          }
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setState((prev) => ({ ...prev, [key]: list as AppDataState[K] }));
         },
         (err) => {
           logError('Firestore', `AppDataContext.onSnapshot(${String(key)})`, err, { key: String(key) });
@@ -829,8 +856,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(unsub);
     };
 
-    bindQuery(query(collection(db, 'events'), where('published', '==', true)), 'events');
-    bindQuery(query(collection(db, 'products'), where('active', '==', true)), 'products');
     bindQuery(collection(db, 'editais'), 'editais');
     bindQuery(collection(db, 'anais'), 'anais');
     bindQuery(collection(db, 'ligas'), 'ligas');
@@ -902,8 +927,35 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsubs.forEach((u) => u());
   }, []);
 
+  // Only subscribe to published events/active products when NOT signed in as admin
+  // so unfiltered admin listeners do not race against public filtered listeners.
   useEffect(() => {
-    if (!isFirebaseConfigured || !db || !isAdmin) return;
+    if (!isFirebaseConfigured || !db || isAdmin) return;
+    const unsubs: (() => void)[] = [];
+    const bindPublicFiltered = <K extends 'events' | 'products'>(q: Query, key: K) => {
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setState((prev) => ({ ...prev, [key]: list as AppDataState[K] }));
+        },
+        (err) => {
+          logError('Firestore', `AppDataContext.bindPublicFiltered(${key})`, err);
+        },
+      );
+      unsubs.push(unsub);
+    };
+    bindPublicFiltered(query(collection(db, 'events'), where('published', '==', true)), 'events');
+    bindPublicFiltered(query(collection(db, 'products'), where('active', '==', true)), 'products');
+    return () => unsubs.forEach((u) => u());
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    if (!isAdmin) {
+      setFbAdminMembers([]);
+      return;
+    }
     logInfo('Firestore', 'Assinando coleções administrativas em tempo real (/back)');
     const unsubs: (() => void)[] = [];
     const bindAdminCol = <K extends keyof AppDataState>(colName: string, key: K) => {
@@ -971,11 +1023,20 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
     unsubs.push(unsubUsers);
 
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      setFbAdminMembers([]);
+      unsubs.forEach((u) => u());
+    };
   }, [isAdmin]);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !db || !profile?.uid || isAdmin) return;
+    if (!isFirebaseConfigured || !db) return;
+    if (!profile?.uid) {
+      setState((prev) => ({ ...prev, tickets: [], certificates: [], orders: [] }));
+      setFbMyDemands([]);
+      return;
+    }
+    if (isAdmin) return;
     logInfo('Firestore', 'Assinando coleções do estudante autenticado', { uid: profile.uid });
     const unsubs: (() => void)[] = [];
     const bindUserQuery = <K extends keyof AppDataState>(q: Query, key: K) => {
@@ -1007,7 +1068,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         const list = snap.docs
           .map((d) => normalizeDemand({ id: d.id, ...(d.data() as Partial<DemandSubmission>) }))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        setFbMyDemands(list);
+        setFbMyDemands((prev) => mergeDemandsLists(list, prev.filter((item) => item.confidential)));
       },
       (err) => {
         logWarn('Firestore', 'Assinatura direta de demands do usuário aguardando deploy das novas regras', err);
@@ -1015,7 +1076,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
     unsubs.push(unsubMyDemands);
 
+    let cancelled = false;
+    void (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(`${API_BASE_URL}/demands/mine`, { method: 'GET', headers });
+        if (!res.ok || cancelled) return;
+        const payload = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          demands?: DemandSubmission[];
+        } | null;
+        if (!cancelled && payload?.ok && Array.isArray(payload.demands)) {
+          const normalized = payload.demands.map((d) => normalizeDemand(d));
+          setFbMyDemands((prev) => mergeDemandsLists(normalized, prev));
+        }
+      } catch {
+        // non-blocking fallback to Firestore listener
+      }
+    })();
+
     return () => {
+      cancelled = true;
       setFbMyDemands([]);
       unsubs.forEach((u) => u());
     };
@@ -1088,6 +1169,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     },
     deleteEvent: async (eventId) => {
       setState((p) => ({ ...p, events: p.events.filter((e) => e.id !== eventId) }));
+      if (isFirebaseConfigured && db && isAdmin) {
+        await deleteDoc(doc(db, 'events', eventId));
+      }
     },
     addTicket: async (ticket) => {
       setState((p) => ({ ...p, tickets: [ticket, ...p.tickets] }));
@@ -1128,25 +1212,35 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await persistDoc('orders', order.id, order);
     },
     addTransparencyEntry: async (entry) => {
-      setState((p) => {
-        const savedCategories = Array.from(
-          new Set([...p.transparencyMeta.savedCategories, entry.category].filter(Boolean)),
-        ).sort();
-        const delta = entry.type === 'receita' ? entry.amountCents : entry.type === 'despesa' ? -entry.amountCents : 0;
-        const meta: TransparencyMeta = {
-          ...p.transparencyMeta,
-          currentBalanceCents: p.transparencyMeta.currentBalanceCents + delta,
-          projectedBalanceCents: p.transparencyMeta.projectedBalanceCents + delta,
-          savedCategories,
-          updatedAt: new Date().toISOString(),
-        };
-        return {
-          ...p,
-          transparencyEntries: [entry, ...p.transparencyEntries],
-          transparencyMeta: meta,
-        };
-      });
+      const updatedAt = new Date().toISOString();
+      const savedCategories = Array.from(
+        new Set([...state.transparencyMeta.savedCategories, entry.category].filter(Boolean)),
+      ).sort();
+      const delta = entry.type === 'receita' ? entry.amountCents : entry.type === 'despesa' ? -entry.amountCents : 0;
+      const nextMeta: TransparencyMeta = {
+        ...state.transparencyMeta,
+        currentBalanceCents: state.transparencyMeta.currentBalanceCents + delta,
+        projectedBalanceCents: state.transparencyMeta.projectedBalanceCents + delta,
+        savedCategories,
+        updatedAt,
+      };
+      setState((p) => ({
+        ...p,
+        transparencyEntries: [entry, ...p.transparencyEntries],
+        transparencyMeta: nextMeta,
+      }));
       await persistDoc('transparencyEntries', entry.id, entry);
+      if (isFirebaseConfigured && db && isAdmin) {
+        await Promise.all([
+          persistDoc('transparencyMeta', 'public', { savedCategories, updatedAt }),
+          persistDoc('transparencyMeta', 'config', {
+            currentBalanceCents: nextMeta.currentBalanceCents,
+            projectedBalanceCents: nextMeta.projectedBalanceCents,
+            savedCategories,
+            updatedAt,
+          }),
+        ]);
+      }
     },
     deleteTransparencyEntry: async (entryId) => {
       setState((p) => ({
@@ -1180,6 +1274,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     },
     deleteEdital: async (id) => {
       setState((p) => ({ ...p, editais: p.editais.filter((e) => e.id !== id) }));
+      if (isFirebaseConfigured && db && isAdmin) {
+        await deleteDoc(doc(db, 'editais', id));
+      }
     },
     saveAnais: async (anais) => {
       setState((p) => ({ ...p, anais: upsertArray(p.anais, anais) }));

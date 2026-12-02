@@ -10,11 +10,28 @@ interface StructuredError {
 
 let globalLoggingInstalled = false;
 
+const SENSITIVE_LOG_KEYS = new Set(['email', 'cpf', 'accessKey', 'phone', 'ownerCpf', 'ownerEmail']);
+
+function sanitizeLogValue(value: unknown, depth = 0): unknown {
+  if (depth > 3 || value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeLogValue(item, depth + 1));
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    clean[k] = SENSITIVE_LOG_KEYS.has(k) ? '[REDACTED]' : sanitizeLogValue(v, depth + 1);
+  }
+  return clean;
+}
+
 export function extractErrorDetails(
   origin: string,
   err: unknown,
   context?: Record<string, unknown>,
 ): StructuredError {
+  const safeContext = context ? (sanitizeLogValue(context) as Record<string, unknown>) : undefined;
   if (err && typeof err === 'object') {
     const e = err as { name?: unknown; code?: unknown; message?: unknown; stack?: unknown };
     return {
@@ -22,7 +39,7 @@ export function extractErrorDetails(
       name: typeof e.name === 'string' ? e.name : 'Error',
       code: typeof e.code === 'string' || typeof e.code === 'number' ? String(e.code) : undefined,
       message: typeof e.message === 'string' ? e.message : String(err),
-      context,
+      context: safeContext,
       stack: typeof e.stack === 'string' ? e.stack : undefined,
       raw: err,
     };
@@ -31,14 +48,17 @@ export function extractErrorDetails(
     origin,
     name: typeof err,
     message: String(err),
-    context,
+    context: safeContext,
     raw: err,
   };
 }
 
 export function logInfo(scope: string, message: string, details?: unknown): void {
+  if (typeof import.meta !== 'undefined' && import.meta.env && !import.meta.env.DEV) {
+    return;
+  }
   if (details !== undefined) {
-    console.info(`[CAMBLU:${scope}] ${message}`, details);
+    console.info(`[CAMBLU:${scope}] ${message}`, sanitizeLogValue(details));
   } else {
     console.info(`[CAMBLU:${scope}] ${message}`);
   }
@@ -46,7 +66,7 @@ export function logInfo(scope: string, message: string, details?: unknown): void
 
 export function logWarn(scope: string, message: string, details?: unknown): void {
   if (details !== undefined) {
-    console.warn(`[CAMBLU:${scope}] ${message}`, details);
+    console.warn(`[CAMBLU:${scope}] ${message}`, sanitizeLogValue(details));
   } else {
     console.warn(`[CAMBLU:${scope}] ${message}`);
   }

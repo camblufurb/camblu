@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
+import { uploadPublicImageFile } from '../../lib/storageUpload';
 import type { AnaisEdition } from '../../types/domain';
 
 /**
@@ -37,15 +38,14 @@ export function AdminAnaisPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCoverUpload = (file: File | undefined) => {
+  const handleCoverUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAnaisCover(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadPublicImageFile(file, 'anais', editingId || 'cover');
+      setAnaisCover(uploaded.url);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao enviar capa dos Anais.', 'error');
+    }
   };
 
   const handleSaveAnais = async (e: React.FormEvent) => {

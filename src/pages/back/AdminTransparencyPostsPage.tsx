@@ -171,7 +171,7 @@ export function AdminTransparencyPostsPage() {
       if (result.status === 'ok') {
         setVerifiedSnapshotKey(snapshotKey);
         executeDownloads(requestedSlides);
-        notify(`Conferência ${result.auditModel}: cálculos de ${posterMonth} validados com sucesso!`);
+        notify(`Conferência concluída: cálculos de ${posterMonth} validados com sucesso!`);
         return;
       }
 
@@ -221,7 +221,7 @@ export function AdminTransparencyPostsPage() {
       executeDownloads(toDownload);
 
       notify(
-        `Correção de ${auditResult.fixerModel || 'gemini-flash-latest'} aplicada! Slides de ${posterMonth} regenerados e baixados.`,
+        `Correção aplicada pela auditoria com IA! Slides de ${posterMonth} regenerados e baixados.`,
       );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao aplicar correção na transparência.', 'error');
@@ -286,7 +286,7 @@ export function AdminTransparencyPostsPage() {
             >
               <Icon name={auditingMonth ? 'hourglass_top' : 'download'} size={18} />
               <span>
-                {auditingMonth ? 'Conferindo cálculos (Flash-Lite)...' : 'Conferir & Baixar Todas (PNG)'}
+                {auditingMonth ? 'Conferindo cálculos com IA...' : 'Conferir & Baixar Todas (PNG)'}
               </span>
             </button>
           )}
@@ -297,13 +297,13 @@ export function AdminTransparencyPostsPage() {
             {targetEntries.length} lançamentos em {posterMonth} {monthYear} · {incomeSlices.length} categoria(s) de entrada ·{' '}
             {expenseSlices.length} categoria(s) de saída
           </span>
-          {transparencyMeta.aiCategorizationModel && (
-            <span className="m3-badge m3-badge--blue">{transparencyMeta.aiCategorizationModel}</span>
+          {transparencyMeta.aiCategorizedAt && (
+            <span className="m3-badge m3-badge--blue">Categorização automática por IA</span>
           )}
           {auditResult?.status === 'ok' && (
             <span className="m3-badge" style={{ background: '#dcfce7', color: '#14532d' }}>
               <Icon name="verified" size={14} />
-              Conferido ({auditResult.auditModel})
+              Conferido por IA
             </span>
           )}
           {auditResult?.status === 'discrepancy_found' && (
@@ -314,7 +314,7 @@ export function AdminTransparencyPostsPage() {
               onClick={() => setDialogOpen(true)}
             >
               <Icon name="warning" size={14} />
-              Divergência pendente · Revisar solução ({auditResult.fixerModel})
+              Divergência pendente · Revisar solução sugerida
             </button>
           )}
         </div>
@@ -386,11 +386,11 @@ export function AdminTransparencyPostsPage() {
           <div className="m3-motion-panel" style={{ display: 'grid', gap: '1.1rem' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
               <span className="m3-badge m3-badge--blue">
-                Auditoria: {auditResult.auditModel}
+                Auditoria automática por IA
               </span>
               {auditResult.fixerModel && (
                 <span className="m3-badge m3-badge--gold">
-                  Correção: {auditResult.fixerModel}
+                  Correção sugerida por IA
                 </span>
               )}
             </div>
@@ -457,7 +457,7 @@ export function AdminTransparencyPostsPage() {
               </div>
               <div className="m3-card" style={{ borderColor: 'var(--md-sys-color-success)', display: 'grid', gap: '0.35rem' }}>
                 <span className="m3-label-small" style={{ color: 'var(--md-sys-color-success)' }}>
-                  Cálculo Proposto ({auditResult.fixerModel})
+                  Cálculo Proposto (IA)
                 </span>
                 <div>Entradas: <strong>{formatBrlFromCents(auditResult.proposal.proposedTotals.totalInCents)}</strong></div>
                 <div>Saídas: <strong>{formatBrlFromCents(auditResult.proposal.proposedTotals.totalOutCents)}</strong></div>

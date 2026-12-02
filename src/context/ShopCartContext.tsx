@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { calculateShopPrice } from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
@@ -50,6 +50,7 @@ interface ShopCartContextValue {
     colorName?: string,
     extraOptionSelected?: boolean,
   ) => void;
+  clearCart: () => void;
   checkout: (onRequireProfile: () => void) => Promise<void>;
 }
 
@@ -195,6 +196,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
           productId: c.product.id,
           productName: c.product.name,
           size: c.size,
+          ...(c.colorName ? { colorName: c.colorName } : {}),
           quantity: c.quantity,
           unitPriceCents: c.product.priceCents + extraPriceCents,
           ...(extraEnabled
@@ -263,11 +265,13 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
       notify('Pedido confirmado! A equipe do CAMBLU combinará a entrega pelo WhatsApp.');
     } catch (err) {
       logError('Checkout', 'ShopCartContext.checkout -> POST /api/checkout/shop', err, { paymentMethod });
-      notify('Erro ao processar pedido da Lojinha.', 'error');
+      notify(err instanceof Error ? err.message : 'Erro ao processar pedido da Lojinha.', 'error');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const clearCart = useCallback(() => setCart([]), []);
 
   return (
     <ShopCartContext.Provider
@@ -285,6 +289,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         addToCart,
         updateQuantity,
         removeFromCart,
+        clearCart,
         checkout,
       }}
     >

@@ -10,6 +10,7 @@ import {
   DEFAULT_SECIMED_PALETTE,
   resolveEventPalette,
 } from '../../lib/colorHarmony';
+import { uploadPublicImageFile } from '../../lib/storageUpload';
 import type { EventPaletteConfig } from '../../types/domain';
 
 const SECIMED_FEATURE_SLOTS = [
@@ -74,16 +75,17 @@ export function AdminEventOverviewPage() {
     setArchived(Boolean(event.archived));
     setEventPalette(resolveEventPalette(event));
     setSecimedFeaturePhotos(event.secimedFeaturePhotos || {});
-  }, [event]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id]);
 
-  const handleFeaturePhotoUpload = (slotId: string, file: File | undefined) => {
+  const handleFeaturePhotoUpload = async (slotId: string, file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
-      setSecimedFeaturePhotos((prev) => ({ ...prev, [slotId]: reader.result as string }));
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadPublicImageFile(file, 'events', `${event.id}-${slotId}`);
+      setSecimedFeaturePhotos((prev) => ({ ...prev, [slotId]: uploaded.url }));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao enviar imagem de destaque.', 'error');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {

@@ -3,4 +3,10 @@
 @import './base.css';
 @import './motion.css';
 @import './shapes.css';
-@import './components.css';
+@import './layout.css';
+@import './primitives.css';
+@import './shop.css';
+@import './club.css';
+@import './pages.css';
+@import './admin.css';
+@import './demands.css';

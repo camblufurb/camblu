@@ -29,7 +29,36 @@ import type {
 const LOCAL_DEMANDS_KEY = 'camblu.eproc.localDemands.v1';
 const LOCAL_COUNTER_KEY = 'camblu.eproc.localCounter.v1';
 const SAVED_PROTOCOLS_KEY = 'camblu.eproc.savedProtocols.v1';
+const MULHER_UNLOCK_TOKEN_KEY = 'camblu.eproc.mulherUnlockToken';
 export const LOCAL_DEMANDS_CHANGED_EVENT = 'camblu:local-demands-changed';
+
+export function readMulherUnlockToken(): string | null {
+  try {
+    return sessionStorage.getItem(MULHER_UNLOCK_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveMulherUnlockToken(token: string | null | undefined): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(MULHER_UNLOCK_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(MULHER_UNLOCK_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearMulherUnlockToken(): void {
+  try {
+    sessionStorage.removeItem(MULHER_UNLOCK_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export interface AnonymousCredentials {
   protocolNumber: string;
@@ -208,9 +237,13 @@ async function tryApiJson<T>(
     return { status: 'unavailable' };
   }
   try {
-    const headers: Record<string, string> = options.includeAuth
+    const baseHeaders: Record<string, string> = options.includeAuth
       ? await getAuthHeaders()
       : { 'Content-Type': 'application/json' };
+    const unlockToken = options.includeAuth ? readMulherUnlockToken() : null;
+    const headers: Record<string, string> = unlockToken
+      ? { ...baseHeaders, 'X-Mulher-Unlock-Token': unlockToken }
+      : baseHeaders;
     const res = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method || 'POST',
       headers,
@@ -1133,7 +1166,11 @@ export async function fetchDemandAttachmentBlob(params: {
     return res.blob();
   }
 
-  const headers = params.includeAuth ? await getAuthHeaders() : { 'Content-Type': 'application/json' };
+  const baseHeaders = params.includeAuth ? await getAuthHeaders() : { 'Content-Type': 'application/json' };
+  const unlockToken = params.includeAuth ? readMulherUnlockToken() : null;
+  const headers: Record<string, string> = unlockToken
+    ? { ...baseHeaders, 'X-Mulher-Unlock-Token': unlockToken }
+    : baseHeaders;
   const res = await fetch(
     `${API_BASE_URL}/demands/${encodeURIComponent(params.demandId)}/attachments/${encodeURIComponent(params.attachment.id)}/download`,
     {
@@ -1197,6 +1234,20 @@ async function hashPinClient(pin: string): Promise<string> {
   return hashAccessKeyClient('CAMBLU-MULHER-PIN', pin);
 }
 
+export async function fetchConfidentialDemandsAdmin(): Promise<DemandSubmission[]> {
+  const apiRes = await tryApiJson<{ ok: boolean; demands: DemandSubmission[] }>('/demands/confidential/list', {
+    method: 'GET',
+    includeAuth: true,
+  });
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return (apiRes.data.demands || []).map((d) => normalizeDemand(d));
+  }
+  return readLocalDemands().filter((d) => d.confidential);
+}
+
 export async function getCambluMulherPinStatus(): Promise<{ configured: boolean }> {
   const apiRes = await tryApiJson<{ ok: boolean; configured: boolean }>('/demands/mulher-pin/status', {
     method: 'GET',
@@ -1221,7 +1272,7 @@ export async function setupCambluMulherPin(params: {
     throw new Error('O PIN deve ter exatamente 6 dígitos numéricos.');
   }
 
-  const apiRes = await tryApiJson<{ ok: boolean }>('/demands/mulher-pin/setup', {
+  const apiRes = await tryApiJson<{ ok: boolean; unlockToken?: string }>('/demands/mulher-pin/setup', {
     method: 'POST',
     includeAuth: true,
     body: {
@@ -1229,7 +1280,10 @@ export async function setupCambluMulherPin(params: {
       ...(params.currentPin ? { currentPin: params.currentPin.trim() } : {}),
     },
   });
-  if (apiRes.status === 'ok') return;
+  if (apiRes.status === 'ok') {
+    if (apiRes.data.unlockToken) saveMulherUnlockToken(apiRes.data.unlockToken);
+    return;
+  }
   if (apiRes.status === 'http_error') throw new Error(apiRes.message);
 
   const local = readLocalMulherPin();
@@ -1248,12 +1302,17 @@ export async function verifyCambluMulherPin(pin: string): Promise<boolean> {
     throw new Error('Informe um PIN de 6 dígitos numéricos.');
   }
 
-  const apiRes = await tryApiJson<{ ok: boolean; verified: boolean }>('/demands/mulher-pin/verify', {
+  const apiRes = await tryApiJson<{ ok: boolean; verified: boolean; unlockToken?: string }>('/demands/mulher-pin/verify', {
     method: 'POST',
     includeAuth: true,
     body: { pin: cleanPin },
   });
-  if (apiRes.status === 'ok') return Boolean(apiRes.data.verified);
+  if (apiRes.status === 'ok') {
+    if (apiRes.data.verified && apiRes.data.unlockToken) {
+      saveMulherUnlockToken(apiRes.data.unlockToken);
+    }
+    return Boolean(apiRes.data.verified);
+  }
   if (apiRes.status === 'http_error') throw new Error(apiRes.message);
 
   const local = readLocalMulherPin();
@@ -1303,12 +1362,15 @@ export async function resetCambluMulherPinWithCode(params: {
     throw new Error('Informe o código de 6 dígitos e o novo PIN de 6 dígitos.');
   }
 
-  const apiRes = await tryApiJson<{ ok: boolean }>('/demands/mulher-pin/reset', {
+  const apiRes = await tryApiJson<{ ok: boolean; unlockToken?: string }>('/demands/mulher-pin/reset', {
     method: 'POST',
     includeAuth: true,
     body: { recoveryCode: cleanCode, newPin: cleanPin },
   });
-  if (apiRes.status === 'ok') return;
+  if (apiRes.status === 'ok') {
+    if (apiRes.data.unlockToken) saveMulherUnlockToken(apiRes.data.unlockToken);
+    return;
+  }
   if (apiRes.status === 'http_error') throw new Error(apiRes.message);
 
   const local = readLocalMulherPin();

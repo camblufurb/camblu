@@ -412,6 +412,9 @@ export function redactServerText(
   out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED]');
   out = out.replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[REDACTED]');
   out = out.replace(/(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?(?:9?\d{4}[-.\s]?\d{4})\b/g, '[REDACTED]');
+  out = out.replace(/\b(?:R\.?G\.?|Matr[íi]cula|RA)\s*[:#º°]?\s*[A-Za-z0-9.-]{5,14}\b/gi, '[REDACTED]');
+  out = out.replace(/\b\d{5}-\d{3}\b/g, '[REDACTED]');
+  out = out.replace(/(^|[\s(])@[a-zA-Z0-9._]{3,30}\b/g, '$1[REDACTED]');
   for (const candidate of knownNamesOrEmails) {
     const clean = String(candidate || '').trim();
     if (clean.length < 3) continue;

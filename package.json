@@ -10,11 +10,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "upload:ai-refs": "node scripts/upload-ai-refs.mjs"
   },
   "dependencies": {
-    "@stripe/stripe-js": "^5.5.0",
-    "firebase": "^11.3.0",
+    "firebase": "^13.4.0",
     "html5-qrcode": "^2.3.8",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
@@ -28,6 +28,6 @@
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { FullDeliveryIcon } from '../../components/FullDeliveryIcon';
@@ -9,11 +9,13 @@ import { useAppData } from '../../context/AppDataContext';
 import {
   buildDynamicProductShotPlans,
   compressImageToInlinePayload,
-  getAvailableFurbReferences,
+  fetchAvailableFurbReferences,
   persistProductGalleryImage,
   requestNanoBananaProductImages,
   requestProductDescriptionWithGemini,
+  uploadFurbReferenceFilesToStorage,
   type CompressedUploadAsset,
+  type FurbReferenceAsset,
   type GeneratedProductAiImageResult,
   type ProductAiShotType,
 } from '../../lib/productAiStudio';
@@ -152,7 +154,37 @@ export function AdminShopProductsPage() {
     studio_gradient: null,
   });
 
-  const furbReferences = useMemo(() => getAvailableFurbReferences(), []);
+  const [furbReferences, setFurbReferences] = useState<FurbReferenceAsset[]>([]);
+  const [uploadingCampusRefs, setUploadingCampusRefs] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAvailableFurbReferences()
+      .then((refs) => {
+        if (active) setFurbReferences(refs);
+      })
+      .catch(() => {
+        // Fallback silencioso caso o Storage/API de referências ainda não esteja povoado
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleUploadCampusRefs = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingCampusRefs(true);
+    try {
+      const uploaded = await uploadFurbReferenceFilesToStorage(files);
+      const refreshed = await fetchAvailableFurbReferences().catch(() => uploaded);
+      setFurbReferences((prev) => (refreshed.length > 0 ? refreshed : [...prev, ...uploaded]));
+      notify(`${uploaded.length} foto(s) do campus enviada(s) para admin/ai-ref/.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Falha ao enviar fotos do campus.', 'error');
+    } finally {
+      setUploadingCampusRefs(false);
+    }
+  };
 
   const categoryOptions = useMemo(() => {
     const merged = new Set<string>(PRESET_SHOP_CATEGORIES);
@@ -339,7 +371,7 @@ export function AdminShopProductsPage() {
       notify(`Exemplo gerado para "${BLOCK_SPECS.find((b) => b.key === blockKey)?.title}". Clique na imagem para ampliar ou em + para adicionar.`);
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : 'Falha ao gerar opções com gemini-nano-banana-2.1.',
+        err instanceof Error ? err.message : 'Falha ao gerar opções de imagem com IA.',
         'error',
       );
     } finally {
@@ -398,10 +430,10 @@ export function AdminShopProductsPage() {
         productImageUrls: aiRefUrls.length ? aiRefUrls.slice(0, 4) : undefined,
       });
       setProdDesc(res.description);
-      notify(`Descrição gerada com ${res.model}!`);
+      notify('Descrição gerada com IA!');
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : 'Falha ao gerar descrição com gemini-flash-lite-latest.',
+        err instanceof Error ? err.message : 'Falha ao gerar descrição com IA.',
         'error',
       );
     } finally {
@@ -1120,6 +1152,32 @@ export function AdminShopProductsPage() {
               disabled={activeRefItems.length >= 4}
               onChange={(e) => {
                 void handleReferenceFilesSelected(e.target.files);
+                e.currentTarget.value = '';
+              }}
+            />
+          </div>
+
+          <div
+            className="m3-surface-soft"
+            style={{ padding: '0.8rem 0.95rem', display: 'grid', gap: '0.55rem' }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+              <strong style={{ fontSize: '0.86rem' }}>Cenários FURB privados (`admin/ai-ref/`)</strong>
+              <span className="m3-badge m3-badge--blue" style={{ fontSize: '0.72rem' }}>
+                {furbReferences.length} arquivo(s) no Storage
+              </span>
+            </div>
+            <label htmlFor="p-campus-ref-upload" className="text-muted" style={{ fontSize: '0.8rem' }}>
+              Envie novas fotos do campus diretamente para o Storage privado da administração:
+            </label>
+            <input
+              id="p-campus-ref-upload"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              disabled={uploadingCampusRefs}
+              onChange={(e) => {
+                void handleUploadCampusRefs(e.target.files);
                 e.currentTarget.value = '';
               }}
             />

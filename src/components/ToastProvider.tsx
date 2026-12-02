@@ -25,10 +25,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     if (!el || typeof el.showPopover !== 'function' || typeof el.hidePopover !== 'function') return;
     try {
       if (toasts.length > 0) {
-        if (el.matches(':popover-open')) {
-          el.hidePopover();
+        if (!el.matches(':popover-open')) {
+          el.showPopover();
         }
-        el.showPopover();
       } else if (el.matches(':popover-open')) {
         el.hidePopover();
       }

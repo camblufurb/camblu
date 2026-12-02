@@ -1,0 +1,976 @@
+@layer components {
+  /* Demandas mobile layout */
+  .demand-topics-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+  }
+
+  @media (min-width: 34rem) {
+    .demand-topics-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 60rem) {
+    .demand-topics-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .demand-topic-btn {
+    text-align: start;
+    cursor: pointer;
+    padding: 0.85rem 0.95rem;
+    border-width: 2px;
+    border-color: transparent;
+    display: grid;
+    gap: 0.25rem;
+    align-content: start;
+  }
+
+  .demand-topic-btn[aria-pressed='true'] {
+    border-color: var(--md-sys-color-primary);
+  }
+
+  .demand-submit-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  @media (min-width: 40rem) {
+    .demand-submit-row {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+  }
+
+
+  /* ======================================================================
+     Sistema eProc — Central Unificada de Demandas & CAMBLU Mulher
+     ====================================================================== */
+  .eproc-tabs-shell {
+    display: flex;
+    justify-content: center;
+  }
+
+  .eproc-segmented-track {
+    inline-size: min(100%, 42rem);
+  }
+
+  .eproc-tab-label-short {
+    display: inline;
+  }
+
+  .eproc-tab-label-full {
+    display: none;
+  }
+
+  @media (min-width: 38rem) {
+    .eproc-tab-label-short {
+      display: none;
+    }
+
+    .eproc-tab-label-full {
+      display: inline;
+    }
+  }
+
+  .eproc-tab-counter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 20px;
+    block-size: 20px;
+    padding-inline: 5px;
+    border-radius: 9999px;
+    background: var(--camblu-gold-500);
+    color: var(--camblu-forest-950);
+    font-size: 0.72rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .eproc-mode-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+
+  @media (min-width: 48rem) {
+    .eproc-mode-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .eproc-mode-card {
+    cursor: pointer;
+    display: grid;
+    gap: 0.6rem;
+    align-content: start;
+    padding: 1.1rem 1.2rem;
+    border: 2px solid transparent;
+    transition:
+      border-color 200ms var(--m3-spring-effects),
+      background-color 200ms var(--m3-spring-effects),
+      transform 240ms var(--m3-spring-spatial-fast),
+      box-shadow 200ms ease;
+  }
+
+  .eproc-mode-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--elevation-2);
+  }
+
+  .eproc-mode-card.is-selected {
+    background: var(--md-sys-color-surface-container-lowest);
+    border-color: var(--camblu-action-blue);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--camblu-action-blue) 14%, transparent),
+      var(--elevation-2);
+  }
+
+  .eproc-mode-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .eproc-mode-icon {
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: var(--md-sys-shape-corner-md);
+    display: grid;
+    place-items: center;
+    background: var(--camblu-action-blue-container);
+    color: var(--camblu-on-action-blue-container);
+    flex-shrink: 0;
+  }
+
+  .eproc-mode-icon--gold {
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+
+  .eproc-mode-auth-box {
+    margin-block-start: 0.35rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low);
+    border: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .eproc-signed-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.86rem;
+    color: var(--md-sys-color-success);
+  }
+
+  /* CAMBLU Mulher Protective Warm Accent (sem roxo) */
+  .eproc-badge--mulher {
+    background: #ffe4e6;
+    color: #881337;
+    border: 1px solid #fda4af;
+  }
+
+  .eproc-topic-btn--mulher-active {
+    background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+    color: #4c0519;
+    border-color: #be123c !important;
+  }
+
+  .eproc-mulher-callout {
+    padding: 1rem 1.15rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: #fff1f2;
+    border: 1px solid #fda4af;
+    color: #4c0519;
+  }
+
+  .eproc-mulher-hero {
+    background: linear-gradient(145deg, #0f3325 0%, #243c32 58%, #4c1727 100%);
+    color: #ffffff;
+    border-color: rgb(253 164 175 / 0.35);
+  }
+
+  .eproc-violence-icon {
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: var(--md-sys-shape-corner-sm);
+    display: grid;
+    place-items: center;
+    background: #ffe4e6;
+    color: #9f1239;
+    flex-shrink: 0;
+  }
+
+  /* Upload & Attachment Chips */
+  .eproc-upload-zone {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low);
+    border: 1px dashed var(--md-sys-color-outline);
+  }
+
+  .eproc-pending-files,
+  .eproc-attachments-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .eproc-pending-file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: 9999px;
+    background: var(--md-sys-color-surface-container-lowest);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    font-size: 0.82rem;
+    font-weight: 600;
+    max-inline-size: 100%;
+  }
+
+  .eproc-chip-remove {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 9999px;
+    border: none;
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .eproc-chip-remove:hover {
+    background: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-error);
+  }
+
+  .eproc-attachment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    max-inline-size: 100%;
+    transition:
+      border-color 160ms ease,
+      background-color 160ms ease,
+      transform 200ms var(--m3-spring-spatial-fast);
+  }
+
+  .eproc-attachment-chip:hover:not(:disabled) {
+    border-color: var(--camblu-action-blue);
+    background: var(--camblu-action-blue-container);
+    transform: translateY(-1px);
+  }
+
+  .eproc-attachment-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-inline-size: 16rem;
+  }
+
+  .eproc-attachment-size {
+    font-size: 0.76rem;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  /* Tracking Layout & Lists */
+  .eproc-track-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
+
+  @media (min-width: 58rem) {
+    .eproc-track-layout {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      align-items: start;
+    }
+  }
+
+  .eproc-process-list {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .eproc-process-row {
+    display: grid;
+    gap: 0.4rem;
+    text-align: start;
+    inline-size: 100%;
+    padding: 0.95rem 1.05rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low);
+    border: 1.5px solid var(--md-sys-color-outline-variant);
+    cursor: pointer;
+    color: inherit;
+    transition:
+      transform 220ms var(--m3-spring-spatial-fast),
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .eproc-process-row:hover {
+    transform: translateY(-1.5px);
+    border-color: var(--camblu-action-blue);
+    background: var(--md-sys-color-surface-container-lowest);
+    box-shadow: var(--elevation-1);
+  }
+
+  .eproc-process-row.is-action-needed {
+    border-color: #c5a436;
+    background: var(--md-sys-color-tertiary-container);
+  }
+
+  .eproc-process-row.is-selected {
+    border-color: var(--camblu-action-blue);
+    background: var(--md-sys-color-surface-container-lowest);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--camblu-action-blue) 18%, transparent);
+  }
+
+  .eproc-process-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .eproc-proto-inline {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 760;
+    color: var(--md-sys-color-primary);
+  }
+
+  .eproc-process-row-title {
+    font-size: 0.95rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .eproc-process-row-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .eproc-key-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .eproc-key-input-wrap .m3-input {
+    flex: 1;
+    font-family: var(--font-mono);
+    letter-spacing: 0.06em;
+  }
+
+  .eproc-saved-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .eproc-saved-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    background: var(--md-sys-color-surface-container);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    padding: 0.2rem 0.35rem 0.2rem 0.75rem;
+    gap: 0.35rem;
+  }
+
+  .eproc-saved-chip-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: none;
+    background: transparent;
+    color: var(--md-sys-color-on-surface);
+    font-size: 0.82rem;
+    cursor: pointer;
+    padding: 0.25rem 0;
+  }
+
+  .eproc-saved-chip-main code {
+    font-family: var(--font-mono);
+    font-weight: 750;
+    color: var(--camblu-action-blue);
+  }
+
+  /* Autos do Processo (Dossier) */
+  .eproc-dossier {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .eproc-dossier-header {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .eproc-dossier-toprow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .eproc-protocol-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.8rem;
+    border-radius: 9999px;
+    background: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    font-family: var(--font-mono);
+    font-size: 0.86rem;
+    font-weight: 760;
+    letter-spacing: 0.02em;
+  }
+
+  .eproc-confidential-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.7rem 0.95rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: #fff1f2;
+    border: 1px solid #fda4af;
+    color: #881337;
+    font-size: 0.86rem;
+  }
+
+  .eproc-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+    padding-block-start: 0.85rem;
+    border-block-start: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .eproc-meta-grid dt {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--md-sys-color-on-surface-variant);
+    margin-block-end: 0.15rem;
+  }
+
+  .eproc-meta-grid dd {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .eproc-callout {
+    padding: 1.05rem 1.2rem;
+  }
+
+  .eproc-revision-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.15rem;
+    border-radius: var(--md-sys-shape-corner-lg);
+    background: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-on-error-container);
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-error) 35%, transparent);
+  }
+
+  /* Timeline eProc */
+  .eproc-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 1rem;
+    position: relative;
+  }
+
+  .eproc-timeline::before {
+    content: '';
+    position: absolute;
+    inset-block: 1.1rem;
+    inset-inline-start: 1.15rem;
+    inline-size: 2px;
+    background: var(--md-sys-color-outline-variant);
+  }
+
+  .eproc-timeline-item {
+    display: grid;
+    grid-template-columns: 2.35rem minmax(0, 1fr);
+    gap: 0.85rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  .eproc-timeline-node {
+    inline-size: 2.35rem;
+    block-size: 2.35rem;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    border: 3px solid var(--md-sys-color-surface-container-lowest);
+    box-shadow: var(--elevation-1);
+    flex-shrink: 0;
+  }
+
+  .eproc-node--blue {
+    background: var(--camblu-action-blue-container);
+    color: var(--camblu-on-action-blue-container);
+  }
+
+  .eproc-node--gold {
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+
+  .eproc-node--success {
+    background: var(--md-sys-color-success-container);
+    color: var(--md-sys-color-on-success-container);
+  }
+
+  .eproc-node--error {
+    background: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-on-error-container);
+  }
+
+  .eproc-timeline-card {
+    padding: 0.95rem 1.1rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .eproc-timeline-item.is-board .eproc-timeline-card {
+    background: var(--md-sys-color-surface-container-lowest);
+    border-color: color-mix(in srgb, var(--camblu-action-blue) 32%, var(--md-sys-color-outline-variant));
+  }
+
+  .eproc-timeline-item.is-type-solicitacao .eproc-timeline-card {
+    background: var(--md-sys-color-tertiary-container);
+    border-color: color-mix(in srgb, var(--camblu-gold-500) 65%, transparent);
+  }
+
+  .eproc-timeline-item.is-type-revisao .eproc-timeline-card {
+    background: color-mix(in srgb, var(--md-sys-color-error-container) 55%, #ffffff);
+    border-color: color-mix(in srgb, var(--md-sys-color-error) 35%, transparent);
+  }
+
+  .eproc-timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+
+  .eproc-seq-pill {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    font-weight: 800;
+    padding: 0.14rem 0.48rem;
+    border-radius: 9999px;
+    background: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface);
+  }
+
+  .eproc-event-title {
+    font-size: 0.96rem;
+  }
+
+  .eproc-event-author {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .eproc-email-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 9999px;
+    background: var(--md-sys-color-surface-container-high);
+    font-size: 0.74rem;
+  }
+
+  .eproc-event-body {
+    margin: 0;
+    white-space: pre-wrap;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .eproc-requested-box {
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--md-sys-shape-corner-sm);
+    background: rgb(255 255 255 / 0.72);
+    border: 1px solid color-mix(in srgb, var(--camblu-gold-800) 25%, transparent);
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .eproc-requested-box ul {
+    margin: 0;
+    padding-inline-start: 1.2rem;
+    display: grid;
+    gap: 0.2rem;
+    font-size: 0.88rem;
+  }
+
+  .eproc-due-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--camblu-gold-900);
+  }
+
+  /* Reply, Evaluation & Revision */
+  .eproc-reply-card,
+  .eproc-finalized-card {
+    display: grid;
+    gap: 1.05rem;
+  }
+
+  .eproc-eval-form {
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .eproc-star-picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .eproc-star-btn {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--md-sys-color-outline);
+    cursor: pointer;
+    transition:
+      transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      color 160ms ease,
+      background-color 160ms ease;
+  }
+
+  .eproc-star-btn:hover {
+    transform: scale(1.16);
+    background: var(--md-sys-color-tertiary-container);
+  }
+
+  .eproc-star-btn.is-active {
+    color: #d49b0a;
+  }
+
+  .eproc-star-caption {
+    margin-inline-start: 0.45rem;
+    font-size: 0.9rem;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .eproc-stars-readonly {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+  }
+
+  .eproc-star--active {
+    color: #d49b0a;
+  }
+
+  .eproc-star--muted {
+    color: var(--md-sys-color-outline-variant);
+  }
+
+  .eproc-eval-summary {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.95rem 1.1rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-success-container);
+    color: var(--md-sys-color-on-success-container);
+  }
+
+  .eproc-revision-box {
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  /* Comprovante Dialog */
+  .eproc-receipt-box {
+    display: grid;
+    gap: 0.85rem;
+    padding: 1.05rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low);
+    border: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .eproc-receipt-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.85rem;
+  }
+
+  .eproc-receipt-label {
+    display: block;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--md-sys-color-on-surface-variant);
+    margin-block-end: 0.2rem;
+  }
+
+  .eproc-receipt-value {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+    letter-spacing: 0.04em;
+    color: var(--md-sys-color-primary);
+  }
+
+  .eproc-receipt-value--key {
+    color: #881337;
+    background: #fff1f2;
+    border: 1px dashed #fb7185;
+    padding: 0.35rem 0.6rem;
+    border-radius: var(--md-sys-shape-corner-sm);
+    inline-size: fit-content;
+  }
+
+  .eproc-receipt-warn {
+    margin: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: var(--md-sys-shape-corner-sm);
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    font-size: 0.85rem;
+  }
+
+  /* Admin eProc Master-Detail Workspace (/back/demandas) */
+  .admin-eproc-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .admin-eproc-kpi {
+    padding: 0.85rem 1rem;
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .admin-eproc-kpi-val {
+    font-size: 1.55rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+
+  .admin-eproc-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  @media (min-width: 68rem) {
+    .admin-eproc-layout {
+      grid-template-columns: minmax(19rem, 23rem) minmax(0, 1fr);
+    }
+  }
+
+  .admin-eproc-list-col {
+    display: grid;
+    gap: 0.75rem;
+    max-block-size: 76dvh;
+    overflow-y: auto;
+    padding-inline-end: 0.2rem;
+  }
+
+  .admin-eproc-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+
+  .admin-eproc-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.36rem 0.78rem;
+    border-radius: 9999px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.82rem;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+
+  .admin-eproc-filter-chip[aria-pressed='true'] {
+    background: var(--camblu-action-blue);
+    border-color: var(--camblu-action-blue);
+    color: #ffffff;
+  }
+
+  .admin-eproc-quick-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .admin-eproc-quick-chip {
+    padding: 0.28rem 0.68rem;
+    border-radius: 9999px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container);
+    color: var(--md-sys-color-on-surface);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .admin-eproc-quick-chip:hover {
+    background: var(--camblu-action-blue-container);
+    border-color: var(--camblu-action-blue);
+  }
+
+  .admin-eproc-ai-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.32rem 0.78rem;
+    border-radius: 9999px;
+    border: 1px solid #c4b5fd;
+    background: #f5f3ff;
+    color: #5b21b6;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 180ms var(--m3-spring-spatial-fast);
+  }
+
+  .admin-eproc-ai-chip:hover:not(:disabled) {
+    background: #ede9fe;
+    border-color: #7c3aed;
+    transform: translateY(-1px);
+  }
+
+  .admin-eproc-ai-chip:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  /* Diário Oficial & [REDACTED] pill */
+  .eproc-redacted-tag {
+    display: inline-block;
+    padding: 0.04rem 0.42rem;
+    border-radius: 6px;
+    background: #111827;
+    color: #f8fafc;
+    font-family: var(--font-mono);
+    font-size: 0.82em;
+    font-weight: 760;
+    letter-spacing: 0.03em;
+    vertical-align: baseline;
+  }
+
+  .eproc-diary-card {
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .eproc-diary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .eproc-diary-section {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .eproc-diary-resolution {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.9rem 1.05rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-success-container);
+    color: var(--md-sys-color-on-success-container);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m3-segmented-pill,
+    .promo-progress-fill,
+    .eproc-mode-card,
+    .eproc-process-row,
+    .eproc-attachment-chip,
+    .eproc-star-btn {
+      transition: none;
+    }
+  }
+}

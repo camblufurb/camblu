@@ -17,6 +17,9 @@ rules_version = '2';
 // Collection: demands/{demandId} (eProc — Owner read for account-linked demands, Admin read/write;
 //   anonymous demands accessed strictly via Cloud Functions after protocol+accessKey verification;
 //   all non-admin mutations enforced server-side via Cloud Functions)
+// Collection: confidentialDemands/{demandId} (CAMBLU Mulher — Server/Admin SDK ONLY after director + PIN verification)
+// Collection: boardDirectors/{emailLower} (Permissions managed by primary admin via Cloud Functions)
+// Collection: cpfIndex/{cpf} (Atomic CPF uniqueness reservation — Admin SDK ONLY)
 // Collection: systemCounters/{counterId} (Internal atomic sequence counters — Admin SDK only)
 // ===============================================================
 
@@ -27,10 +30,23 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isAdmin() {
+    function isPrimaryAdmin() {
       return isAuthenticated() &&
-             request.auth.token.email == 'camblufurb@gmail.com' &&
+             request.auth.token.email != null &&
+             request.auth.token.email.lower() == 'camblufurb@gmail.com' &&
              request.auth.token.email_verified == true;
+    }
+
+    function isDirectorAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email != null &&
+             request.auth.token.email_verified == true &&
+             exists(/databases/$(database)/documents/boardDirectors/$(request.auth.token.email.lower())) &&
+             get(/databases/$(database)/documents/boardDirectors/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || isDirectorAdmin();
     }
 
     function isOwner(uid) {
@@ -76,9 +92,12 @@ service cloud.firestore {
              ]) &&
              d.uid == uid &&
              validStr(d.name, 1, 140) &&
+             request.auth.token.email != null &&
+             d.email is string &&
+             d.email.lower() == request.auth.token.email.lower() &&
              isValidEmail(d.email) &&
              (!('photoURL' in d) || d.photoURL == null || isValidPhotoUrl(d.photoURL)) &&
-             d.cpf is string && d.cpf.size() <= 14 &&
+             d.cpf == '' &&
              d.phone is string && d.phone.size() <= 20 &&
              d.affiliation in ['FURB', 'externo'] &&
              (!('turma' in d) || d.turma == null || (d.turma is string && d.turma.size() <= 12)) &&
@@ -86,6 +105,11 @@ service cloud.firestore {
              (!('enrollmentSummaryUrl' in d) || d.enrollmentSummaryUrl == null || isValidEnrollmentUrl(d.enrollmentSummaryUrl, uid)) &&
              (!('enrollmentSummaryFileName' in d) || d.enrollmentSummaryFileName == null || (d.enrollmentSummaryFileName is string && d.enrollmentSummaryFileName.size() <= 180)) &&
              (!('enrollmentSummaryUploadedAt' in d) || d.enrollmentSummaryUploadedAt == null || (d.enrollmentSummaryUploadedAt is string && d.enrollmentSummaryUploadedAt.size() <= 50)) &&
+             (!('enrollmentVerified' in d) || d.enrollmentVerified == false) &&
+             (!('enrollmentVerifiedAt' in d) || d.enrollmentVerifiedAt == null) &&
+             (!('enrollmentVerifiedUntil' in d) || d.enrollmentVerifiedUntil == null) &&
+             (!('enrollmentVerificationSemester' in d) || d.enrollmentVerificationSemester == null) &&
+             (!('enrollmentVerificationReason' in d) || d.enrollmentVerificationReason == null) &&
              d.isCalouro is bool &&
              d.profileCompleted is bool &&
              d.role == 'student' &&
@@ -95,15 +119,35 @@ service cloud.firestore {
              d.updatedAt is string && d.updatedAt.size() <= 40;
     }
 
+    function isEnrollmentReset(d) {
+      return d.get('enrollmentVerified', false) == false &&
+             d.get('enrollmentVerifiedAt', null) == null &&
+             d.get('enrollmentVerifiedUntil', null) == null &&
+             d.get('enrollmentVerificationSemester', null) == null &&
+             d.get('enrollmentVerificationReason', null) == null;
+    }
+
     function isValidUserSelfUpdate(uid) {
       let d = request.resource.data;
       let immutableKeys = [
-        'uid', 'email', 'role', 'membershipTier', 'membershipActive',
+        'uid', 'email', 'cpf', 'role', 'membershipTier', 'membershipActive',
         'membershipValidUntil', 'membershipSubscribedAt', 'membershipCycle',
-        'enrollmentVerified', 'enrollmentVerifiedAt', 'enrollmentVerifiedUntil',
-        'enrollmentVerificationSemester', 'enrollmentVerificationReason',
         'stripeCustomerId', 'stripeSubscriptionId', 'createdAt'
       ];
+      let enrollmentKeys = [
+        'enrollmentVerified', 'enrollmentVerifiedAt', 'enrollmentVerifiedUntil',
+        'enrollmentVerificationSemester', 'enrollmentVerificationReason'
+      ];
+      let identityKeys = ['name', 'cpf', 'affiliation', 'enrollmentSummaryUrl'];
+      let changedKeys = d.diff(resource.data).affectedKeys();
+      let enrollmentUntouchedOrReset =
+        !changedKeys.hasAny(enrollmentKeys) || isEnrollmentReset(d);
+      let identitySafe =
+        !changedKeys.hasAny(identityKeys) || isEnrollmentReset(d);
+      let photoSafe =
+        !changedKeys.hasAny(['photoURL']) ||
+        isEnrollmentReset(d) ||
+        ('picture' in request.auth.token && d.photoURL == request.auth.token.picture);
       return hasOnlyAllowedFields([
                'uid', 'name', 'email', 'photoURL', 'cpf', 'phone',
                'affiliation', 'turma', 'isCalouro', 'tshirtSize',
@@ -114,7 +158,10 @@ service cloud.firestore {
                'membershipActive', 'stripeCustomerId', 'stripeSubscriptionId',
                'role', 'profileCompleted', 'createdAt', 'updatedAt'
              ]) &&
-             !d.diff(resource.data).affectedKeys().hasAny(immutableKeys) &&
+             !changedKeys.hasAny(immutableKeys) &&
+             enrollmentUntouchedOrReset &&
+             identitySafe &&
+             photoSafe &&
              d.uid == uid &&
              validStr(d.name, 2, 140) &&
              (!('photoURL' in d) || d.photoURL == null || isValidPhotoUrl(d.photoURL)) &&
@@ -201,6 +248,23 @@ service cloud.firestore {
     match /demands/{demandId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
       allow write: if isAdmin();
+    }
+
+    match /confidentialDemands/{demandId} {
+      allow read, write: if false;
+    }
+
+    match /boardDirectors/{directorEmail} {
+      allow read: if isPrimaryAdmin() ||
+                     (isAuthenticated() &&
+                      request.auth.token.email != null &&
+                      request.auth.token.email_verified == true &&
+                      request.auth.token.email.lower() == directorEmail);
+      allow write: if false;
+    }
+
+    match /cpfIndex/{cpf} {
+      allow read, write: if false;
     }
 
     match /publicDiary/{diaryId} {

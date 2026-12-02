@@ -11,6 +11,7 @@ import { GESTAO_CARGO_OPTIONS, GESTOES_SEED } from '../../data/gestoes';
 import { db, isFirebaseConfigured } from '../../lib/firebase';
 import { sortGestaoTermsDesc } from '../../lib/gestoes';
 import { logError, logInfo } from '../../lib/logger';
+import { persistPublicImageDataUrl } from '../../lib/storageUpload';
 import type { GestaoCargo, GestaoMember, GestaoTerm, M3ShapeVariant } from '../../types/domain';
 
 function buildInitialAvatarSvg(name: string): string {
@@ -111,13 +112,15 @@ export function AdminGestoesPage() {
       shape: memberShape,
     };
 
-    const nextMembers = editingMemberId
-      ? activeGestao.members.map((m) => (m.id === editingMemberId ? resolvedMember : m))
-      : [...activeGestao.members, resolvedMember];
-
     setSavingMember(true);
     try {
-      await saveGestao({ ...activeGestao, members: nextMembers });
+      const rawPhoto = memberPhoto || buildInitialAvatarSvg(memberName);
+      const persistedPhoto = await persistPublicImageDataUrl(rawPhoto, 'gestoes', activeGestao.id);
+      const nextMember = { ...resolvedMember, photoUrl: persistedPhoto };
+      const finalMembers = editingMemberId
+        ? activeGestao.members.map((m) => (m.id === editingMemberId ? nextMember : m))
+        : [...activeGestao.members, nextMember];
+      await saveGestao({ ...activeGestao, members: finalMembers });
       setModalOpen(false);
       notify(editingMemberId ? 'Integrante atualizado na gestão!' : 'Integrante adicionado com recorte 1:1!');
     } catch (err) {

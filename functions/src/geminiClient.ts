@@ -27,6 +27,17 @@ export interface GeminiCallResult {
 }
 
 let cachedToken: { token: string; expiresAtMs: number } | null = null;
+const GEMINI_REQUEST_TIMEOUT_MS = 25_000;
+const resolvedEndpointCache = new Map<
+  string,
+  { candidateModel: string; location: string; apiVersion: 'v1' | 'v1beta1' }
+>();
+
+function createTimeoutSignal(): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS)
+    : undefined;
+}
 
 async function getDefaultVertexAccessToken(): Promise<string> {
   if (cachedToken && Date.now() < cachedToken.expiresAtMs - 60_000) {
@@ -121,6 +132,7 @@ export async function callGeminiGenerateContent(params: {
         'x-goog-api-key': apiKey,
       },
       body: JSON.stringify(body),
+      ...(fetchImpl === fetch ? { signal: createTimeoutSignal() } : {}),
     });
 
     if (!response.ok) {
@@ -144,42 +156,68 @@ export async function callGeminiGenerateContent(params: {
     { location: 'us-central1', apiVersion: 'v1' },
     { location: 'global', apiVersion: 'v1beta1' },
   ];
-  const attemptErrors: string[] = [];
-
+  const cacheKey = `${projectId}:${model}`;
+  const useEndpointCache = fetchImpl === fetch;
+  const cachedEndpoint = useEndpointCache ? resolvedEndpointCache.get(cacheKey) : undefined;
+  const orderedPairs: Array<{ candidateModel: string; location: string; apiVersion: 'v1' | 'v1beta1' }> = [];
+  if (cachedEndpoint) {
+    orderedPairs.push(cachedEndpoint);
+  }
   for (const candidateModel of candidates) {
     for (const attempt of attempts) {
-      const endpoint = buildVertexEndpointUrl(
-        projectId,
-        attempt.location,
-        candidateModel,
-        attempt.apiVersion,
-      );
-      const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (response.ok) {
-        return {
-          payload: (await response.json()) as GeminiGenerateContentResponse,
-          resolvedModel: candidateModel,
-          transport: 'vertex-adc',
-        };
+      if (
+        cachedEndpoint &&
+        cachedEndpoint.candidateModel === candidateModel &&
+        cachedEndpoint.location === attempt.location &&
+        cachedEndpoint.apiVersion === attempt.apiVersion
+      ) {
+        continue;
       }
+      orderedPairs.push({ candidateModel, location: attempt.location, apiVersion: attempt.apiVersion });
+    }
+  }
 
-      const errText = await response.text().catch(() => '');
-      const msg = `Vertex AI (${candidateModel} @ ${attempt.location}/${attempt.apiVersion}) HTTP ${response.status}: ${errText.slice(0, 180)}`;
-      attemptErrors.push(msg);
+  const attemptErrors: string[] = [];
 
-      // Try next location/model only when model ID or regional availability returned 404;
-      // surface permission/quota/invalid-argument errors immediately without redundant retries.
-      if (response.status !== 404) {
-        throw new Error(msg);
+  for (const pair of orderedPairs) {
+    const endpoint = buildVertexEndpointUrl(
+      projectId,
+      pair.location,
+      pair.candidateModel,
+      pair.apiVersion,
+    );
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+      ...(fetchImpl === fetch ? { signal: createTimeoutSignal() } : {}),
+    });
+
+    if (response.ok) {
+      if (useEndpointCache) {
+        resolvedEndpointCache.set(cacheKey, pair);
       }
+      return {
+        payload: (await response.json()) as GeminiGenerateContentResponse,
+        resolvedModel: pair.candidateModel,
+        transport: 'vertex-adc',
+      };
+    }
+
+    const errText = await response.text().catch(() => '');
+    const msg = `Vertex AI (${pair.candidateModel} @ ${pair.location}/${pair.apiVersion}) HTTP ${response.status}: ${errText.slice(0, 180)}`;
+    attemptErrors.push(msg);
+
+    // Try next location/model only when model ID or regional availability returned 404;
+    // surface permission/quota/invalid-argument errors immediately without redundant retries.
+    if (response.status !== 404) {
+      if (useEndpointCache) {
+        resolvedEndpointCache.delete(cacheKey);
+      }
+      throw new Error(msg);
     }
   }
 

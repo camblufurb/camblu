@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
 import { useAppData } from '../context/AppDataContext';
 import { useToast } from '../components/ToastProvider';
 import { M3Dialog } from '../components/M3Dialog';
 import { Icon } from '../components/Icon';
-import { digitsOnly, formatCpf, isValidCpf } from '../lib/validators';
+import { digitsOnly, formatCpf, isValidCpf, safeExternalUrl } from '../lib/validators';
 import type { Ticket, TicketQrInstance } from '../types/domain';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
@@ -62,6 +62,15 @@ export function MyTicketsPage() {
   const { profile, signInWithGoogle, isDemoMode, findDemoUserByCpf } = useAuth();
   const { tickets, events, updateTicket } = useAppData();
   const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const checkoutState = searchParams.get('checkout');
+    if (checkoutState === 'success') {
+      notify('Pagamento do ingresso confirmado! Seu ingresso aparecerá na lista abaixo.');
+      setSearchParams({}, { replace: true });
+    }
+  }, [notify, searchParams, setSearchParams]);
 
   const [transferTargetTicket, setTransferTargetTicket] = useState<Ticket | null>(null);
   const [activeQrModal, setActiveQrModal] = useState<{ ticketTitle: string; qr: TicketQrInstance } | null>(null);
@@ -151,8 +160,7 @@ export function MyTicketsPage() {
           const err = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(err.error || 'Falha na transferência.');
         }
-        const updated = (await res.json()) as { ticket: Ticket };
-        await updateTicket(updated.ticket);
+        await res.json().catch(() => null);
       } else {
         const destUser = findDemoUserByCpf(cleanRecipient);
         if (!destUser) {
@@ -262,8 +270,10 @@ export function MyTicketsPage() {
                   </div>
 
                   <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-                    {(ev?.mode === 'virtual' || ev?.mode === 'misto') && ev.virtualAccessUrl && (
-                      <a href={ev.virtualAccessUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--blue">
+                    {(ev?.mode === 'virtual' || ev?.mode === 'misto') &&
+                      ev.virtualAccessUrl &&
+                      (!ev.virtualRevealAt || new Date() >= new Date(ev.virtualRevealAt)) && (
+                      <a href={safeExternalUrl(ev.virtualAccessUrl)} target="_blank" rel="noreferrer" className="m3-btn m3-btn--blue">
                         <Icon name="videocam" size={18} />
                         <span>Acessar Sala Virtual</span>
                       </a>

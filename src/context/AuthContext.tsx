@@ -1,12 +1,14 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth';
-import { deleteField, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { ADMIN_EMAIL, API_BASE_URL, auth, db, getAuthHeaders, googleProvider, isFirebaseConfigured, storage } from '../lib/firebase';
+import { clearMulherUnlockToken } from '../lib/demandsService';
+import { readDemoDirectors } from '../lib/directorsService';
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { resolveSemesterWindow } from '../lib/memberCard';
-import { digitsOnly } from '../lib/validators';
+import { addMonthsClamped, digitsOnly } from '../lib/validators';
 import type { MembershipCycle, MembershipTier, TShirtSize, UserAffiliation, UserProfile } from '../types/domain';
 
 const DEMO_USER_STORAGE = 'camblu.demo.user';
@@ -46,6 +48,8 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   isAdmin: boolean;
+  isPrimaryAdmin: boolean;
+  canAccessCambluMulher: boolean;
   isDemoMode: boolean;
   signInWithGoogle: (demoRole?: 'student' | 'admin') => Promise<void>;
   signOut: () => Promise<void>;
@@ -214,6 +218,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [registry, setRegistry] = useState<UserProfile[]>(() => readRegistry());
+  const [directorPerms, setDirectorPerms] = useState<{
+    isAdmin: boolean;
+    isPrimaryAdmin: boolean;
+    canAccessCambluMulher: boolean;
+  }>({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -230,13 +239,100 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     logInfo('Auth', 'Registrando listener Firebase onAuthStateChanged');
+    let unsubDirectorDoc: (() => void) | null = null;
+
+    const syncClaimsForCurrentUser = async (fbUser: User) => {
+      try {
+        const token = await fbUser.getIdToken();
+        const res = await fetch(`${API_BASE_URL}/auth/sync-claims`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          isAdmin?: boolean;
+          isPrimaryAdmin?: boolean;
+          canAccessCambluMulher?: boolean;
+          claimsUpdated?: boolean;
+        } | null;
+        if (res.ok && payload?.ok) {
+          if (payload.claimsUpdated) {
+            await fbUser.getIdToken(true);
+          }
+          setDirectorPerms({
+            isAdmin: Boolean(payload.isAdmin),
+            isPrimaryAdmin: Boolean(payload.isPrimaryAdmin),
+            canAccessCambluMulher: Boolean(payload.canAccessCambluMulher),
+          });
+          if (!payload.canAccessCambluMulher) {
+            clearMulherUnlockToken();
+            try {
+              sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } catch (err) {
+        logWarn('Auth', 'Não foi possível sincronizar claims de diretoria via API', err);
+      }
+    };
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (unsubDirectorDoc) {
+        unsubDirectorDoc();
+        unsubDirectorDoc = null;
+      }
+
       if (!fbUser) {
         logInfo('Auth', 'Usuário desconectado (onAuthStateChanged: null)');
         setProfile(null);
+        setDirectorPerms({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
         setLoading(false);
         return;
       }
+
+      const emailLower = (fbUser.email || '').trim().toLowerCase();
+      const isPrimary = Boolean(emailLower === ADMIN_EMAIL && fbUser.emailVerified);
+      if (isPrimary) {
+        setDirectorPerms({ isAdmin: true, isPrimaryAdmin: true, canAccessCambluMulher: true });
+      } else if (emailLower && fbUser.emailVerified) {
+        unsubDirectorDoc = onSnapshot(
+          doc(db!, 'boardDirectors', emailLower),
+          (dirSnap) => {
+            if (!dirSnap.exists() || dirSnap.data()?.active !== true) {
+              setDirectorPerms({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
+              clearMulherUnlockToken();
+              return;
+            }
+            const dirData = dirSnap.data() || {};
+            const hasMulher = Boolean(dirData.cambluMulherAccess);
+            setDirectorPerms({
+              isAdmin: true,
+              isPrimaryAdmin: false,
+              canAccessCambluMulher: hasMulher,
+            });
+            if (!hasMulher) {
+              clearMulherUnlockToken();
+              try {
+                sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
+              } catch {
+                // ignore
+              }
+            }
+          },
+          () => {
+            setDirectorPerms({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
+          },
+        );
+      }
+
+      void syncClaimsForCurrentUser(fbUser);
+
       logInfo('Auth', 'Sessão Firebase detectada', {
         uid: fbUser.uid,
         email: fbUser.email,
@@ -248,11 +344,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const snap = await getDoc(ref);
         if (snap.exists()) {
           const data = snap.data() as UserProfile;
-          const isAdm = (fbUser.email || '').toLowerCase() === ADMIN_EMAIL;
           const freshPhoto = fbUser.photoURL || data.photoURL || undefined;
           logInfo('Auth', 'Perfil Firestore carregado', {
             uid: fbUser.uid,
-            role: isAdm ? 'admin' : data.role,
+            role: isPrimary ? 'admin' : data.role,
             profileCompleted: data.profileCompleted,
             hasPhotoURL: Boolean(freshPhoto),
           });
@@ -271,7 +366,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile({
             ...data,
             photoURL: freshPhoto,
-            role: isAdm ? 'admin' : data.role,
+            role: isPrimary ? 'admin' : data.role,
           });
         } else {
           const fresh = defaultProfileFromFirebase(fbUser);
@@ -293,7 +388,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    return () => unsub();
+    return () => {
+      if (unsubDirectorDoc) unsubDirectorDoc();
+      unsub();
+    };
   }, []);
 
   const persistDemoProfile = (next: UserProfile) => {
@@ -355,6 +453,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    clearMulherUnlockToken();
     if (isFirebaseConfigured && auth) {
       await fbSignOut(auth);
       setProfile(null);
@@ -368,6 +467,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!profile) return;
     const now = new Date().toISOString();
     const cleanName = input.name.trim().slice(0, 140);
+    const cleanCpf = digitsOnly(input.cpf).slice(0, 14);
     const isFurb = input.affiliation === 'FURB';
     const cleanTurma = isFurb ? digitsOnly(input.turma || '').slice(0, 12) : undefined;
     const cleanTshirt = input.isCalouro ? input.tshirtSize : undefined;
@@ -388,10 +488,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? input.enrollmentSummaryUploadedAt ?? profile.enrollmentSummaryUploadedAt
         : undefined;
 
+    const identityChanged =
+      cleanName !== (profile.name || '').trim() ||
+      cleanCpf !== digitsOnly(profile.cpf || '') ||
+      input.affiliation !== profile.affiliation ||
+      (resolvedEnrollmentUrl || '') !== (profile.enrollmentSummaryUrl || '');
+
+    const shouldResetEnrollment = Boolean(identityChanged && (profile.enrollmentVerified || !isFurb));
+
     const updated: UserProfile = {
       ...profile,
       name: cleanName,
-      cpf: digitsOnly(input.cpf).slice(0, 14),
+      cpf: cleanCpf,
       phone: digitsOnly(input.phone).slice(0, 20),
       affiliation: input.affiliation,
       turma: cleanTurma,
@@ -400,52 +508,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       enrollmentSummaryUrl: resolvedEnrollmentUrl,
       enrollmentSummaryFileName: resolvedEnrollmentFileName,
       enrollmentSummaryUploadedAt: resolvedEnrollmentUploadedAt,
+      ...(shouldResetEnrollment
+        ? {
+            enrollmentVerified: false,
+            enrollmentVerifiedAt: undefined,
+            enrollmentVerifiedUntil: null,
+            enrollmentVerificationSemester: undefined,
+            enrollmentVerificationReason: undefined,
+          }
+        : {}),
       profileCompleted: true,
       updatedAt: now,
     };
 
     if (isFirebaseConfigured && db) {
-      logInfo('Auth', 'Salvando perfil do usuário no Firestore users/{uid}', {
+      logInfo('Auth', 'Salvando perfil e reservando CPF atomicamente via /api/profile/save', {
         uid: profile.uid,
         affiliation: updated.affiliation,
         isCalouro: updated.isCalouro,
         hasEnrollmentPdf: Boolean(updated.enrollmentSummaryUrl),
       });
       try {
-        const userRef = doc(db, 'users', profile.uid);
-        const existingSnap = await getDoc(userRef);
-
-        if (existingSnap.exists()) {
-          // Only touch user-editable fields so Firestore immutableKeys rules never reject updates.
-          await updateDoc(userRef, {
-            name: updated.name,
-            cpf: updated.cpf,
-            phone: updated.phone,
-            affiliation: updated.affiliation,
-            turma: isFurb ? cleanTurma || '' : deleteField(),
-            isCalouro: updated.isCalouro,
-            tshirtSize: cleanTshirt ?? deleteField(),
-            enrollmentSummaryUrl: resolvedEnrollmentUrl ?? deleteField(),
-            enrollmentSummaryFileName: resolvedEnrollmentFileName ?? deleteField(),
-            enrollmentSummaryUploadedAt: resolvedEnrollmentUploadedAt ?? deleteField(),
-            ...(updated.photoURL ? { photoURL: updated.photoURL } : {}),
-            profileCompleted: true,
-            updatedAt: now,
-          });
-          logInfo('Auth', 'Perfil atualizado via updateDoc em users/{uid}', { uid: profile.uid });
-        } else {
-          const emailLower = (profile.email || '').toLowerCase();
-          const createPayload: UserProfile = {
-            ...updated,
-            email: emailLower,
-            role: emailLower === ADMIN_EMAIL ? 'admin' : 'student',
-            membershipTier: 'none',
-            membershipActive: false,
-            membershipValidUntil: null,
-            createdAt: profile.createdAt || now,
-          };
-          await setDoc(userRef, stripUndefinedDeep(createPayload));
-          logInfo('Auth', 'Documento users/{uid} criado via saveProfile', { uid: profile.uid });
+        const headers = await getAuthHeaders();
+        const res = await fetch(`${API_BASE_URL}/profile/save`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            name: cleanName,
+            cpf: cleanCpf,
+            phone: digitsOnly(input.phone).slice(0, 20),
+            affiliation: input.affiliation,
+            turma: isFurb ? cleanTurma || '' : undefined,
+            isCalouro: input.isCalouro,
+            tshirtSize: cleanTshirt,
+            enrollmentSummaryUrl: resolvedEnrollmentUrl ?? null,
+            enrollmentSummaryFileName: resolvedEnrollmentFileName ?? null,
+            enrollmentSummaryUploadedAt: resolvedEnrollmentUploadedAt ?? null,
+          }),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          profile?: UserProfile;
+        } | null;
+        if (!res.ok || !payload?.ok || !payload.profile) {
+          throw new Error(payload?.error || `Falha ao salvar cadastro (HTTP ${res.status}).`);
         }
 
         if (!isFurb && profile.enrollmentSummaryUrl && storage) {
@@ -456,12 +563,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
         }
 
-        setProfile(updated);
+        setProfile(payload.profile);
       } catch (err) {
-        logError('Auth', 'AuthContext.saveProfile -> setDoc/updateDoc users', err, { uid: profile.uid });
+        logError('Auth', 'AuthContext.saveProfile -> POST /api/profile/save', err, { uid: profile.uid });
         throw err;
       }
       return;
+    }
+
+    const duplicateDemo = registry.find(
+      (u) => u.uid !== profile.uid && digitsOnly(u.cpf) === cleanCpf && cleanCpf.length === 11,
+    );
+    if (duplicateDemo) {
+      throw new Error('Este CPF já está cadastrado em outra conta CAMBLU.');
     }
     persistDemoProfile(updated);
   };
@@ -502,6 +616,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             enrollmentSummaryUrl: url,
             enrollmentSummaryFileName: cleanFileName,
             enrollmentSummaryUploadedAt: uploadedAt,
+            enrollmentVerified: false,
+            enrollmentVerifiedAt: null,
+            enrollmentVerifiedUntil: null,
+            enrollmentVerificationSemester: null,
+            enrollmentVerificationReason: null,
             updatedAt: uploadedAt,
           });
         }
@@ -513,6 +632,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 enrollmentSummaryUrl: url,
                 enrollmentSummaryFileName: cleanFileName,
                 enrollmentSummaryUploadedAt: uploadedAt,
+                enrollmentVerified: false,
+                enrollmentVerifiedAt: undefined,
+                enrollmentVerifiedUntil: null,
+                enrollmentVerificationSemester: undefined,
+                enrollmentVerificationReason: undefined,
               }
             : prev,
         );
@@ -634,6 +758,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             enrollmentSummaryUrl: deleteField(),
             enrollmentSummaryFileName: deleteField(),
             enrollmentSummaryUploadedAt: deleteField(),
+            enrollmentVerified: false,
+            enrollmentVerifiedAt: null,
+            enrollmentVerifiedUntil: null,
+            enrollmentVerificationSemester: null,
+            enrollmentVerificationReason: null,
             updatedAt: now,
           });
         }
@@ -646,7 +775,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 enrollmentSummaryFileName: undefined,
                 enrollmentSummaryUploadedAt: undefined,
                 enrollmentVerified: false,
+                enrollmentVerifiedAt: undefined,
                 enrollmentVerifiedUntil: null,
+                enrollmentVerificationSemester: undefined,
                 enrollmentVerificationReason: undefined,
               }
             : prev,
@@ -667,7 +798,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       enrollmentSummaryFileName: undefined,
       enrollmentSummaryUploadedAt: undefined,
       enrollmentVerified: false,
+      enrollmentVerifiedAt: undefined,
       enrollmentVerifiedUntil: null,
+      enrollmentVerificationSemester: undefined,
       enrollmentVerificationReason: undefined,
       updatedAt: now,
     });
@@ -677,8 +810,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!profile) return;
     const months = cycle === 'mensal' ? 1 : 6;
     const nowIso = new Date().toISOString();
-    const valid = new Date();
-    valid.setMonth(valid.getMonth() + months);
+    const valid = addMonthsClamped(new Date(), months);
     const updated: UserProfile = {
       ...profile,
       membershipTier: tier,
@@ -762,7 +894,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return registry.find((u) => digitsOnly(u.cpf) === target) || null;
   };
 
-  const isAdmin = Boolean(profile && (profile.email.toLowerCase() === ADMIN_EMAIL || profile.role === 'admin'));
+  const demoDirectorMatch = useMemo(() => {
+    if (isFirebaseConfigured || !profile?.email) return null;
+    const emailLower = profile.email.toLowerCase();
+    return readDemoDirectors().find((d) => d.email === emailLower && d.active) || null;
+  }, [profile?.email, profile?.updatedAt]);
+
+  const isPrimaryAdmin = isFirebaseConfigured
+    ? directorPerms.isPrimaryAdmin
+    : Boolean(profile && profile.email.toLowerCase() === ADMIN_EMAIL);
+
+  const isAdmin = isFirebaseConfigured
+    ? Boolean(
+        profile &&
+          (directorPerms.isAdmin || profile.email.toLowerCase() === ADMIN_EMAIL),
+      )
+    : Boolean(
+        profile &&
+          (profile.email.toLowerCase() === ADMIN_EMAIL ||
+            profile.role === 'admin' ||
+            Boolean(demoDirectorMatch)),
+      );
+
+  const canAccessCambluMulher = isFirebaseConfigured
+    ? Boolean(isPrimaryAdmin || (isAdmin && directorPerms.canAccessCambluMulher))
+    : Boolean(isPrimaryAdmin || (isAdmin && (demoDirectorMatch?.cambluMulherAccess ?? profile?.role === 'admin')));
 
   return (
     <AuthContext.Provider
@@ -770,6 +926,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         loading,
         isAdmin,
+        isPrimaryAdmin,
+        canAccessCambluMulher,
         isDemoMode: !isFirebaseConfigured,
         signInWithGoogle,
         signOut,

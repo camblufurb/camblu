@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useMatch, useParams } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
@@ -11,7 +11,7 @@ import {
   renderCertificateToCanvas,
   triggerBlobDownload,
 } from '../lib/certificateRenderer';
-import { digitsOnly, formatCpf } from '../lib/validators';
+import { digitsOnly, maskCpf } from '../lib/validators';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import type { CertificateRecord, CertificateTemplateConfig } from '../types/domain';
@@ -47,6 +47,8 @@ function CertificateLiveCanvas({
 
 export function CertificatesPage() {
   const { codigo } = useParams();
+  const isValidationBaseRoute = Boolean(useMatch('/certificados/validar'));
+  const isValidationMode = isValidationBaseRoute || codigo !== undefined;
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
   const { certificates, events } = useAppData();
   const { notify } = useToast();
@@ -63,19 +65,30 @@ export function CertificatesPage() {
 
   useEffect(() => {
     const target = (searchCode || codigo || '').trim();
-    if (codigo === undefined || !target || !isFirebaseConfigured) {
+    if (!isValidationMode || !target || !isFirebaseConfigured) {
       setRemoteVerified(null);
       return;
     }
-    logInfo('Certificados', 'Validando código de certificado no backend', { code: target });
-    fetch(`${API_BASE_URL}/certificates/verify?code=${encodeURIComponent(target)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setRemoteVerified(d))
-      .catch((err) => {
-        logError('Certificados', 'CertificatesPage.useEffect -> GET /api/certificates/verify', err, { target });
-        setRemoteVerified(null);
-      });
-  }, [codigo, searchCode]);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      logInfo('Certificados', 'Validando código de certificado no backend', { code: target });
+      fetch(`${API_BASE_URL}/certificates/verify?code=${encodeURIComponent(target)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setRemoteVerified(d))
+        .catch((err) => {
+          if ((err as { name?: string })?.name === 'AbortError') return;
+          logError('Certificados', 'CertificatesPage.useEffect -> GET /api/certificates/verify', err, { target });
+          setRemoteVerified(null);
+        });
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [codigo, isValidationMode, searchCode]);
 
   const handleDownloadPdf = async (cert: CertificateRecord) => {
     setBusyId(`${cert.id}-pdf`);
@@ -108,10 +121,11 @@ export function CertificatesPage() {
   };
 
   // Public validation route mode
-  if (codigo !== undefined) {
-    const found = certificates.find(
-      (c) => c.code.toLowerCase() === (searchCode || codigo).trim().toLowerCase(),
-    );
+  if (isValidationMode) {
+    const queryCode = (searchCode || codigo || '').trim().toLowerCase();
+    const found = queryCode
+      ? certificates.find((c) => c.code.toLowerCase() === queryCode)
+      : undefined;
     return (
       <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '1.5rem' }}>
         <div className="m3-card page-hero-card" style={{ display: 'grid', gap: '1.1rem' }}>
@@ -140,7 +154,7 @@ export function CertificatesPage() {
               </span>
               <h2>{found.ownerName}</h2>
               <p>
-                <strong>CPF:</strong> {formatCpf(found.ownerCpf)} · <strong>Evento:</strong> {found.eventTitle} ·{' '}
+                <strong>CPF:</strong> {maskCpf(found.ownerCpf)} · <strong>Evento:</strong> {found.eventTitle} ·{' '}
                 <strong>Carga horária:</strong> {found.totalHours}h
               </p>
               <CertificateLiveCanvas
