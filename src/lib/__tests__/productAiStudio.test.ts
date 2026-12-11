@@ -11,7 +11,7 @@ import {
   generateProductImagesWithNanoBanana,
 } from '../../../functions/src/productImageGenerator';
 
-describe('productAiStudio & gemini-nano-banana-2.1 generator', () => {
+describe('productAiStudio & gemini-nano-banana-3 generator', () => {
   const sampleRefs: FurbReferenceAsset[] = [
     { id: 'r1', path: 'admin/ai-ref/bloco-j.jpg', storagePath: 'admin/ai-ref/bloco-j.jpg', label: 'bloco j' },
     { id: 'r2', path: 'admin/ai-ref/biblioteca.jpg', storagePath: 'admin/ai-ref/biblioteca.jpg', label: 'biblioteca' },
@@ -79,7 +79,7 @@ describe('productAiStudio & gemini-nano-banana-2.1 generator', () => {
     expect(new Set(studio3.map((s) => s.prompt)).size).toBe(3);
   });
 
-  it('calls gemini-nano-banana-2.1 with product and FURB reference inlineData and parses returned image', async () => {
+  it('calls gemini-nano-banana-3 with product and FURB reference inlineData and parses returned image', async () => {
     const requests: Array<{ url: string; body: string }> = [];
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       requests.push({ url: String(input), body: String(init?.body || '') });
@@ -132,14 +132,14 @@ describe('productAiStudio & gemini-nano-banana-2.1 generator', () => {
     expect(requests[0].url).toContain(`${GEMINI_IMAGE_MODEL}:generateContent`);
     expect(JSON.parse(requests[0].body).contents[0].parts).toHaveLength(3);
     expect(JSON.parse(requests[1].body).contents[0].parts).toHaveLength(2);
-    expect(result.model).toBe('gemini-nano-banana-2.1');
+    expect(result.model).toBe('gemini-nano-banana-3');
     expect(result.images[0].dataUrl).toBe('data:image/png;base64,AQIDBA==');
     expect(result.images[0].referenceLabel).toBe('bloco j');
   });
 
   it('forwards Storage referenceStoragePath instead of uploading campus images from client', async () => {
     const fetchSpy = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify({ model: 'gemini-nano-banana-2.1', images: [] }), {
+      new Response(JSON.stringify({ model: 'gemini-nano-banana-3', images: [] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),

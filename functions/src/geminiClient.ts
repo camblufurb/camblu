@@ -81,9 +81,9 @@ export function resolveVertexModelCandidates(requestedModel: string): string[] {
       'gemini-2.0-flash-001',
     ];
   }
-  if (requestedModel === 'gemini-nano-banana-2.1') {
+  if (requestedModel === 'gemini-nano-banana-3') {
     return [
-      'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'gemini-3.1-flash-image-preview',
       'gemini-2.5-flash-image',
       'gemini-2.5-flash-image-preview',

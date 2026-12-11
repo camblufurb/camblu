@@ -217,7 +217,7 @@ const STUDIO_ANGLES = [
 ];
 
 /**
- * Builds dynamic, randomized Gemini Nano Banana 2.1 prompts for FURB individual/group photos
+ * Builds dynamic, randomized Gemini Nano Banana 3 prompts for FURB individual/group photos
  * and clean high-contrast studio gradient product shots.
  */
 export function buildDynamicProductShotPlans(params: {
@@ -413,7 +413,7 @@ export async function compressImageToInlinePayload(
 }
 
 /**
- * Calls the admin-authenticated backend endpoint using `gemini-nano-banana-2.1`
+ * Calls the admin-authenticated backend endpoint using `gemini-nano-banana-3`
  * to synthesize product photography conditioned on product photos + drawn FURB campus references.
  */
 export async function requestNanoBananaProductImages(params: {

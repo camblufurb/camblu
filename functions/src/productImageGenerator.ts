@@ -1,6 +1,6 @@
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-2.1';
+export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-3';
 
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
@@ -43,7 +43,7 @@ function assertValidImage(img: InlineImagePayload, label: string): InlineImagePa
 }
 
 /**
- * Generates final e-commerce/editorial images for a product using `gemini-nano-banana-2.1`,
+ * Generates final e-commerce/editorial images for a product using `gemini-nano-banana-3`,
  * conditioning on the raw product photo(s) and an optional randomly picked FURB campus reference image.
  */
 export async function generateSingleProductShotWithNanoBanana(params: {
