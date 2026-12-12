@@ -259,6 +259,33 @@ export function createProfileRouter(deps: {
         }
       });
 
+      // Link any pending email-bound certificates (e.g. end-of-term management certificates) to this user's UID & CPF
+      if (safeEmail) {
+        void (async () => {
+          try {
+            const certSnap = await db
+              .collection('certificates')
+              .where('ownerEmail', '==', safeEmail)
+              .get();
+            if (certSnap.empty) return;
+            const batch = db.batch();
+            let updates = 0;
+            for (const cDoc of certSnap.docs) {
+              const cData = cDoc.data() || {};
+              if (cData.ownerUid !== uid || digitsOnlyServer(cData.ownerCpf) !== cleanCpf) {
+                batch.set(cDoc.ref, { ownerUid: uid, ownerCpf: cleanCpf }, { merge: true });
+                updates += 1;
+              }
+            }
+            if (updates > 0) {
+              await batch.commit();
+            }
+          } catch {
+            // Non-blocking certificate backfill
+          }
+        })();
+      }
+
       res.json({ ok: true, profile: savedProfile });
     } catch (err) {
       if (err instanceof ProfileSaveError) {

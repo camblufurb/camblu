@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import { PublicAtasSection } from '../components/PublicAtasSection';
 import { aggregateDirectionCategories } from '../lib/transparencyPosterGenerator';
 import { buildTransparencyPeriodSummary } from '../lib/transparencyStats';
 import { formatBrlFromCents } from '../lib/validators';
 
 export function TransparencyPage() {
-  const { transparencyEntries, transparencyMeta } = useAppData();
+  const { transparencyEntries, transparencyMeta, publicAtas } = useAppData();
   const [selectedPeriod, setSelectedPeriod] = useState('Todos');
   const [selectedType, setSelectedType] = useState<'todos' | 'receita' | 'despesa'>('todos');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
@@ -82,17 +83,30 @@ export function TransparencyPage() {
 
           <div className="page-hero-actions">
             <a
-              href={transparencyMeta.driveMinutesUrl}
-              target="_blank"
-              rel="noreferrer"
+              href="#atas-publicadas"
               className="m3-btn m3-btn--gold btn-primary-25d"
             >
-              <Icon name="folder_shared" size={19} />
-              <span>Atas de Reunião</span>
+              <Icon name="history_edu" size={19} />
+              <span>Atas de Reunião{publicAtas.length > 0 ? ` (${publicAtas.length})` : ''}</span>
             </a>
+            {transparencyMeta.driveMinutesUrl && (
+              <a
+                href={transparencyMeta.driveMinutesUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="m3-btn m3-btn--outlined"
+                style={{ color: '#ffffff', borderColor: 'rgb(255 255 255 / 0.36)' }}
+              >
+                <Icon name="folder_shared" size={19} />
+                <span>Pasta do Drive</span>
+              </a>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Atas de Reunião Publicadas na Plataforma (ABNT + Assinaturas) */}
+      <PublicAtasSection atas={publicAtas} driveMinutesUrl={transparencyMeta.driveMinutesUrl} />
 
       {/* KPIs sem saldo atual (conforme requisito 5.2) */}
       <div className="grid-two">

@@ -27,9 +27,12 @@ import type {
   ClubPromotion,
   DemandSubmission,
   EditalItem,
+  GestaoPrivateMeta,
   GestaoTerm,
   LigaAcademica,
+  MeetingMinute,
   PublicDiaryEntry,
+  PublicMeetingMinute,
   ShopOrder,
   ShopProduct,
   Ticket,
@@ -51,6 +54,9 @@ interface AppDataState {
   editais: EditalItem[];
   anais: AnaisEdition[];
   gestoes: GestaoTerm[];
+  gestaoPrivateMeta: Record<string, GestaoPrivateMeta>;
+  meetingMinutes: MeetingMinute[];
+  publicAtas: PublicMeetingMinute[];
   ligas: LigaAcademica[];
   demands: DemandSubmission[];
   publicDiary: PublicDiaryEntry[];
@@ -309,6 +315,21 @@ const EMPTY_LIVE_META: TransparencyMeta = {
   updatedAt: new Date(0).toISOString(),
 };
 
+const DEFAULT_DEMO_GESTAO_PRIVATE_META: Record<string, GestaoPrivateMeta> = {
+  'gestao-2026': {
+    id: 'gestao-2026',
+    gestaoId: 'gestao-2026',
+    hoursPerMeeting: 2,
+    countJustifiedHours: false,
+    minAttendancePercent: 75,
+    membersMeta: {
+      'g26-1': { memberId: 'g26-1', email: 'camblufurb@gmail.com', updatedAt: '2026-11-01T12:00:00.000Z' },
+      'g26-12': { memberId: 'g26-12', email: 'marina.demo@furb.br', updatedAt: '2026-11-01T12:00:00.000Z' },
+    },
+    updatedAt: '2026-11-01T12:00:00.000Z',
+  },
+};
+
 const EMPTY_LIVE_STATE: AppDataState = {
   events: [],
   tickets: [],
@@ -320,6 +341,9 @@ const EMPTY_LIVE_STATE: AppDataState = {
   editais: [],
   anais: [],
   gestoes: GESTOES_SEED,
+  gestaoPrivateMeta: {},
+  meetingMinutes: [],
+  publicAtas: [],
   ligas: [],
   demands: [],
   publicDiary: [],
@@ -337,6 +361,9 @@ const INITIAL_STATE: AppDataState = {
   editais: EDITAIS_SEED,
   anais: ANAIS_SEED,
   gestoes: GESTOES_SEED,
+  gestaoPrivateMeta: DEFAULT_DEMO_GESTAO_PRIVATE_META,
+  meetingMinutes: [],
+  publicAtas: [],
   ligas: LIGAS_SEED,
   demands: DEFAULT_DEMO_DEMANDS,
   publicDiary: [],
@@ -382,6 +409,10 @@ interface AppDataContextValue extends AppDataState {
   deleteEdital: (id: string) => Promise<void>;
   saveAnais: (anais: AnaisEdition) => Promise<void>;
   saveGestao: (gestao: GestaoTerm) => Promise<void>;
+  saveGestaoPrivateMeta: (meta: GestaoPrivateMeta) => Promise<void>;
+  saveMeetingMinute: (minute: MeetingMinute) => Promise<void>;
+  publishMeetingMinute: (minute: MeetingMinute, publicAta: PublicMeetingMinute) => Promise<void>;
+  deleteMeetingMinute: (minuteId: string) => Promise<void>;
   saveLiga: (liga: LigaAcademica) => Promise<void>;
   addDemand: (demand: DemandSubmission) => Promise<void>;
   upsertDemandLocal: (demand: DemandSubmission) => void;
@@ -450,7 +481,23 @@ function loadState(): AppDataState {
     const demands = Array.isArray(parsed.demands) && parsed.demands.length > 0
       ? parsed.demands.map((d) => normalizeDemand(d))
       : DEFAULT_DEMO_DEMANDS;
-    return { ...INITIAL_STATE, ...parsed, events, tickets, ligas, products, gestoes, transparencyMeta, demands };
+    const gestaoPrivateMeta = parsed.gestaoPrivateMeta || DEFAULT_DEMO_GESTAO_PRIVATE_META;
+    const meetingMinutes = Array.isArray(parsed.meetingMinutes) ? parsed.meetingMinutes : [];
+    const publicAtas = Array.isArray(parsed.publicAtas) ? parsed.publicAtas : [];
+    return {
+      ...INITIAL_STATE,
+      ...parsed,
+      events,
+      tickets,
+      ligas,
+      products,
+      gestoes,
+      gestaoPrivateMeta,
+      meetingMinutes,
+      publicAtas,
+      transparencyMeta,
+      demands,
+    };
   } catch {
     return INITIAL_STATE;
   }
@@ -924,6 +971,25 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
     unsubs.push(unsubPublicDiary);
 
+    const unsubPublicAtas = onSnapshot(
+      collection(db, 'publicAtas'),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot "publicAtas" recebido', { size: snap.size });
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<PublicMeetingMinute, 'id'>) }))
+          .sort((a, b) => {
+            const byDate = (b.meetingDate || '').localeCompare(a.meetingDate || '');
+            if (byDate !== 0) return byDate;
+            return (b.ataNumber || 0) - (a.ataNumber || 0);
+          });
+        setState((prev) => ({ ...prev, publicAtas: list }));
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura de publicAtas aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubPublicAtas);
+
     return () => unsubs.forEach((u) => u());
   }, []);
 
@@ -978,6 +1044,41 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     bindAdminCol('tickets', 'tickets');
     bindAdminCol('certificates', 'certificates');
     bindAdminCol('orders', 'orders');
+
+    const unsubMeetingMinutes = onSnapshot(
+      collection(db, 'meetingMinutes'),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot admin "meetingMinutes" recebido', { size: snap.size });
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MeetingMinute, 'id'>) }))
+          .sort((a, b) => {
+            const byDate = (b.meetingDate || '').localeCompare(a.meetingDate || '');
+            if (byDate !== 0) return byDate;
+            return (b.ataNumber || 0) - (a.ataNumber || 0);
+          });
+        setState((prev) => ({ ...prev, meetingMinutes: list }));
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura admin de meetingMinutes aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubMeetingMinutes);
+
+    const unsubGestaoPrivateMeta = onSnapshot(
+      collection(db, 'gestaoPrivateMeta'),
+      (snap) => {
+        logInfo('Firestore', 'Snapshot admin "gestaoPrivateMeta" recebido', { size: snap.size });
+        const nextMap: Record<string, GestaoPrivateMeta> = {};
+        for (const d of snap.docs) {
+          nextMap[d.id] = { id: d.id, ...(d.data() as Omit<GestaoPrivateMeta, 'id'>) };
+        }
+        setState((prev) => ({ ...prev, gestaoPrivateMeta: nextMap }));
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura admin de gestaoPrivateMeta aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubGestaoPrivateMeta);
 
     const unsubAdminDemands = onSnapshot(
       collection(db, 'demands'),
@@ -1058,8 +1159,47 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     };
 
     bindUserQuery(query(collection(db, 'tickets'), where('ownerUid', '==', profile.uid)), 'tickets');
-    bindUserQuery(query(collection(db, 'certificates'), where('ownerUid', '==', profile.uid)), 'certificates');
     bindUserQuery(query(collection(db, 'orders'), where('buyerUid', '==', profile.uid)), 'orders');
+
+    let certsByUid: CertificateRecord[] = [];
+    let certsByEmail: CertificateRecord[] = [];
+    const syncMergedCerts = () => {
+      const mergedMap = new Map<string, CertificateRecord>();
+      for (const item of [...certsByEmail, ...certsByUid]) {
+        mergedMap.set(item.id, item);
+      }
+      const list = Array.from(mergedMap.values()).sort((a, b) =>
+        (b.issuedAt || '').localeCompare(a.issuedAt || ''),
+      );
+      setState((prev) => ({ ...prev, certificates: list }));
+    };
+
+    const unsubCertsUid = onSnapshot(
+      query(collection(db, 'certificates'), where('ownerUid', '==', profile.uid)),
+      (snap) => {
+        certsByUid = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) }));
+        syncMergedCerts();
+      },
+      (err) => {
+        logError('Firestore', 'AppDataContext.onSnapshot(certificates by ownerUid)', err, { uid: profile.uid });
+      },
+    );
+    unsubs.push(unsubCertsUid);
+
+    const cleanProfileEmail = (profile.email || '').trim().toLowerCase();
+    if (cleanProfileEmail) {
+      const unsubCertsEmail = onSnapshot(
+        query(collection(db, 'certificates'), where('ownerEmail', '==', cleanProfileEmail)),
+        (snap) => {
+          certsByEmail = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) }));
+          syncMergedCerts();
+        },
+        (err) => {
+          logWarn('Firestore', 'Consulta de certificados por ownerEmail aguardando deploy das regras', err);
+        },
+      );
+      unsubs.push(unsubCertsEmail);
+    }
 
     const unsubMyDemands = onSnapshot(
       query(collection(db, 'demands'), where('ownerUid', '==', profile.uid)),
@@ -1095,12 +1235,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }
     })();
 
-    return () => {
+      return () => {
       cancelled = true;
       setFbMyDemands([]);
       unsubs.forEach((u) => u());
     };
-  }, [profile?.uid, isAdmin]);
+  }, [profile?.uid, profile?.email, isAdmin]);
 
   const upsertArray = <T extends { id: string }>(arr: T[], item: T): T[] => {
     const idx = arr.findIndex((x) => x.id === item.id);
@@ -1288,6 +1428,59 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         gestoes: sortGestaoTermsDesc(upsertArray(p.gestoes, gestao)),
       }));
       await persistDoc('gestoes', gestao.id, gestao);
+    },
+    saveGestaoPrivateMeta: async (meta) => {
+      setState((p) => ({
+        ...p,
+        gestaoPrivateMeta: {
+          ...p.gestaoPrivateMeta,
+          [meta.id]: meta,
+        },
+      }));
+      await persistDoc('gestaoPrivateMeta', meta.id, meta);
+    },
+    saveMeetingMinute: async (minute) => {
+      setState((p) => ({
+        ...p,
+        meetingMinutes: upsertArray(p.meetingMinutes, minute).sort((a, b) => {
+          const byDate = (b.meetingDate || '').localeCompare(a.meetingDate || '');
+          if (byDate !== 0) return byDate;
+          return (b.ataNumber || 0) - (a.ataNumber || 0);
+        }),
+      }));
+      await persistDoc('meetingMinutes', minute.id, minute);
+    },
+    publishMeetingMinute: async (minute, publicAta) => {
+      setState((p) => ({
+        ...p,
+        meetingMinutes: upsertArray(p.meetingMinutes, minute).sort((a, b) => {
+          const byDate = (b.meetingDate || '').localeCompare(a.meetingDate || '');
+          if (byDate !== 0) return byDate;
+          return (b.ataNumber || 0) - (a.ataNumber || 0);
+        }),
+        publicAtas: upsertArray(p.publicAtas, publicAta).sort((a, b) => {
+          const byDate = (b.meetingDate || '').localeCompare(a.meetingDate || '');
+          if (byDate !== 0) return byDate;
+          return (b.ataNumber || 0) - (a.ataNumber || 0);
+        }),
+      }));
+      await Promise.all([
+        persistDoc('meetingMinutes', minute.id, minute),
+        persistDoc('publicAtas', publicAta.id, publicAta),
+      ]);
+    },
+    deleteMeetingMinute: async (minuteId) => {
+      setState((p) => ({
+        ...p,
+        meetingMinutes: p.meetingMinutes.filter((m) => m.id !== minuteId),
+        publicAtas: p.publicAtas.filter((a) => a.id !== minuteId),
+      }));
+      if (isFirebaseConfigured && db && isAdmin) {
+        await Promise.all([
+          deleteDoc(doc(db, 'meetingMinutes', minuteId)),
+          deleteDoc(doc(db, 'publicAtas', minuteId)),
+        ]);
+      }
     },
     saveLiga: async (liga) => {
       setState((p) => ({ ...p, ligas: upsertArray(p.ligas, liga) }));

@@ -28,6 +28,7 @@ const ROUTE_LABELS: Record<string, string> = {
   qr: 'Ler QR Code',
   transparencia: 'Financeiro & Transparência',
   posts: 'Posts Mensais IG',
+  atas: 'Atas & Chamadas',
   gestoes: 'Gestões',
   editais: 'Editais',
   anais: 'Anais SECIMED',
@@ -38,7 +39,7 @@ const ROUTE_LABELS: Record<string, string> = {
 
 export function AdminShell() {
   const { profile, isAdmin, isDemoMode, signInWithGoogle } = useAuth();
-  const { resetDemoData, events, orders, products, demands } = useAppData();
+  const { resetDemoData, events, orders, products, demands, meetingMinutes } = useAppData();
   const { notify } = useToast();
   const location = useLocation();
   const [railOpen, setRailOpen] = useState(false);
@@ -244,6 +245,10 @@ export function AdminShell() {
             <NavLink to="/back/transparencia" end className="admin-rail-link">
               <Icon name="account_balance_wallet" size={19} />
               <span>Financeiro & Atas</span>
+            </NavLink>
+            <NavLink to="/back/atas" className="admin-rail-link">
+              <Icon name="history_edu" size={19} />
+              <span>Atas & Chamadas{meetingMinutes.length > 0 ? ` (${meetingMinutes.length})` : ''}</span>
             </NavLink>
             <NavLink to="/back/transparencia/posts" className="admin-rail-link admin-rail-link--sub">
               <Icon name="auto_awesome" size={18} />

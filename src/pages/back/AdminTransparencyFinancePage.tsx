@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
@@ -177,6 +178,28 @@ export function AdminTransparencyFinancePage() {
             ))}
           </div>
         )}
+      </div>
+
+      <div
+        className="m3-card m3-card--tonal"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.85rem',
+        }}
+      >
+        <div style={{ display: 'grid', gap: '0.2rem' }}>
+          <strong>Editor Oficial de Atas (ABNT) &amp; Sistema de Chamadas</strong>
+          <span className="text-muted" style={{ fontSize: '0.84rem' }}>
+            Crie atas com pautas formatadas automaticamente, gere PDF em Times New Roman com assinaturas da gestão e publique na Transparência.
+          </span>
+        </div>
+        <Link to="/back/atas" className="minutes-btn-blue-25d">
+          <Icon name="history_edu" size={18} />
+          <span>Abrir Editor de Atas</span>
+        </Link>
       </div>
 
       <div className="m3-card" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'end' }}>

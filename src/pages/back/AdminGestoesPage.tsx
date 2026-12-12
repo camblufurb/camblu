@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import { ImageCropper1x1 } from '../../components/admin/ImageCropper1x1';
+import { SignatureInputField } from '../../components/admin/SignatureInputField';
 import { M3_SHAPE_ROTATION } from '../../components/ExpressiveShapeFrame';
 import { M3Dialog } from '../../components/M3Dialog';
 import { Icon } from '../../components/Icon';
@@ -11,8 +12,16 @@ import { GESTAO_CARGO_OPTIONS, GESTOES_SEED } from '../../data/gestoes';
 import { db, isFirebaseConfigured } from '../../lib/firebase';
 import { sortGestaoTermsDesc } from '../../lib/gestoes';
 import { logError, logInfo } from '../../lib/logger';
+import { persistAdminSignatureDataUrl } from '../../lib/signatureImageUtils';
 import { persistPublicImageDataUrl } from '../../lib/storageUpload';
-import type { GestaoCargo, GestaoMember, GestaoTerm, M3ShapeVariant } from '../../types/domain';
+import type {
+  GestaoCargo,
+  GestaoMember,
+  GestaoMemberPrivateInfo,
+  GestaoPrivateMeta,
+  GestaoTerm,
+  M3ShapeVariant,
+} from '../../types/domain';
 
 function buildInitialAvatarSvg(name: string): string {
   const initial = name.trim()[0]?.toUpperCase() || 'C';
@@ -30,7 +39,7 @@ function pickRandomShape(): M3ShapeVariant {
  * dropdown term selector, dotted '+' first-slot popup creator, and per-member popup editing.
  */
 export function AdminGestoesPage() {
-  const { gestoes, saveGestao } = useAppData();
+  const { gestoes, gestaoPrivateMeta, saveGestao, saveGestaoPrivateMeta } = useAppData();
   const { isAdmin } = useAuth();
   const { notify } = useToast();
   const seededOnceRef = useRef(false);
@@ -74,9 +83,12 @@ export function AdminGestoesPage() {
   const [memberInsta, setMemberInsta] = useState('');
   const [memberShape, setMemberShape] = useState<M3ShapeVariant>(() => pickRandomShape());
   const [memberPhoto, setMemberPhoto] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberSignature, setMemberSignature] = useState('');
 
   const activeGestao =
     (selectedGestaoId ? sortedGestoes.find((g) => g.id === selectedGestaoId) : undefined) || sortedGestoes[0];
+  const activePrivateMeta = activeGestao ? gestaoPrivateMeta[activeGestao.id] : undefined;
 
   const openAddPopup = () => {
     setEditingMemberId(null);
@@ -85,16 +97,21 @@ export function AdminGestoesPage() {
     setMemberInsta('');
     setMemberShape(pickRandomShape());
     setMemberPhoto('');
+    setMemberEmail('');
+    setMemberSignature('');
     setModalOpen(true);
   };
 
   const openEditPopup = (member: GestaoMember) => {
+    const priv = activePrivateMeta?.membersMeta?.[member.id];
     setEditingMemberId(member.id);
     setMemberName(member.name);
     setMemberCargo(member.cargo);
     setMemberInsta(member.instagram || '');
     setMemberShape(member.shape);
     setMemberPhoto(member.photoUrl);
+    setMemberEmail(priv?.email || '');
+    setMemberSignature(priv?.signatureUrl || '');
     setModalOpen(true);
   };
 
@@ -102,9 +119,16 @@ export function AdminGestoesPage() {
     e.preventDefault();
     if (!activeGestao || !memberName.trim() || savingMember) return;
 
+    const cleanEmail = memberEmail.trim().toLowerCase();
+    if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+      notify('Informe um endereço de e-mail válido para vincular os certificados do integrante.', 'error');
+      return;
+    }
+
     const cleanInsta = memberInsta.trim();
+    const resolvedMemberId = editingMemberId || `gm-${Date.now().toString(36)}`;
     const resolvedMember: GestaoMember = {
-      id: editingMemberId || `gm-${Date.now().toString(36)}`,
+      id: resolvedMemberId,
       name: memberName.trim(),
       cargo: memberCargo,
       ...(cleanInsta ? { instagram: cleanInsta } : {}),
@@ -120,9 +144,58 @@ export function AdminGestoesPage() {
       const finalMembers = editingMemberId
         ? activeGestao.members.map((m) => (m.id === editingMemberId ? nextMember : m))
         : [...activeGestao.members, nextMember];
-      await saveGestao({ ...activeGestao, members: finalMembers });
+
+      const prevMemberMeta = activePrivateMeta?.membersMeta?.[resolvedMemberId];
+      const persistedSig = await persistAdminSignatureDataUrl(
+        memberSignature,
+        activeGestao.id,
+        resolvedMemberId,
+        prevMemberMeta?.signatureStoragePath,
+      );
+
+      const nowIso = new Date().toISOString();
+      const nextMembersMeta: Record<string, GestaoMemberPrivateInfo> = {
+        ...(activePrivateMeta?.membersMeta || {}),
+      };
+
+      if (cleanEmail || persistedSig.signatureUrl) {
+        nextMembersMeta[resolvedMemberId] = {
+          memberId: resolvedMemberId,
+          ...(cleanEmail ? { email: cleanEmail } : {}),
+          ...(persistedSig.signatureUrl ? { signatureUrl: persistedSig.signatureUrl } : {}),
+          ...(persistedSig.signatureStoragePath
+            ? { signatureStoragePath: persistedSig.signatureStoragePath }
+            : {}),
+          updatedAt: nowIso,
+        };
+      } else {
+        delete nextMembersMeta[resolvedMemberId];
+      }
+
+      const nextPrivateDoc: GestaoPrivateMeta = {
+        id: activeGestao.id,
+        gestaoId: activeGestao.id,
+        hoursPerMeeting: activePrivateMeta?.hoursPerMeeting ?? 2,
+        countJustifiedHours: activePrivateMeta?.countJustifiedHours ?? false,
+        minAttendancePercent: activePrivateMeta?.minAttendancePercent ?? 75,
+        membersMeta: nextMembersMeta,
+        ...(activePrivateMeta?.certificatesIssuedAt
+          ? { certificatesIssuedAt: activePrivateMeta.certificatesIssuedAt }
+          : {}),
+        updatedAt: nowIso,
+      };
+
+      await Promise.all([
+        saveGestao({ ...activeGestao, members: finalMembers }),
+        saveGestaoPrivateMeta(nextPrivateDoc),
+      ]);
+
       setModalOpen(false);
-      notify(editingMemberId ? 'Integrante atualizado na gestão!' : 'Integrante adicionado com recorte 1:1!');
+      notify(
+        editingMemberId
+          ? 'Integrante, e-mail e assinatura atualizados na gestão!'
+          : 'Integrante adicionado à gestão!',
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Não foi possível salvar o integrante no Firestore.', 'error');
     } finally {
@@ -134,10 +207,32 @@ export function AdminGestoesPage() {
     if (!activeGestao || savingMember) return;
     setSavingMember(true);
     try {
-      await saveGestao({
-        ...activeGestao,
-        members: activeGestao.members.filter((m) => m.id !== memberId),
-      });
+      const prevMemberMeta = activePrivateMeta?.membersMeta?.[memberId];
+      if (prevMemberMeta?.signatureStoragePath) {
+        await persistAdminSignatureDataUrl('', activeGestao.id, memberId, prevMemberMeta.signatureStoragePath);
+      }
+
+      const nextMembersMeta = { ...(activePrivateMeta?.membersMeta || {}) };
+      delete nextMembersMeta[memberId];
+
+      const tasks: Promise<void>[] = [
+        saveGestao({
+          ...activeGestao,
+          members: activeGestao.members.filter((m) => m.id !== memberId),
+        }),
+      ];
+
+      if (activePrivateMeta) {
+        tasks.push(
+          saveGestaoPrivateMeta({
+            ...activePrivateMeta,
+            membersMeta: nextMembersMeta,
+            updatedAt: new Date().toISOString(),
+          }),
+        );
+      }
+
+      await Promise.all(tasks);
       setModalOpen(false);
       notify('Integrante removido da gestão.', 'info');
     } catch (err) {
@@ -288,38 +383,61 @@ export function AdminGestoesPage() {
               <strong style={{ color: 'var(--camblu-action-blue)' }}>Adicionar Integrante</strong>
             </button>
 
-            {activeGestao.members.map((member) => (
-              <button
-                key={member.id}
-                type="button"
-                onClick={() => openEditPopup(member)}
-                className="m3-card m3-card--interactive"
-                style={{
-                  display: 'grid',
-                  placeItems: 'center',
-                  gap: '0.55rem',
-                  padding: '1.15rem 0.9rem',
-                  cursor: 'pointer',
-                  textAlign: 'center',
-                }}
-              >
-                <img
-                  src={member.photoUrl}
-                  alt={member.name}
+            {activeGestao.members.map((member) => {
+              const priv = activePrivateMeta?.membersMeta?.[member.id];
+              const hasEmail = Boolean(priv?.email);
+              const hasSignature = Boolean(priv?.signatureUrl || priv?.signatureStoragePath);
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={() => openEditPopup(member)}
+                  className="m3-card m3-card--interactive"
                   style={{
-                    inlineSize: '4.5rem',
-                    blockSize: '4.5rem',
-                    borderRadius: '9999px',
-                    objectFit: 'cover',
-                    border: '2px solid var(--md-sys-color-outline-variant)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    gap: '0.55rem',
+                    padding: '1.15rem 0.9rem',
+                    cursor: 'pointer',
+                    textAlign: 'center',
                   }}
-                />
-                <div style={{ display: 'grid', gap: '0.15rem' }}>
-                  <strong style={{ fontSize: '0.96rem' }}>{member.name}</strong>
-                  <span className="m3-badge" style={{ justifySelf: 'center' }}>{member.cargo}</span>
-                </div>
-              </button>
-            ))}
+                >
+                  <img
+                    src={member.photoUrl}
+                    alt={member.name}
+                    style={{
+                      inlineSize: '4.5rem',
+                      blockSize: '4.5rem',
+                      borderRadius: '9999px',
+                      objectFit: 'cover',
+                      border: '2px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  />
+                  <div style={{ display: 'grid', gap: '0.25rem' }}>
+                    <strong style={{ fontSize: '0.96rem' }}>{member.name}</strong>
+                    <span className="m3-badge" style={{ justifySelf: 'center' }}>{member.cargo}</span>
+                    <div style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
+                      <span
+                        className={`m3-badge ${hasEmail ? 'm3-badge--success' : ''}`}
+                        title={hasEmail ? `E-mail vinculado: ${priv?.email}` : 'Sem e-mail vinculado para certificado'}
+                        style={{ fontSize: '0.7rem', padding: '0.16rem 0.5rem', opacity: hasEmail ? 1 : 0.65 }}
+                      >
+                        <Icon name="mail" size={13} />
+                        <span>{hasEmail ? 'E-mail' : 'Sem e-mail'}</span>
+                      </span>
+                      <span
+                        className={`m3-badge ${hasSignature ? 'm3-badge--blue' : ''}`}
+                        title={hasSignature ? 'Assinatura cadastrada para atas' : 'Sem assinatura cadastrada'}
+                        style={{ fontSize: '0.7rem', padding: '0.16rem 0.5rem', opacity: hasSignature ? 1 : 0.65 }}
+                      >
+                        <Icon name="draw" size={13} />
+                        <span>{hasSignature ? 'Assinatura' : 'Sem assinatura'}</span>
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </article>
@@ -372,6 +490,29 @@ export function AdminGestoesPage() {
               </select>
             </div>
           </div>
+
+          <div className="m3-field">
+            <label htmlFor="gm-email">E-mail vinculado na plataforma (para recebimento automático de certificados)</label>
+            <input
+              id="gm-email"
+              type="email"
+              className="m3-input"
+              placeholder="Ex.: academico@furb.br ou conta Google usada no portal CAMBLU"
+              value={memberEmail}
+              onChange={(e) => setMemberEmail(e.target.value)}
+            />
+            <span className="m3-field-hint">
+              Visível apenas no /back. Os certificados de fim de gestão baseados na presença nas reuniões ficarão disponíveis em /certificados para este e-mail.
+            </span>
+          </div>
+
+          <SignatureInputField
+            key={`sig-${editingMemberId || (modalOpen ? 'add' : 'closed')}`}
+            memberName={memberName}
+            memberCargo={memberCargo}
+            value={memberSignature}
+            onChange={setMemberSignature}
+          />
 
           <ImageCropper1x1 key={editingMemberId || (modalOpen ? 'add' : 'closed')} onCropped={setMemberPhoto} />
           {memberPhoto && (

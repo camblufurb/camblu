@@ -60,6 +60,7 @@ import {
   type AdminAccessResolution,
 } from './governance.js';
 import { createProfileRouter } from './profileRoutes.js';
+import { createMinutesRouter } from './minutesRoutes.js';
 import { listAiReferenceFiles, loadAiReferenceInlinePayload } from './aiRefStorage.js';
 import {
   isEnrollmentVerifiedActive,
@@ -712,7 +713,7 @@ app.use((req, res, next) => {
     jsonLarge(req, res, next);
     return;
   }
-  if (req.path.startsWith('/api/transparency/')) {
+  if (req.path.startsWith('/api/transparency/') || req.path.startsWith('/api/minutes/')) {
     jsonMedium(req, res, next);
     return;
   }
@@ -732,6 +733,19 @@ function getServerGeminiAuth(): GeminiAuthInput {
     projectId: process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'camblu',
   };
 }
+
+app.use(
+  '/api',
+  createMinutesRouter({
+    db,
+    authAdmin,
+    verifyBearerToken,
+    enforceRateLimit,
+    getServerGeminiAuth,
+    sendNotificationEmail: (params) => sendDemandEmail(params),
+    resolveSiteOrigin,
+  }),
+);
 
 app.post('/api/transparency/categorize', async (req, res) => {
   const decoded = await verifyBearerToken(req);
@@ -1835,6 +1849,8 @@ app.get('/api/certificates/verify', async (req, res) => {
       code: c.code,
       ownerName: c.ownerName,
       maskedCpf,
+      memberCargo: c.memberCargo || undefined,
+      certificateKind: c.certificateKind || 'event',
       eventTitle: c.eventTitle,
       eventDateLabel: c.eventDateLabel,
       totalHours: c.totalHours,

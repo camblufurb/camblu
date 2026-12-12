@@ -8,7 +8,10 @@ rules_version = '2';
 //   - Owner read only + Admin read/write. Non-admins cannot escalate role or membership fields.
 // Collection: events/{eventId} (Public catalog, admin write)
 // Collection: tickets/{ticketId} (Owner or Admin read; Admin/Cloud Function write only)
-// Collection: certificates/{certId} (Owner or Admin read; Admin/Cloud Function write only)
+// Collection: certificates/{certId} (Owner by uid or verified ownerEmail, or Admin read; Admin/Cloud Function write only)
+// Collection: gestaoPrivateMeta/{gestaoId} (Admin-only PII emails, signature paths & hours-per-meeting config — separated from public gestoes)
+// Collection: meetingMinutes/{minuteId} (Admin-only meeting drafts, autosaved raw notes & attendance roll-call)
+// Collection: publicAtas/{ataId} (Publicly readable published ABNT minutes on /transparencia — zero PII/raw notes; Admin write/delete)
 // Collection: products/{productId} (Public catalog, admin write)
 // Collection: orders/{orderId} (Buyer or Admin read; Admin/Cloud Function write only)
 // Collection: transparencyEntries/{entryId} (Public read, admin write; no account balance stored)
@@ -55,6 +58,10 @@ service cloud.firestore {
 
     function hasOnlyAllowedFields(fields) {
       return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
     }
 
     function validStr(val, minLen, maxLen) {
@@ -196,7 +203,12 @@ service cloud.firestore {
     }
 
     match /certificates/{certId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow read: if isAdmin() ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid) ||
+                     (isAuthenticated() &&
+                      request.auth.token.email != null &&
+                      request.auth.token.email_verified == true &&
+                      resource.data.ownerEmail == request.auth.token.email.lower());
       allow write: if isAdmin();
     }
 
@@ -278,6 +290,119 @@ service cloud.firestore {
 
     match /systemSecrets/{secretId} {
       allow read, write: if false;
+    }
+
+    function isValidGestaoPrivateMeta(gestaoId) {
+      let d = request.resource.data;
+      return hasRequiredFields(['id', 'gestaoId', 'hoursPerMeeting', 'membersMeta', 'updatedAt']) &&
+             hasOnlyAllowedFields([
+               'id', 'gestaoId', 'hoursPerMeeting', 'countJustifiedHours',
+               'minAttendancePercent', 'membersMeta', 'certificatesIssuedAt', 'updatedAt'
+             ]) &&
+             d.id == gestaoId &&
+             d.gestaoId == gestaoId &&
+             d.hoursPerMeeting is number && d.hoursPerMeeting > 0 && d.hoursPerMeeting <= 40 &&
+             (!('countJustifiedHours' in d) || d.countJustifiedHours is bool) &&
+             (!('minAttendancePercent' in d) || (d.minAttendancePercent is number && d.minAttendancePercent >= 0 && d.minAttendancePercent <= 100)) &&
+             d.membersMeta is map && d.membersMeta.size() <= 120 &&
+             (!('certificatesIssuedAt' in d) || d.certificatesIssuedAt == null || validStr(d.certificatesIssuedAt, 1, 50)) &&
+             validStr(d.updatedAt, 1, 50);
+    }
+
+    function isValidMeetingMinute(minuteId) {
+      let d = request.resource.data;
+      return hasRequiredFields([
+               'id', 'ataNumber', 'title', 'meetingType', 'meetingDate',
+               'startTime', 'endTime', 'location', 'gestaoId', 'gestaoName',
+               'gestaoYear', 'attendance', 'agendas', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ataNumber', 'title', 'meetingType', 'meetingDate',
+               'startTime', 'endTime', 'location', 'gestaoId', 'gestaoName',
+               'gestaoYear', 'hoursOverride', 'openingNotes', 'closingNotes',
+               'attendance', 'agendas', 'status', 'publishedAt', 'publishedPdfUrl',
+               'publishedPdfStoragePath', 'publishedSnapshotUpdatedAt',
+               'createdByEmail', 'updatedByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             d.id == minuteId &&
+             d.ataNumber is int && d.ataNumber >= 1 && d.ataNumber <= 10000 &&
+             d.title is string && d.title.size() <= 260 &&
+             d.meetingType in ['ordinaria', 'extraordinaria', 'assembleia'] &&
+             validStr(d.meetingDate, 8, 20) &&
+             d.startTime is string && d.startTime.size() <= 16 &&
+             d.endTime is string && d.endTime.size() <= 16 &&
+             d.location is string && d.location.size() <= 260 &&
+             validStr(d.gestaoId, 1, 100) &&
+             validStr(d.gestaoName, 1, 160) &&
+             d.gestaoYear is int && d.gestaoYear >= 1990 && d.gestaoYear <= 2100 &&
+             (!('hoursOverride' in d) || d.hoursOverride == null || (d.hoursOverride is number && d.hoursOverride >= 0 && d.hoursOverride <= 40)) &&
+             (!('openingNotes' in d) || d.openingNotes == null || (d.openingNotes is string && d.openingNotes.size() <= 8000)) &&
+             (!('closingNotes' in d) || d.closingNotes == null || (d.closingNotes is string && d.closingNotes.size() <= 8000)) &&
+             d.attendance is list && d.attendance.size() <= 120 &&
+             d.agendas is list && d.agendas.size() <= 60 &&
+             d.status in ['draft', 'published'] &&
+             (!('publishedAt' in d) || d.publishedAt == null || (d.publishedAt is string && d.publishedAt.size() <= 50)) &&
+             (!('publishedPdfUrl' in d) || d.publishedPdfUrl == null || isValidPhotoUrl(d.publishedPdfUrl)) &&
+             (!('publishedPdfStoragePath' in d) || d.publishedPdfStoragePath == null || (d.publishedPdfStoragePath is string && d.publishedPdfStoragePath.size() <= 300 && d.publishedPdfStoragePath.matches('^public/atas/.+'))) &&
+             (!('publishedSnapshotUpdatedAt' in d) || d.publishedSnapshotUpdatedAt == null || (d.publishedSnapshotUpdatedAt is string && d.publishedSnapshotUpdatedAt.size() <= 50)) &&
+             (!('createdByEmail' in d) || d.createdByEmail == null || isValidEmail(d.createdByEmail)) &&
+             (!('updatedByEmail' in d) || d.updatedByEmail == null || isValidEmail(d.updatedByEmail)) &&
+             validStr(d.createdAt, 1, 50) &&
+             validStr(d.updatedAt, 1, 50);
+    }
+
+    function isValidPublicAta(ataId) {
+      let d = request.resource.data;
+      return hasRequiredFields([
+               'id', 'ataNumber', 'title', 'meetingType', 'meetingDate',
+               'startTime', 'endTime', 'location', 'gestaoId', 'gestaoName',
+               'gestaoYear', 'presentCount', 'justifiedCount', 'absentCount',
+               'attendanceSummary', 'agendaSummaries', 'publishedAt', 'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ataNumber', 'title', 'meetingType', 'meetingDate',
+               'startTime', 'endTime', 'location', 'gestaoId', 'gestaoName',
+               'gestaoYear', 'presentCount', 'justifiedCount', 'absentCount',
+               'attendanceSummary', 'agendaSummaries', 'pdfUrl', 'publishedAt', 'updatedAt'
+             ]) &&
+             d.id == ataId &&
+             d.ataNumber is int && d.ataNumber >= 1 && d.ataNumber <= 10000 &&
+             validStr(d.title, 1, 260) &&
+             d.meetingType in ['ordinaria', 'extraordinaria', 'assembleia'] &&
+             validStr(d.meetingDate, 8, 20) &&
+             d.startTime is string && d.startTime.size() <= 16 &&
+             d.endTime is string && d.endTime.size() <= 16 &&
+             d.location is string && d.location.size() <= 260 &&
+             validStr(d.gestaoId, 1, 100) &&
+             validStr(d.gestaoName, 1, 160) &&
+             d.gestaoYear is int && d.gestaoYear >= 1990 && d.gestaoYear <= 2100 &&
+             d.presentCount is int && d.presentCount >= 0 && d.presentCount <= 200 &&
+             d.justifiedCount is int && d.justifiedCount >= 0 && d.justifiedCount <= 200 &&
+             d.absentCount is int && d.absentCount >= 0 && d.absentCount <= 200 &&
+             d.attendanceSummary is list && d.attendanceSummary.size() <= 120 &&
+             d.agendaSummaries is list && d.agendaSummaries.size() <= 60 &&
+             (!('pdfUrl' in d) || d.pdfUrl == null || isValidPhotoUrl(d.pdfUrl)) &&
+             validStr(d.publishedAt, 1, 50) &&
+             validStr(d.updatedAt, 1, 50);
+    }
+
+    match /gestaoPrivateMeta/{gestaoId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidGestaoPrivateMeta(gestaoId);
+      allow delete: if isAdmin();
+    }
+
+    match /meetingMinutes/{minuteId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidMeetingMinute(minuteId);
+      allow update: if isAdmin() && isValidMeetingMinute(minuteId) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /publicAtas/{ataId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPublicAta(ataId);
+      allow delete: if isAdmin();
     }
 
     match /clubPromotions/{promoId} {

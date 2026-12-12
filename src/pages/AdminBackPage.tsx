@@ -28,6 +28,9 @@ const AdminEventsIndexPage = lazy(() =>
 );
 const AdminGestoesPage = lazy(() => import('./back/AdminGestoesPage').then((m) => ({ default: m.AdminGestoesPage })));
 const AdminLigasPage = lazy(() => import('./back/AdminLigasPage').then((m) => ({ default: m.AdminLigasPage })));
+const AdminMinutesPage = lazy(() =>
+  import('./back/AdminMinutesPage').then((m) => ({ default: m.AdminMinutesPage })),
+);
 const AdminQrLauncherPage = lazy(() => import('./back/AdminQrLauncherPage').then((m) => ({ default: m.AdminQrLauncherPage })));
 const AdminShopDeliveriesPage = lazy(() =>
   import('./back/AdminShopDeliveriesPage').then((m) => ({ default: m.AdminShopDeliveriesPage })),
@@ -83,6 +86,7 @@ export function AdminBackPage() {
           </Route>
           <Route path="transparencia" element={<AdminTransparencyFinancePage />} />
           <Route path="transparencia/posts" element={<AdminTransparencyPostsPage />} />
+          <Route path="atas" element={<AdminMinutesPage />} />
           <Route path="gestoes" element={<AdminGestoesPage />} />
           <Route path="editais" element={<AdminEditaisPage />} />
           <Route path="anais" element={<AdminAnaisPage />} />

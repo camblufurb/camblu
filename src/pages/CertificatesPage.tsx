@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import {
+  doesCertificateBelongToProfile,
   exportCertificatePdf,
   exportCertificatePng,
   renderCertificateToCanvas,
@@ -59,6 +60,8 @@ export function CertificatesPage() {
     code?: string;
     ownerName?: string;
     maskedCpf?: string;
+    memberCargo?: string;
+    certificateKind?: 'event' | 'gestao';
     eventTitle?: string;
     totalHours?: number;
   } | null>(null);
@@ -154,7 +157,17 @@ export function CertificatesPage() {
               </span>
               <h2>{found.ownerName}</h2>
               <p>
-                <strong>CPF:</strong> {maskCpf(found.ownerCpf)} · <strong>Evento:</strong> {found.eventTitle} ·{' '}
+                {digitsOnly(found.ownerCpf).length === 11 ? (
+                  <>
+                    <strong>CPF:</strong> {maskCpf(found.ownerCpf)} ·{' '}
+                  </>
+                ) : null}
+                {found.memberCargo ? (
+                  <>
+                    <strong>Cargo:</strong> {found.memberCargo} ·{' '}
+                  </>
+                ) : null}
+                <strong>Atividade:</strong> {found.eventTitle} ·{' '}
                 <strong>Carga horária:</strong> {found.totalHours}h
               </p>
               <CertificateLiveCanvas
@@ -170,7 +183,17 @@ export function CertificatesPage() {
               </span>
               <h2>{remoteVerified.ownerName}</h2>
               <p>
-                <strong>CPF:</strong> {remoteVerified.maskedCpf} · <strong>Evento:</strong> {remoteVerified.eventTitle} ·{' '}
+                {remoteVerified.maskedCpf && remoteVerified.maskedCpf !== '***' ? (
+                  <>
+                    <strong>CPF:</strong> {remoteVerified.maskedCpf} ·{' '}
+                  </>
+                ) : null}
+                {remoteVerified.memberCargo ? (
+                  <>
+                    <strong>Cargo:</strong> {remoteVerified.memberCargo} ·{' '}
+                  </>
+                ) : null}
+                <strong>Atividade:</strong> {remoteVerified.eventTitle} ·{' '}
                 <strong>Carga horária:</strong> {remoteVerified.totalHours}h
               </p>
             </div>
@@ -205,9 +228,7 @@ export function CertificatesPage() {
     );
   }
 
-  const myCerts = certificates.filter(
-    (c) => c.ownerUid === profile.uid || digitsOnly(c.ownerCpf) === digitsOnly(profile.cpf),
-  );
+  const myCerts = certificates.filter((c) => doesCertificateBelongToProfile(c, profile));
 
   return (
     <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '1.75rem' }}>

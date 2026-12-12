@@ -1,0 +1,481 @@
+@layer components {
+  /* ======================================================================
+     Editor de Atas, Sistema de Chamadas & Assinaturas (/back/atas e /back/gestoes)
+     Material Design 3 Expressive + 2.5D Skeuomorphic + One UI Frosted Pills
+     Tema Azul: #3b82f7 | Roxo reservado estritamente para recursos de IA
+     ====================================================================== */
+
+  /* 2.5D Theme Blue (#3b82f7) Button */
+  .minutes-btn-blue-25d {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-block-size: 44px;
+    padding: 0.6rem 1.3rem;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, #5697ff 0%, #3b82f7 55%, #266be4 100%);
+    border: 1.5px solid #1e5ed6;
+    color: #ffffff;
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+    text-shadow: 0 1px 1px rgba(15, 36, 94, 0.24);
+    box-shadow:
+      0 3px 10px -1px rgba(59, 130, 247, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -1.5px 0 rgba(15, 42, 110, 0.22);
+    transition:
+      transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 200ms ease,
+      opacity 160ms ease;
+  }
+
+  .minutes-btn-blue-25d:hover:not(:disabled) {
+    transform: translateY(-1.5px);
+    box-shadow:
+      0 6px 16px -1px rgba(59, 130, 247, 0.48),
+      inset 0 1px 0 rgba(255, 255, 255, 0.66),
+      inset 0 -1.5px 0 rgba(15, 42, 110, 0.24);
+    text-decoration: none;
+  }
+
+  .minutes-btn-blue-25d:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+  }
+
+  .minutes-btn-blue-25d:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  /* 2.5D AI Magic Pen Button (Purple strictly reserved for AI) */
+  .minutes-btn-ai-25d {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-block-size: 42px;
+    padding: 0.55rem 1.15rem;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #60a5fa 0%, #8b5cf6 52%, #7c3aed 100%);
+    border: 1.5px solid #6d28d9;
+    color: #ffffff;
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-shadow: 0 1px 1px rgba(46, 16, 101, 0.28);
+    box-shadow:
+      0 3px 12px -1px rgba(124, 58, 237, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -1.5px 0 rgba(46, 16, 101, 0.26);
+    transition:
+      transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 200ms ease,
+      opacity 160ms ease;
+  }
+
+  .minutes-btn-ai-25d:hover:not(:disabled) {
+    transform: translateY(-1.5px) scale(1.01);
+    box-shadow:
+      0 6px 18px -1px rgba(124, 58, 237, 0.48),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -1.5px 0 rgba(46, 16, 101, 0.28);
+  }
+
+  .minutes-btn-ai-25d:active:not(:disabled) {
+    transform: translateY(1px) scale(0.98);
+  }
+
+  .minutes-btn-ai-25d:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .minutes-btn-ai-icon {
+    min-inline-size: 40px;
+    min-block-size: 40px;
+    padding: 0.45rem 0.85rem;
+  }
+
+  /* Sliding Segmented Pill Tabs (Anotações | Texto Final) */
+  .minutes-segmented-tabs {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.28rem;
+    background: #eef3fb;
+    padding: 0.26rem;
+    border-radius: 9999px;
+    border: 1px solid #d5e0f2;
+    isolation: isolate;
+    min-inline-size: min(100%, 17.5rem);
+  }
+
+  .minutes-segmented-indicator {
+    position: absolute;
+    inset-block: 0.26rem;
+    inset-inline-start: 0.26rem;
+    inline-size: calc(50% - 0.4rem);
+    border-radius: 9999px;
+    background: linear-gradient(180deg, #5697ff 0%, #3b82f7 55%, #266be4 100%);
+    border: 1.5px solid #1e5ed6;
+    box-shadow:
+      0 4px 11px rgba(59, 130, 247, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -1.5px 0 rgba(15, 42, 110, 0.22);
+    transition:
+      transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background 220ms ease,
+      border-color 220ms ease,
+      box-shadow 220ms ease;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .minutes-segmented-tabs[data-second='true'] .minutes-segmented-indicator {
+    transform: translateX(calc(100% + 0.28rem));
+  }
+
+  .minutes-segmented-tabs[data-second='true'][data-ai-second='true'] .minutes-segmented-indicator {
+    background: linear-gradient(180deg, #9d72ff 0%, #7c3aed 58%, #6d28d9 100%);
+    border-color: #5b21b6;
+    box-shadow:
+      0 4px 12px rgba(124, 58, 237, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -1.5px 0 rgba(46, 16, 101, 0.24);
+  }
+
+  .minutes-segmented-btn {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-block-size: 34px;
+    padding: 0.38rem 0.8rem;
+    border-radius: 9999px;
+    border: none;
+    background: transparent;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #334155;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      color 180ms ease,
+      transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .minutes-segmented-btn[aria-selected='true'] {
+    color: #ffffff;
+  }
+
+  /* Connected Button Group for Attendance Roll-Call (Presente / Justificado / Ausente) */
+  .minutes-attendance-group {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 3px;
+    min-inline-size: min(100%, 19.5rem);
+  }
+
+  .minutes-attendance-btn {
+    position: relative;
+    overflow: hidden;
+    flex: 1 1 0%;
+    min-inline-size: 0;
+    min-block-size: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.32rem;
+    padding: 0.42rem 0.72rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background: #f8fafc;
+    color: #475569;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      flex-grow 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 170ms cubic-bezier(0.2, 0, 0, 1),
+      color 170ms ease,
+      border-color 170ms ease,
+      box-shadow 190ms ease;
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:first-child {
+    border-radius: 9999px 4px 4px 9999px;
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:last-child {
+    border-radius: 4px 9999px 9999px 4px;
+  }
+
+  .minutes-attendance-group:has(> .minutes-attendance-btn:hover:not(:disabled))
+    > .minutes-attendance-btn:not(:hover) {
+    flex-grow: 0.78;
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:hover:not(:disabled) {
+    flex-grow: 1.44;
+    z-index: 2;
+    border-radius: 14px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:first-child:hover:not(:disabled) {
+    border-radius: 9999px 14px 14px 9999px;
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:last-child:hover:not(:disabled) {
+    border-radius: 14px 9999px 9999px 14px;
+  }
+
+  .minutes-attendance-group > .minutes-attendance-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .minutes-attendance-btn[data-variant='presente'][aria-pressed='true'] {
+    background: #16a34a;
+    border-color: #15803d;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  .minutes-attendance-btn[data-variant='justificado'][aria-pressed='true'] {
+    background: #3b82f7;
+    border-color: #2563eb;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  .minutes-attendance-btn[data-variant='ausente'][aria-pressed='true'] {
+    background: #ef4444;
+    border-color: #dc2626;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  /* Light Blue & Purple AI Shimmer Skeleton (Enquanto gera descrição institucional) */
+  .minutes-ai-skeleton-box {
+    position: relative;
+    overflow: hidden;
+    min-block-size: 9.25rem;
+    padding: 1.1rem 1.15rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1.5px solid rgba(139, 92, 246, 0.36);
+    background: linear-gradient(135deg, #eff6ff 0%, #f3e8ff 52%, #e0f2fe 100%);
+    display: grid;
+    align-content: center;
+    gap: 0.72rem;
+  }
+
+  .minutes-ai-skeleton-box::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      100deg,
+      transparent 0%,
+      rgba(125, 211, 252, 0.45) 28%,
+      rgba(168, 85, 247, 0.42) 52%,
+      rgba(255, 255, 255, 0.78) 68%,
+      transparent 100%
+    );
+    transform: translateX(-110%);
+    animation: minutesAiShimmerSweep 1.35s infinite cubic-bezier(0.4, 0, 0.2, 1);
+    pointer-events: none;
+  }
+
+  .minutes-ai-skeleton-line {
+    block-size: 0.82rem;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, rgba(96, 165, 250, 0.38) 0%, rgba(168, 85, 247, 0.36) 100%);
+  }
+
+  .minutes-ai-skeleton-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    justify-self: start;
+    padding: 0.24rem 0.72rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.84);
+    border: 1px solid rgba(139, 92, 246, 0.35);
+    color: #6d28d9;
+    font-size: 0.76rem;
+    font-weight: 700;
+  }
+
+  @keyframes minutesAiShimmerSweep {
+    100% {
+      transform: translateX(115%);
+    }
+  }
+
+  /* Autosave One UI Frosted Status Pill */
+  .minutes-autosave-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.34rem 0.82rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid #d4e0ec;
+    font-size: 0.79rem;
+    font-weight: 650;
+    color: #334155;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    transition:
+      transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .minutes-autosave-pill[data-status='saving'] {
+    border-color: #93c5fd;
+    color: #1d4ed8;
+  }
+
+  .minutes-autosave-pill[data-status='saved'] {
+    border-color: #86efac;
+    color: #15803d;
+  }
+
+  .minutes-autosave-pill[data-status='error'] {
+    border-color: #fca5a5;
+    color: #b91c1c;
+  }
+
+  /* Agenda Item Panel Shared Axis X Switch */
+  .minutes-tab-panel {
+    animation: minutesTabSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes minutesTabSlideIn {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  /* Attendance Member Row */
+  .minutes-member-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    padding: 0.75rem 0.95rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+
+  .minutes-member-row[data-status='presente'] {
+    border-color: rgba(22, 163, 74, 0.42);
+    background: rgba(240, 253, 244, 0.65);
+  }
+
+  .minutes-member-row[data-status='justificado'] {
+    border-color: rgba(59, 130, 247, 0.42);
+    background: rgba(239, 246, 255, 0.65);
+  }
+
+  .minutes-member-row[data-status='ausente'] {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(254, 242, 242, 0.55);
+  }
+
+  /* Signature Pad & ABNT Preview Box (/back/gestoes) */
+  .signature-preview-paper {
+    background: #ffffff;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: var(--md-sys-shape-corner-md);
+    padding: 1rem 1.25rem 0.85rem;
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    text-align: center;
+  }
+
+  .signature-line-rule {
+    inline-size: min(100%, 17rem);
+    border-block-start: 1.25px solid #111827;
+    padding-block-start: 0.3rem;
+    font-family: 'Times New Roman', Times, serif;
+    color: #111827;
+    line-height: 1.25;
+  }
+
+  .signature-draw-canvas {
+    inline-size: 100%;
+    max-inline-size: 28rem;
+    block-size: 140px;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1.5px solid #94a3b8;
+    background: #ffffff;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* Bottom Sticky Action Bar for Minutes Editor */
+  .minutes-bottom-bar {
+    position: sticky;
+    inset-block-end: 0.85rem;
+    z-index: 12;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid #cbd5e1;
+    border-radius: 24px;
+    padding: 0.9rem 1.15rem;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .minutes-btn-blue-25d,
+    .minutes-btn-ai-25d,
+    .minutes-segmented-indicator,
+    .minutes-segmented-btn,
+    .minutes-attendance-btn,
+    .minutes-tab-panel {
+      transition: none !important;
+      animation: none !important;
+      transform: none !important;
+    }
+
+    .minutes-segmented-tabs[data-second='true'] .minutes-segmented-indicator {
+      transform: translateX(calc(100% + 0.28rem)) !important;
+    }
+
+    .minutes-ai-skeleton-box::after {
+      animation: none !important;
+      opacity: 0.35;
+      transform: none !important;
+    }
+  }
+}

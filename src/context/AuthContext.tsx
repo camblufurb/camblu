@@ -172,7 +172,13 @@ function readRegistry(): UserProfile[] {
   try {
     const raw = localStorage.getItem(DEMO_REGISTRY_STORAGE);
     if (!raw) return INITIAL_DEMO_REGISTRY;
-    const saved = (JSON.parse(raw) as UserProfile[]).map(withDemoAvatar);
+    const saved = (JSON.parse(raw) as UserProfile[]).map((u) => {
+      const withAvatar = withDemoAvatar(u);
+      if (withAvatar.uid === 'camblu-admin-demo' && withAvatar.cpf === '52998224725') {
+        return { ...withAvatar, cpf: '11144477735' };
+      }
+      return withAvatar;
+    });
     const missingSeeds = INITIAL_DEMO_REGISTRY.filter(
       (seed) => !saved.some((u) => u.uid === seed.uid),
     );
@@ -435,7 +441,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       name: demoRole === 'admin' ? 'Gestão CAMBLU (Admin)' : 'Estudante Demo MEDFURB',
       email: targetEmail,
       photoURL: DEMO_AVATAR_URL,
-      cpf: demoRole === 'admin' ? '52998224725' : '',
+      cpf: demoRole === 'admin' ? '11144477735' : '',
       phone: demoRole === 'admin' ? '4733210277' : '',
       affiliation: 'FURB',
       turma: demoRole === 'admin' ? '63' : '',

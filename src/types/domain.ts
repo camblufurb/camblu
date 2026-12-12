@@ -166,6 +166,12 @@ export interface CertificateRecord {
   ownerUid: string;
   ownerName: string;
   ownerCpf: string;
+  ownerEmail?: string;
+  memberCargo?: string;
+  certificateKind?: 'event' | 'gestao';
+  meetingsPresentCount?: number;
+  meetingsTotalCount?: number;
+  hoursPerMeeting?: number;
   totalHours: number;
   issuedAt: string;
   templateConfig?: CertificateTemplateConfig;
@@ -346,6 +352,113 @@ export interface GestaoTerm {
   proposals?: string[];
   members: GestaoMember[];
   createdAt?: string;
+}
+
+export interface GestaoMemberPrivateInfo {
+  memberId: string;
+  email?: string;
+  signatureUrl?: string;
+  signatureStoragePath?: string;
+  updatedAt?: string;
+}
+
+export interface GestaoPrivateMeta {
+  id: string; // matches GestaoTerm.id
+  gestaoId: string;
+  hoursPerMeeting: number;
+  countJustifiedHours?: boolean;
+  minAttendancePercent?: number;
+  membersMeta: Record<string, GestaoMemberPrivateInfo>;
+  certificatesIssuedAt?: string | null;
+  updatedAt: string;
+}
+
+export type MeetingAttendanceStatus = 'presente' | 'justificado' | 'ausente';
+
+export interface MeetingAttendanceEntry {
+  memberId: string;
+  name: string;
+  cargo: GestaoCargo | string;
+  photoUrl?: string;
+  status: MeetingAttendanceStatus;
+  justification?: string;
+}
+
+export type AgendaEditorTab = 'notes' | 'final';
+
+export interface MeetingAgendaItem {
+  id: string;
+  order: number;
+  title: string;
+  notes: string;
+  formattedText: string;
+  activeTab: AgendaEditorTab;
+  formattedAt?: string;
+  sourceDemandId?: string;
+  sourceProtocolNumber?: string;
+}
+
+export type MeetingMinuteType = 'ordinaria' | 'extraordinaria' | 'assembleia';
+
+export type MeetingMinuteStatus = 'draft' | 'published';
+
+export interface MeetingMinute {
+  id: string;
+  ataNumber: number;
+  title: string;
+  meetingType: MeetingMinuteType;
+  meetingDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  location: string;
+  gestaoId: string;
+  gestaoName: string;
+  gestaoYear: number;
+  hoursOverride?: number | null;
+  openingNotes?: string;
+  closingNotes?: string;
+  attendance: MeetingAttendanceEntry[];
+  agendas: MeetingAgendaItem[];
+  status: MeetingMinuteStatus;
+  publishedAt?: string | null;
+  publishedPdfUrl?: string | null;
+  publishedPdfStoragePath?: string | null;
+  publishedSnapshotUpdatedAt?: string | null;
+  createdByEmail?: string;
+  updatedByEmail?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicMeetingMinute {
+  id: string;
+  ataNumber: number;
+  title: string;
+  meetingType: MeetingMinuteType;
+  meetingDate: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  gestaoId: string;
+  gestaoName: string;
+  gestaoYear: number;
+  presentCount: number;
+  justifiedCount: number;
+  absentCount: number;
+  attendanceSummary: Array<{
+    memberId: string;
+    name: string;
+    cargo: string;
+    status: MeetingAttendanceStatus;
+  }>;
+  agendaSummaries: Array<{
+    order: number;
+    title: string;
+    finalText: string;
+  }>;
+  pdfUrl?: string | null;
+  publishedAt: string;
+  updatedAt: string;
 }
 
 export interface LigaAcademica {
