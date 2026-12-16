@@ -86,8 +86,8 @@ const SECIMED_PILLARS = [
 ] as const;
 
 /**
- * SECIMED editorial showcase featuring configurable 4-color expressive palette,
- * animated Climate Crisis variable typography, and photography placeholders for event highlights.
+ * Página editorial da SECIMED com paleta expressiva configurável de 4 cores,
+ * tipografia variável animada Climate Crisis e espaços fotográficos de destaque do evento.
  */
 export function SecimedPage() {
   const { events } = useAppData();

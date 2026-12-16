@@ -6,7 +6,7 @@ import { uploadPublicImageFile } from '../../lib/storageUpload';
 import type { AnaisEdition } from '../../types/domain';
 
 /**
- * Admin page to publish and edit SECIMED proceedings editions with custom PDF link and cover image upload.
+ * Página administrativa para publicar e editar edições dos anais da SECIMED com link PDF personalizado e envio de capa.
  */
 export function AdminAnaisPage() {
   const { anais, saveAnais } = useAppData();

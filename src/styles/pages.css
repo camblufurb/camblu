@@ -193,7 +193,7 @@
   }
 
 
-  /* SECIMED Material You Expressive Custom Theme */
+  /* Tema personalizado da SECIMED (Material You Expressive) */
   .secimed-theme-stage {
     background: var(--secimed-bg, #f2efe6);
     color: #24191e;
@@ -769,7 +769,7 @@
   }
 
   /* ======================================================================
-     Instituições — Constelação Orgânica M3 Expressive (estilo Google Messages)
+     Instituições — Constelação Orgânica M3 Expressive
      ====================================================================== */
   .inst-expressive-cluster {
     position: relative;

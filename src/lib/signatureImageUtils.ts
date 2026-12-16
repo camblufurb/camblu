@@ -29,8 +29,8 @@ function loadBrowserImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Normalizes an uploaded signature image (photo on white paper or transparent PNG)
- * into a clean, dark-ink transparent PNG suitable for embedding above an ABNT PDF signature line.
+ * Normaliza uma imagem de assinatura enviada (foto em papel branco ou PNG transparente)
+ * em um PNG transparente com tinta escura limpo para incorporação acima da linha de assinatura no PDF ABNT.
  */
 export async function processSignatureImageToTransparentPng(
   source: File | string,
@@ -75,12 +75,12 @@ export async function processSignatureImageToTransparentPng(
       } else if (lum >= 0.74) {
         const ratio = (0.89 - lum) / (0.89 - 0.74);
         data[i + 3] = Math.round(a * Math.max(0, Math.min(1, ratio)));
-        // Deepen ink stroke contrast slightly so faint pen edges stay crisp on print
+        // Reforça levemente o contraste do traço para manter bordas finas de caneta nítidas na impressão
         data[i] = Math.round(data[i] * 0.55);
         data[i + 1] = Math.round(data[i + 1] * 0.55);
         data[i + 2] = Math.round(data[i + 2] * 0.55);
       } else {
-        // Normalize dark blue/black pen ink for institutional monochrome print clarity
+        // Normaliza tinta de caneta azul-escura/preta para nitidez em impressão institucional monocromática
         data[i] = Math.round(data[i] * 0.45);
         data[i + 1] = Math.round(data[i + 1] * 0.45);
         data[i + 2] = Math.round(data[i + 2] * 0.48);
@@ -90,7 +90,7 @@ export async function processSignatureImageToTransparentPng(
     ctx.putImageData(imageData, 0, 0);
   }
 
-  // Auto-trim empty transparent borders around the signature stroke
+  // Recorta automaticamente as bordas transparentes vazias ao redor do traço da assinatura
   const trimmed = trimTransparentCanvas(canvas, 8);
   return trimmed.toDataURL('image/png');
 }
@@ -137,8 +137,8 @@ export function trimTransparentCanvas(sourceCanvas: HTMLCanvasElement, padding =
 }
 
 /**
- * Stores a member's handwritten signature inside admin-only Firebase Storage (`admin/gestao-signatures/...`)
- * so raw signature files are never publicly readable by unauthenticated visitors.
+ * Armazena a assinatura manuscrita de um membro no Firebase Storage restrito a administradores (`admin/gestao-signatures/...`)
+ * para que arquivos brutos de assinatura nunca fiquem legíveis publicamente.
  */
 export async function persistAdminSignatureDataUrl(
   urlOrDataUrl: string,
@@ -184,7 +184,7 @@ export async function persistAdminSignatureDataUrl(
 }
 
 /**
- * Loads raw PNG bytes for a member signature so `pdf-lib` can embed it into the published ABNT PDF.
+ * Carrega os bytes PNG brutos da assinatura de um membro para incorporação via `pdf-lib` no PDF ABNT publicado.
  */
 export async function loadMemberSignaturePngBytes(
   info?: GestaoMemberPrivateInfo | null,
@@ -210,7 +210,7 @@ export async function loadMemberSignaturePngBytes(
       return bytes;
     }
 
-    // Normalize any non-PNG data URL or remote image into PNG bytes via Canvas
+    // Converte qualquer data URL ou imagem remota não-PNG em bytes PNG via Canvas
     const normalizedPngDataUrl = await processSignatureImageToTransparentPng(src, {
       removeWhiteBackground: false,
     });
@@ -227,8 +227,8 @@ export async function loadMemberSignaturePngBytes(
 }
 
 /**
- * Uploads a published ABNT Ata PDF to `public/atas/<minuteId>/...` in Firebase Storage,
- * or returns a base64 data URL in local demo mode so `/transparencia` can open/download it offline.
+ * Envia o PDF ABNT publicado de uma Ata para `public/atas/<minuteId>/...` no Firebase Storage,
+ * ou retorna uma data URL base64 no modo demo local para que `/transparencia` possa abrir/baixar offline.
  */
 export async function persistPublishedAtaPdf(
   pdfBytes: Uint8Array,
@@ -262,7 +262,7 @@ export async function persistPublishedAtaPdf(
     return { pdfUrl, storagePath: path };
   }
 
-  // Demo mode fallback: compact base64 PDF data URL (works across tabs on localhost)
+  // Fallback do modo demo: data URL base64 compacta do PDF (funciona entre abas em localhost)
   let binary = '';
   const chunkSize = 0x8000;
   for (let i = 0; i < pdfBytes.length; i += chunkSize) {

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { calculateShopPrice } from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
+import { isSafeCheckoutRedirectUrl } from '../lib/validators';
 import { useAppData } from './AppDataContext';
 import { useAuth } from './AuthContext';
 import { useToast } from '../components/ToastProvider';
@@ -79,7 +80,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
-      // ignore storage quota errors
+      // Ignora erros de cota de armazenamento
     }
   }, [cart]);
 
@@ -237,10 +238,14 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         }
         const data = (await res.json()) as { checkoutUrl?: string };
         if (data.checkoutUrl) {
+          if (!isSafeCheckoutRedirectUrl(data.checkoutUrl)) {
+            throw new Error('URL de pagamento inválida recebida do servidor.');
+          }
           logInfo('Checkout', 'Sessão Stripe Lojinha criada; redirecionando para pagamento');
           window.location.href = data.checkoutUrl;
           return;
         }
+        throw new Error('Sessão de pagamento não retornada pelo servidor.');
       }
 
       const newOrder: ShopOrder = {

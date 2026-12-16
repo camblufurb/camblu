@@ -1,6 +1,6 @@
 @layer components {
   /* ======================================================================
-     Clube CAMBLU Showcase — Xbox Game Pass x Fortnite Rarity Cards
+     Vitrine do Clube CAMBLU — Cartões de Níveis por Raridade
      ====================================================================== */
   .club-hero-stage {
     position: relative;
@@ -283,7 +283,7 @@
   }
 
   /* ======================================================================
-     Manual do Calouro — Estilo Googler / Build Your Future
+     Manual do Calouro — Layout Editorial Interativo
      ====================================================================== */
   .calouro-hero {
     background: var(--md-sys-color-surface-container-lowest);
@@ -763,7 +763,7 @@
   }
 
 
-  /* Mobile Compare Cards on Clube */
+  /* Cartões de comparação mobile no Clube CAMBLU */
   .club-compare-desktop {
     display: none;
   }

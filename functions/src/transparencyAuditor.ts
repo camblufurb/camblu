@@ -115,7 +115,7 @@ async function callGeminiStructuredJson<T>(params: {
 }
 
 /**
- * Computes deterministic inflow, outflow, net result, and asset/liability totals in cents.
+ * Calcula deterministicamente totais de entradas, saídas, resultado líquido, ativos e passivos em centavos.
  */
 export function computeMonthSnapshot(
   entries: ReadonlyArray<Pick<CategorizableTransparencyEntry, 'type' | 'amountCents'>>,
@@ -161,8 +161,8 @@ function formatCentsReais(cents: number): string {
 }
 
 /**
- * Stage 1: Uses `gemini-flash-lite-latest` to audit whether imported entries and chart formulas
- * match the raw Google Sheet tab and `overview` summary without double counting or misclassifications.
+ * Etapa 1: audita se os lançamentos importados e as fórmulas dos gráficos conferem com a aba bruta
+ * do Google Sheets e o resumo `overview`, sem dupla contagem ou classificação incorreta.
  */
 export async function auditMonthWithFlashLite(
   input: MonthAuditInput,
@@ -233,8 +233,8 @@ export async function auditMonthWithFlashLite(
 }
 
 /**
- * Stage 2: Uses `gemini-flash-latest` to inspect discrepancies found in Stage 1,
- * explain where the error lives in the data sources or formulas, and propose fixed entries + formulas.
+ * Etapa 2: analisa as divergências detectadas na Etapa 1, identifica a causa raiz nos dados ou fórmulas
+ * e propõe lançamentos corrigidos para aprovação da diretoria.
  */
 export async function proposeMonthFixWithFlashLatest(
   input: MonthAuditInput,
@@ -393,10 +393,9 @@ export async function proposeMonthFixWithFlashLatest(
 }
 
 /**
- * Full two-stage transparency verification workflow:
- * 1) `gemini-flash-lite-latest` validates import & math accuracy for the target month.
- * 2) When a discrepancy exists, `gemini-flash-latest` diagnoses the root cause and proposes
- *    explicit entry/formula fixes for administrator approval in `/back`.
+ * Fluxo completo de auditoria mensal da Transparência em duas etapas:
+ * 1) Validação rápida da importação e exatidão matemática do período.
+ * 2) Em caso de divergência, diagnóstico da causa raiz e proposta de correção para aprovação no `/back`.
  */
 export async function runTransparencyMonthAudit(
   input: MonthAuditInput,

@@ -20,7 +20,7 @@ export const ABNT_MARGIN_RIGHT = 56.69; // 2.0 cm
 export const ABNT_CONTENT_WIDTH = ABNT_PAGE_WIDTH - ABNT_MARGIN_LEFT - ABNT_MARGIN_RIGHT; // 453.55 pt (16.0 cm)
 export const ABNT_FIRST_LINE_INDENT = 35.43; // 1.25 cm
 export const ABNT_BODY_FONT_SIZE = 12;
-export const ABNT_BODY_LINE_HEIGHT = 18; // 1.5x spacing for 12pt
+export const ABNT_BODY_LINE_HEIGHT = 18; // Entrelinha 1,5x para fonte 12 pt
 export const ABNT_SMALL_FONT_SIZE = 10;
 
 const MONTHS_PT_BR = [
@@ -89,7 +89,7 @@ function wrapParagraphWords(
   for (const rawWord of tokens) {
     const maxW = getMaxW();
 
-    // Break single ultra-long unbroken tokens (e.g. URLs) safely
+    // Quebra com segurança tokens contínuos muito longos (ex.: URLs)
     if (font.widthOfTextAtSize(rawWord, fontSize) > maxW) {
       if (currentWords.length > 0) {
         lines.push({ words: currentWords, isLastInParagraph: false });
@@ -145,24 +145,24 @@ async function fetchBrowserMonochromeLogoBytes(): Promise<Uint8Array | null> {
       return new Uint8Array(await res.arrayBuffer());
     }
   } catch {
-    // Fallback below
+    // Fallback abaixo
   }
   return null;
 }
 
 export interface ExportAbntAtaPdfParams {
   minute: MeetingMinute;
-  /** Map of `memberId -> raw PNG bytes` for signatures of members registered in the management term */
+  /** Mapa de `memberId -> bytes PNG brutos` para assinaturas dos membros registrados na gestão */
   signaturePngByMemberId?: Record<string, Uint8Array | null | undefined>;
-  /** Optional explicit monochrome CAMBLU logo PNG bytes (used in tests or custom overrides) */
+  /** Bytes PNG opcionais da logo monocromática do CAMBLU (usados em testes ou substituições personalizadas) */
   monochromeLogoPngBytes?: Uint8Array | null;
 }
 
 /**
- * Generates an official ABNT NBR 14724 institutional Ata PDF using Times New Roman,
- * 3cm top/left and 2cm bottom/right margins, 1.5 line spacing, 1.25cm paragraph indentation,
- * justified body alignment, monochrome CAMBLU seal in the top-left corner, and the embedded
- * handwritten signatures of all PRESENT management members at the end.
+ * Gera o PDF oficial de Ata institucional no padrão ABNT NBR 14724 com fonte Times New Roman,
+ * margens de 3 cm (superior/esquerda) e 2 cm (inferior/direita), entrelinha 1,5, recuo de
+ * parágrafo de 1,25 cm, alinhamento justificado, brasão monocromático do CAMBLU no canto
+ * superior esquerdo e assinaturas manuscritas incorporadas de todos os membros PRESENTES ao final.
  */
 export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): Promise<Uint8Array> {
   const { minute, signaturePngByMemberId = {} } = params;
@@ -182,7 +182,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
   const black = rgb(0, 0, 0);
   const subtleGray = rgb(0.22, 0.22, 0.22);
 
-  // Embed monochrome CAMBLU logo in the top-left corner
+  // Incorpora a logo monocromática do CAMBLU no canto superior esquerdo
   const logoBytes =
     params.monochromeLogoPngBytes !== undefined
       ? params.monochromeLogoPngBytes
@@ -242,7 +242,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
       ABNT_CONTENT_WIDTH,
       ABNT_CONTENT_WIDTH,
     );
-    // Keep heading together with at least 2 lines of following paragraph
+    // Mantém o título junto com pelo menos 2 linhas do parágrafo seguinte
     ensureSpace(wrapped.length * ABNT_BODY_LINE_HEIGHT + ABNT_BODY_LINE_HEIGHT * 2);
     for (const ln of wrapped) {
       const lineStr = ln.words.join(' ');
@@ -325,7 +325,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
           );
           const gaps = ln.words.length - 1;
           const rawSpace = (availW - wordsWidthSum) / gaps;
-          // Prevent excessive word gaps if a line ended early before a huge word
+          // Evita espaçamento excessivo entre palavras quando a linha quebra antes de uma palavra muito longa
           const effectiveSpace = rawSpace > stdSpaceW * 3.4 ? stdSpaceW : rawSpace;
 
           let cursorX = ABNT_MARGIN_LEFT + indentX;
@@ -546,7 +546,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
     );
     y -= 6;
 
-    // Pre-embed all available PNG signatures into this PDFDocument
+    // Pré-incorpora todas as assinaturas PNG disponíveis neste PDFDocument
     const embeddedSigByMember = new Map<string, PDFImage>();
     for (const member of presentMembers) {
       const rawBytes = signaturePngByMemberId[member.memberId];
@@ -559,7 +559,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
           const jpgImg = await pdfDoc.embedJpg(rawBytes);
           embeddedSigByMember.set(member.memberId, jpgImg);
         } catch {
-          // Ignore malformed image; render clean signature line with name & cargo
+          // Ignora imagem malformada e renderiza linha de assinatura limpa com nome e cargo
         }
       }
     }
@@ -595,7 +595,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
           });
         }
 
-        // Signature rule line
+        // Linha de assinatura
         page.drawLine({
           start: { x: colX + 8, y: lineY },
           end: { x: colX + colWidth - 8, y: lineY },
@@ -603,7 +603,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
           color: black,
         });
 
-        // Member Full Name (Times New Roman Bold 10pt)
+        // Nome completo do membro (Times New Roman Negrito 10 pt)
         const safeName = toWinAnsiSafeAbnt(member.name).slice(0, 46);
         const nameW = fontBold.widthOfTextAtSize(safeName, ABNT_SMALL_FONT_SIZE);
         page.drawText(safeName, {
@@ -614,7 +614,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
           color: black,
         });
 
-        // Member Role / Cargo (Times New Roman 9pt)
+        // Cargo do membro (Times New Roman 9 pt)
         const safeCargo = toWinAnsiSafeAbnt(String(member.cargo || '')).slice(0, 52);
         const cargoSize = 9;
         const cargoW = fontRegular.widthOfTextAtSize(safeCargo, cargoSize);
@@ -639,7 +639,7 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
     const numW = fontRegular.widthOfTextAtSize(pageNumStr, ABNT_SMALL_FONT_SIZE);
     p.drawText(pageNumStr, {
       x: ABNT_PAGE_WIDTH - ABNT_MARGIN_RIGHT - numW,
-      y: ABNT_PAGE_HEIGHT - 56.69, // 2.0 cm from top edge per ABNT NBR 14724
+      y: ABNT_PAGE_HEIGHT - 56.69, // 2,0 cm da borda superior conforme ABNT NBR 14724
       size: ABNT_SMALL_FONT_SIZE,
       font: fontRegular,
       color: black,

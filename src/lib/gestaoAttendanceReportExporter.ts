@@ -22,8 +22,8 @@ function escapeCsvCell(value: string | number): string {
 }
 
 /**
- * Generates a UTF-8 BOM semicolon-delimited CSV report (Excel PT-BR ready) with consolidated
- * term attendance totals and per-meeting presence columns for every management member.
+ * Gera um relatório CSV com BOM UTF-8 separado por ponto e vírgula (pronto para Excel em PT-BR)
+ * com os totais consolidados de presença da gestão e colunas por reunião para cada integrante.
  */
 export function buildGestaoAttendanceCsv(params: GestaoAttendanceExportParams): string {
   const {
@@ -115,7 +115,7 @@ async function fetchBrowserMonochromeLogo(): Promise<Uint8Array | null> {
     const res = await fetch('/logo-camblu-mono.png');
     if (res.ok) return new Uint8Array(await res.arrayBuffer());
   } catch {
-    // Ignore
+    // Ignora falha ao carregar a logo
   }
   return null;
 }
@@ -132,8 +132,8 @@ function fitTextToWidth(text: string, font: PDFFont, size: number, maxWidth: num
 }
 
 /**
- * Generates an official A4 Landscape consolidated attendance report PDF (Times New Roman + CAMBLU monochrome seal)
- * accompanying end-of-term management certificate issuance.
+ * Gera o relatório oficial consolidado de presença em PDF A4 paisagem (Times New Roman + brasão
+ * monocromático do CAMBLU) para acompanhar a emissão dos certificados de fim de gestão.
  */
 export async function generateGestaoAttendancePdfBytes(
   params: GestaoAttendanceExportParams,
@@ -147,7 +147,7 @@ export async function generateGestaoAttendancePdfBytes(
     minAttendancePercent,
   } = params;
 
-  const PAGE_W = 841.89; // A4 Landscape
+  const PAGE_W = 841.89; // A4 paisagem
   const PAGE_H = 595.28;
   const MARGIN = 44;
   const CONTENT_W = PAGE_W - MARGIN * 2;
@@ -192,7 +192,7 @@ export async function generateGestaoAttendancePdfBytes(
     }
   };
 
-  // Header with monochrome CAMBLU seal
+  // Cabeçalho com brasão monocromático do CAMBLU
   if (embeddedLogo) {
     const aspect = embeddedLogo.height / Math.max(1, embeddedLogo.width);
     const drawW = 46;
@@ -230,7 +230,7 @@ export async function generateGestaoAttendancePdfBytes(
   });
   y -= 16;
 
-  // Summary strip
+  // Faixa de resumo
   const eligibleCount = rows.filter((r) => r.eligible).length;
   const totalCertHours = rows.filter((r) => r.eligible).reduce((sum, r) => sum + r.totalHours, 0);
   page.drawText(
@@ -241,7 +241,7 @@ export async function generateGestaoAttendancePdfBytes(
   );
   y -= 16;
 
-  // Table columns (total width = 753.89 pt)
+  // Colunas da tabela (largura total = 753,89 pt)
   const cols = [
     { key: 'name', label: 'Integrante', w: 154, align: 'left' as const },
     { key: 'cargo', label: 'Cargo na Gestão', w: 144, align: 'left' as const },
@@ -322,7 +322,7 @@ export async function generateGestaoAttendancePdfBytes(
     y -= rowH;
   });
 
-  // Meetings Index Summary
+  // Resumo do índice de reuniões
   const sortedMinutes = [...relevantMinutes].sort((a, b) => {
     const byDate = (a.meetingDate || '').localeCompare(b.meetingDate || '');
     if (byDate !== 0) return byDate;
@@ -358,7 +358,7 @@ export async function generateGestaoAttendancePdfBytes(
     }
   }
 
-  // Footer page numbering
+  // Numeração de páginas no rodapé
   pages.forEach((p, idx) => {
     const label = toWinAnsiSafeAbnt(`CAMBLU · Medicina FURB — Página ${idx + 1} de ${pages.length}`);
     const w = fontRegular.widthOfTextAtSize(label, 8.5);

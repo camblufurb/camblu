@@ -14,7 +14,7 @@ export interface M3LoadingIndicatorProps {
 }
 
 /**
- * React wrapper for the official Material Design 3 Expressive <m3-loading-indicator>.
+ * Wrapper React para o indicador de carregamento oficial Material Design 3 Expressive <m3-loading-indicator>.
  */
 export function M3LoadingIndicator({
   size = '48px',

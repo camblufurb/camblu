@@ -23,8 +23,8 @@ interface M3SplitButtonProps {
 }
 
 /**
- * Material Design 3 Expressive Split Button combining a primary pill-left action
- * with a trailing action button (either direct action or animated dropdown menu).
+ * Botão dividido Material Design 3 Expressive que combina uma ação principal à esquerda em pílula
+ * com um botão auxiliar à direita (ação direta ou menu suspenso animado).
  */
 export function M3SplitButton({
   primaryLabel,

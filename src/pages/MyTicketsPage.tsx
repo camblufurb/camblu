@@ -55,8 +55,8 @@ function QrLargeDialogCanvas({ qr, eventTitle }: { qr: TicketQrInstance; eventTi
 }
 
 /**
- * Displays active student tickets (< 7 days past event end) with event preview or session calendar tiles
- * that open the scannable QR Code modal on tap/click.
+ * Exibe ingressos ativos do estudante (< 7 dias após o término do evento) com prévia ou blocos
+ * de sessão que abrem o modal de QR Code escaneável ao tocar/clicar.
  */
 export function MyTicketsPage() {
   const { profile, signInWithGoogle, isDemoMode, findDemoUserByCpf } = useAuth();

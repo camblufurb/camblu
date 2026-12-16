@@ -47,7 +47,7 @@ function inferMimeType(storagePath: string, contentType?: unknown): string {
 }
 
 /**
- * Lists admin-only campus reference images stored in Firebase Storage under `admin/ai-ref/`.
+ * Lista as imagens de referência do campus restritas à diretoria armazenadas em `admin/ai-ref/`.
  */
 export async function listAiReferenceFiles(
   storageAdmin: Storage,
@@ -71,8 +71,8 @@ export async function listAiReferenceFiles(
 }
 
 /**
- * Downloads a reference image directly from private Firebase Storage on the backend so it is
- * never exposed in public Hosting assets or transferred twice over HTTP.
+ * Baixa uma imagem de referência diretamente do Firebase Storage privado no servidor,
+ * evitando exposição em assets públicos do Hosting ou transferências duplicadas via HTTP.
  */
 export async function loadAiReferenceInlinePayload(
   storageAdmin: Storage,

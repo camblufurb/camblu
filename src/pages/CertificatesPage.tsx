@@ -123,7 +123,7 @@ export function CertificatesPage() {
     }
   };
 
-  // Public validation route mode
+  // Modo de rota pública de validação
   if (isValidationMode) {
     const queryCode = (searchCode || codigo || '').trim().toLowerCase();
     const found = queryCode

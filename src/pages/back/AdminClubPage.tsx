@@ -11,7 +11,7 @@ import {
   extractAvailableTurmas,
   generatePromotionTxtList,
 } from '../../lib/clubPromotions';
-import { formatBrlFromCents } from '../../lib/validators';
+import { formatBrlFromCents, getCanonicalSiteOrigin } from '../../lib/validators';
 import type { ClubPromotion, MembershipTier } from '../../types/domain';
 
 type ClubAdminTab = 'members' | 'promotions';
@@ -27,7 +27,7 @@ export function AdminClubPage() {
   const [search, setSearch] = useState('');
   const tableCaptionId = useId();
 
-  // Promotion form state
+  // Estado do formulário de promoções
   const [editingId, setEditingId] = useState<string | null>(null);
   const [promoTitle, setPromoTitle] = useState('');
   const [promoStartDate, setPromoStartDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -38,7 +38,7 @@ export function AdminClubPage() {
   const [customTurmaInput, setCustomTurmaInput] = useState('');
   const [savingPromo, setSavingPromo] = useState(false);
 
-  // TXT preview & delete confirmation dialogs
+  // Diálogos de prévia TXT e confirmação de exclusão
   const [txtPreviewPromo, setTxtPreviewPromo] = useState<ClubPromotion | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ClubPromotion | null>(null);
 
@@ -169,7 +169,7 @@ export function AdminClubPage() {
   };
 
   const handleCopyLink = async (promoId: string) => {
-    const url = `${window.location.origin}/clube/promocao/${promoId}`;
+    const url = `${getCanonicalSiteOrigin()}/clube/promocao/${promoId}`;
     try {
       await navigator.clipboard.writeText(url);
       notify('Link de acompanhamento copiado!', 'success');

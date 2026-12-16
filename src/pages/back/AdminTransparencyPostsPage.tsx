@@ -28,9 +28,9 @@ function triggerSlideDownload(slide: TransparencyPosterSlide, monthLabel: string
 }
 
 /**
- * Generates and downloads the 3 monthly transparency carousel images (1080x1350).
- * On download, audits the month's spreadsheet import & calculation accuracy via `gemini-flash-lite-latest`
- * and escalates to `gemini-flash-latest` to explain discrepancies & request permission before applying fixes.
+ * Gera e baixa as 3 imagens do carrossel mensal de transparência (1080x1350).
+ * Ao baixar, audita a importação da planilha e a exatidão dos cálculos via serviço de IA,
+ * escalando para análise detalhada a fim de explicar divergências e pedir permissão antes de aplicar correções.
  */
 export function AdminTransparencyPostsPage() {
   const {
@@ -98,12 +98,12 @@ export function AdminTransparencyPostsPage() {
     setAuditResult(null);
     setVerifiedSnapshotKey('');
     notify(`3 imagens geradas para o post mensal de ${posterMonth}!`);
-    // Categorização complementar via Gemini sempre executa em segundo plano sem bloquear
+    // Categorização complementar via serviço de IA sempre executa em segundo plano sem bloquear
     if (!transparencyMeta.aiCategorizedAt && transparencyEntries.length > 0 && !backgroundAiRunning) {
       setBackgroundAiRunning(true);
       void categorizeTransparencyWithGemini()
         .catch(() => {
-          // silently ignore background categorization failure
+          // Ignora silenciosamente falhas na categorização em segundo plano
         })
         .finally(() => setBackgroundAiRunning(false));
     }
@@ -157,7 +157,7 @@ export function AdminTransparencyPostsPage() {
   const handleDownloadWithAudit = async (requestedSlides: TransparencyPosterSlide[]) => {
     if (requestedSlides.length === 0) return;
 
-    // If this exact month snapshot was already verified/approved cleanly in this session, download right away.
+    // Se este mesmo retrato mensal já foi validado ou aprovado nesta sessão, baixa imediatamente.
     if (verifiedSnapshotKey === snapshotKey) {
       executeDownloads(requestedSlides);
       return;
@@ -175,7 +175,7 @@ export function AdminTransparencyPostsPage() {
         return;
       }
 
-      // Discrepancy found: hold download, show root-cause + proposed fix from gemini-flash-latest, ask permission
+      // Divergência encontrada: pausa o download, exibe a causa raiz e a correção proposta pela IA e pede permissão
       setPendingSlidesToDownload(requestedSlides);
       setDialogOpen(true);
       notify(
@@ -185,8 +185,8 @@ export function AdminTransparencyPostsPage() {
     } catch (err) {
       notify(
         err instanceof Error
-          ? `Auditoria Gemini indisponível (${err.message}). Você pode baixar novamente para prosseguir.`
-          : 'Erro ao conferir cálculos com Gemini.',
+          ? `Auditoria inteligente indisponível (${err.message}). Você pode baixar novamente para prosseguir.`
+          : 'Erro ao conferir cálculos automaticamente.',
         'error',
       );
       setVerifiedSnapshotKey(snapshotKey);
@@ -534,7 +534,7 @@ export function AdminTransparencyPostsPage() {
       >
         <form onSubmit={handleSaveManualCategories} className="m3-motion-panel" style={{ display: 'grid', gap: '1rem' }}>
           <p className="text-muted" style={{ margin: 0 }}>
-            Ajuste manualmente as categorias usadas nos gráficos deste mês. A categorização automática pelo Gemini continua executando em segundo plano quando novos dados são sincronizados.
+            Ajuste manualmente as categorias usadas nos gráficos deste mês. A categorização inteligente continua executando em segundo plano quando novos dados são sincronizados.
           </p>
 
           <div className="table-wrapper" style={{ maxBlockSize: '24rem', overflowY: 'auto' }}>

@@ -2,7 +2,12 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { Router, type Request, type Response } from 'express';
 import { resolveAdminAccess } from './governance.js';
-import { digitsOnlyServer, isValidCpfServer, isValidEmailStrict } from './securityHelpers.js';
+import {
+  digitsOnlyServer,
+  installAsyncErrorWrapper,
+  isValidCpfServer,
+  isValidEmailStrict,
+} from './securityHelpers.js';
 
 class ProfileSaveError extends Error {
   status: number;
@@ -28,7 +33,7 @@ export function createProfileRouter(deps: {
   isSafeEnrollmentPdfUrl: (url: unknown, uid: string) => string | undefined;
 }): Router {
   const { db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl } = deps;
-  const router = Router();
+  const router = installAsyncErrorWrapper(Router());
 
   router.post('/profile/save', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
@@ -259,31 +264,33 @@ export function createProfileRouter(deps: {
         }
       });
 
-      // Link any pending email-bound certificates (e.g. end-of-term management certificates) to this user's UID & CPF
+      // Vincula certificados pendentes associados por e-mail (ex.: certificados de fim de gestão) ao UID e CPF deste usuário
       if (safeEmail) {
-        void (async () => {
-          try {
-            const certSnap = await db
-              .collection('certificates')
-              .where('ownerEmail', '==', safeEmail)
-              .get();
-            if (certSnap.empty) return;
-            const batch = db.batch();
-            let updates = 0;
-            for (const cDoc of certSnap.docs) {
+        try {
+          const certSnap = await db
+            .collection('certificates')
+            .where('ownerEmail', '==', safeEmail)
+            .get();
+          if (!certSnap.empty) {
+            const pendingRefs = certSnap.docs.filter((cDoc) => {
               const cData = cDoc.data() || {};
-              if (cData.ownerUid !== uid || digitsOnlyServer(cData.ownerCpf) !== cleanCpf) {
+              return cData.ownerUid !== uid || digitsOnlyServer(cData.ownerCpf) !== cleanCpf;
+            });
+            for (let i = 0; i < pendingRefs.length; i += 400) {
+              const chunk = pendingRefs.slice(i, i + 400);
+              const batch = db.batch();
+              for (const cDoc of chunk) {
                 batch.set(cDoc.ref, { ownerUid: uid, ownerCpf: cleanCpf }, { merge: true });
-                updates += 1;
               }
-            }
-            if (updates > 0) {
               await batch.commit();
             }
-          } catch {
-            // Non-blocking certificate backfill
           }
-        })();
+        } catch (backfillErr) {
+          console.warn('[CAMBLU-API] Falha não bloqueante no backfill de certificados por e-mail', {
+            uid,
+            message: (backfillErr as Error)?.message,
+          });
+        }
       }
 
       res.json({ ok: true, profile: savedProfile });

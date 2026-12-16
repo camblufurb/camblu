@@ -83,8 +83,8 @@ export function logError(
 }
 
 /**
- * Installs window-level listeners once so unhandled runtime errors and rejected promises
- * always expose file/line/stack origin in DevTools Console.
+ * Instala ouvintes em `window` uma única vez para que erros de execução não tratados e promessas
+ * rejeitadas exponham arquivo, linha e pilha de origem no console de desenvolvimento.
  */
 export function installGlobalErrorLogging(): void {
   if (typeof window === 'undefined' || globalLoggingInstalled) return;

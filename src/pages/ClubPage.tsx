@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { CLUB_COMPARISON_ROWS, CLUB_PLANS, getPlanPriceCents } from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
-import { formatBrlFromCents } from '../lib/validators';
+import { formatBrlFromCents, isSafeCheckoutRedirectUrl } from '../lib/validators';
 import type { MembershipCycle, MembershipTier } from '../types/domain';
 
 export function ClubPage() {
@@ -44,10 +44,14 @@ export function ClubPage() {
         }
         const data = (await res.json()) as { checkoutUrl?: string };
         if (data.checkoutUrl) {
+          if (!isSafeCheckoutRedirectUrl(data.checkoutUrl)) {
+            throw new Error('URL de assinatura inválida recebida do servidor.');
+          }
           logInfo('Clube', 'Sessão Stripe Clube criada; redirecionando');
           window.location.href = data.checkoutUrl;
           return;
         }
+        throw new Error('Sessão de assinatura não retornada pelo servidor.');
       }
 
       await updateMembershipLocal(tier, cycle);
@@ -62,7 +66,7 @@ export function ClubPage() {
 
   return (
     <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '2.5rem' }}>
-      {/* Hero Showcase (Xbox Game Pass + Fortnite Item Shop vibe) */}
+      {/* Destaque principal do Clube CAMBLU */}
       <div className="club-hero-stage page-hero-card m3-motion-hero">
         <div className="m3-hero-copy page-hero-inner" style={{ maxInlineSize: '54rem', flex: '1 1 22rem' }}>
           <AnimatedClimateTitle tone="light">

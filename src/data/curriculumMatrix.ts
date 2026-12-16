@@ -33,9 +33,9 @@ export interface TimelineBarSegment {
   label: string;
   hoursLabel: string;
   detailSummary: string;
-  /** Exact phase numbers covered so inspector highlights matching subjects. */
+  /** Números exatos das fases cobertas para destacar disciplinas correspondentes no inspetor. */
   phases: number[];
-  /** Subject name prefixes/exact matches in those phases for contextual inspector list. */
+  /** Prefixos ou nomes exatos das disciplinas nessas fases para a lista contextual do inspetor. */
   subjectNames: string[];
 }
 

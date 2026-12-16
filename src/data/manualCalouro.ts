@@ -228,10 +228,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Campus FURB, Laboratórios & Mostra MIPE',
-          caption: 'Vivência acadêmica nas plataformas, laboratórios da FURB e Mostra Integrada (MIPE)',
+          caption: 'Acesso às plataformas essenciais da FURB (Portal Acadêmico, DION e AVA3) e ao portal de Demandas do CAMBLU',
           icon: 'science',
           photoUrl: '/photos/manual/plataformas-mipe.webp',
-          photoPosition: 'center top',
+          photoPosition: 'center center',
           afterParagraphIndex: 0,
         },
         bullets: [
@@ -286,8 +286,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Rede de Apoio & Bem-Estar na MEDFURB',
-          caption: 'Placeholder de foto: rodas de conversa, acolhimento estudantil e ações de bem-estar do CAMBLU',
+          caption: 'Acolhimento presencial, escuta ativa e encaminhamento seguro pelo CAMBLU Mulher e Ouvidoria',
           icon: 'favorite',
+          photoUrl: '/photos/manual/ouvir-demanda.webp',
+          photoPosition: 'center 25%',
           afterParagraphIndex: 0,
         },
         links: [

@@ -19,7 +19,7 @@ export const MEMBERSHIP_TIER_NAME_MAP: Record<MembershipTier, string> = {
 };
 
 /**
- * Returns the numeric tier code from 0 (no active plan) to 4 (Lendário).
+ * Retorna o código numérico do plano de 0 (sem plano ativo) a 4 (Lendário).
  */
 export function getMembershipTierCode(
   tier: MembershipTier | string | undefined | null,

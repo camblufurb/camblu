@@ -47,7 +47,7 @@ function cleanMemberName(raw: string): string {
 }
 
 /**
- * Matches an extracted entry against existing management members by email, CPF, or normalized full name.
+ * Associa um registro extraído aos integrantes já cadastrados na gestão por e-mail, CPF ou nome completo normalizado.
  */
 function findMatchingMemberId(
   entry: { name: string; cpf: string; email: string },
@@ -73,7 +73,7 @@ function findMatchingMemberId(
 }
 
 /**
- * Runs deterministic validation, deduplication, and matching against existing members.
+ * Executa validação determinística, deduplicação e associação contra os integrantes existentes da gestão.
  */
 export function buildDeterministicBulkValidation(
   entries: BulkGestaoMemberDraft[],
@@ -132,8 +132,8 @@ export function buildDeterministicBulkValidation(
 }
 
 /**
- * Uses `gemini-3.5-flash-lite` to validate and refine bulk member extraction from pasted group messages,
- * then enforces strict deterministic CPF/email checksums and member matching.
+ * Utiliza o serviço de IA para validar e refinar a extração em massa de integrantes colados de mensagens,
+ * aplicando em seguida validação determinística estrita de CPF/e-mail e vínculo com membros existentes.
  */
 export async function validateBulkGestaoExtractionWithAi(params: {
   rawText: string;
@@ -220,15 +220,25 @@ export async function validateBulkGestaoExtractionWithAi(params: {
     };
   }
 
-  const aiDrafts: BulkGestaoMemberDraft[] = parsed.entries.map((item) => ({
-    name: String(item?.name || ''),
-    cpf: String(item?.cpf || ''),
-    email: String(item?.email || ''),
-  }));
+  const nonEmptyAiEntries = parsed.entries
+    .map((item) => ({
+      name: cleanMemberName(String(item?.name || '')),
+      cpf: digitsOnlyServer(item?.cpf).slice(0, 11),
+      email: String(item?.email || '').trim().toLowerCase().slice(0, 160),
+      aiMatchedMemberId: String(item?.matchedMemberId || '').trim(),
+    }))
+    .filter((item) => Boolean(item.name || item.cpf || item.email));
+
+  if (nonEmptyAiEntries.length === 0) {
+    return {
+      entries: buildDeterministicBulkValidation(draftEntries, existingMembers),
+      usedAi: false,
+    };
+  }
 
   const existingIds = new Set(existingMembers.map((m) => m.id));
-  const validated = buildDeterministicBulkValidation(aiDrafts, existingMembers).map((row, idx) => {
-    const aiMatch = String(parsed.entries?.[idx]?.matchedMemberId || '').trim();
+  const validated = buildDeterministicBulkValidation(nonEmptyAiEntries, existingMembers).map((row, idx) => {
+    const aiMatch = nonEmptyAiEntries[idx]?.aiMatchedMemberId || '';
     if (!row.matchedMemberId && aiMatch && existingIds.has(aiMatch)) {
       return {
         ...row,

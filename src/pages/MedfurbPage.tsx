@@ -36,7 +36,7 @@ const MEDFURB_KPIS = [
 export function MedfurbPage() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.5rem', overflowX: 'clip' }}>
-      {/* 1. Hero Editorial + Contatos + Navegação por Pills em Âncora */}
+      {/* 1. Destaque editorial + contatos + navegação por âncoras */}
       <section className="page-section container m3-motion-hero" style={{ display: 'grid', gap: '1.5rem' }}>
         <div
           className="m3-card m3-card--forest page-hero-card"
@@ -76,7 +76,7 @@ export function MedfurbPage() {
         </nav>
       </section>
 
-      {/* 2. Faixa de Marcos / Métricas (Estilo Workspace Retail) */}
+      {/* 2. Faixa de marcos e métricas do curso */}
       <section className="page-section container" style={{ paddingBlockStart: '0.75rem', display: 'grid', gap: '1.5rem' }}>
         <h2>A Medicina FURB em números e marcos oficiais</h2>
         <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 17rem), 1fr))' }}>
@@ -203,7 +203,7 @@ export function MedfurbPage() {
         </figure>
       </section>
 
-      {/* 5. Seção Infraestrutura (Showcase em Grade Clean) */}
+      {/* 5. Seção Infraestrutura (vitrine em grade limpa) */}
       <section id="sec-infraestrutura" className="page-section" style={{ background: 'var(--md-sys-color-surface-container-low)' }}>
         <div className="container" style={{ display: 'grid', gap: '1.5rem' }}>
           <div className="m3-motion-from-end" style={{ maxInlineSize: '46rem', display: 'grid', gap: '0.45rem' }}>
@@ -343,7 +343,7 @@ export function MedfurbPage() {
         </div>
       </section>
 
-      {/* 7. Seção Estágios Optativos (Split Asymmetric Showcase) */}
+      {/* 7. Seção Estágios Optativos (layout dividido assimétrico) */}
       <section id="sec-estagios" className="page-section" style={{ background: 'var(--md-sys-color-surface-container-low)' }}>
         <div className="container grid-two" style={{ alignItems: 'start' }}>
           <div className="m3-motion-from-start" style={{ display: 'grid', gap: '0.85rem' }}>
@@ -366,7 +366,7 @@ export function MedfurbPage() {
         </div>
       </section>
 
-      {/* 8. Seção TCC (Split Asymmetric Invertido) */}
+      {/* 8. Seção TCC (layout dividido assimétrico invertido) */}
       <section id="sec-tcc" className="page-section container" style={{ display: 'grid', gap: '1.75rem' }}>
         <div className="grid-two" style={{ alignItems: 'start' }}>
           <div className="m3-card m3-card--tonal m3-motion-from-start" style={{ display: 'grid', gap: '0.75rem' }}>

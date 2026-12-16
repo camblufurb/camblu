@@ -31,8 +31,8 @@ function toLocalInputValue(iso: string): string {
 }
 
 /**
- * Admin event general configuration including hybrid modes, archival toggle,
- * and SECIMED custom 4-color theme + feature photo management.
+ * Configuração geral de eventos no painel administrativo, incluindo modalidades híbridas,
+ * arquivamento, tema personalizado de 4 cores da SECIMED e gestão de fotos de destaque.
  */
 export function AdminEventOverviewPage() {
   const event = useAdminEvent();

@@ -88,9 +88,8 @@ function resolveCanonicalTabYear(entries: TransparencyEntry[], explicitYear?: nu
 }
 
 /**
- * Builds monthly stats ordered from most recent to oldest (capped at `maxMonths`, default 12)
- * with explicit year labels, and separates SECIMED editions into their own stats list so
- * SECIMED totals do not distort regular monthly charts.
+ * Monta estatísticas mensais ordenadas do mês mais recente para o mais antigo (limitadas a `maxMonths`, padrão 12)
+ * com rótulos explícitos de ano, separando edições da SECIMED em lista própria para não distorcer os gráficos mensais.
  */
 export function buildTransparencyPeriodSummary(
   entries: TransparencyEntry[],

@@ -1,32 +1,47 @@
+/** Vínculo acadêmico do usuário com o curso de Medicina da FURB. */
 export type UserAffiliation = 'FURB' | 'externo';
 
+/** Grade de tamanhos disponíveis para a camiseta de recepção dos calouros. */
 export type TShirtSize = 'PP' | 'P' | 'M' | 'G' | 'GG' | 'XG' | 'XXG' | 'Baby Look P' | 'Baby Look M' | 'Baby Look G';
 
+/** Nível de assinatura vigente no Clube CAMBLU. */
 export type MembershipTier = 'none' | 'comum' | 'raro' | 'epico' | 'lendario';
 
+/** Ciclo de cobrança da assinatura do Clube CAMBLU. */
 export type MembershipCycle = 'mensal' | 'semestral';
 
+/**
+ * Perfil completo do estudante ou integrante da diretoria armazenado em `users/{uid}`.
+ * Campos de CPF, assinatura do Clube e verificação de matrícula são controlados exclusivamente pelo servidor.
+ */
 export interface UserProfile {
   uid: string;
   name: string;
   email: string;
   photoURL?: string;
-  cpf: string; // normalized 11 digits
-  phone: string; // digits only with DDD
+  /** CPF normalizado contendo apenas os 11 dígitos numéricos. */
+  cpf: string;
+  /** Telefone/WhatsApp contendo apenas dígitos com DDD. */
+  phone: string;
   affiliation: UserAffiliation;
-  turma?: string; // digits only when affiliation === 'FURB'
+  /** Número da turma (apenas dígitos) quando `affiliation === 'FURB'`. */
+  turma?: string;
   isCalouro: boolean;
   tshirtSize?: TShirtSize;
+  /** URL no Firebase Storage do PDF de resumo de matrícula enviado pelo acadêmico FURB. */
   enrollmentSummaryUrl?: string;
   enrollmentSummaryFileName?: string;
   enrollmentSummaryUploadedAt?: string;
+  /** Indica se a matrícula em Medicina FURB foi validada para o semestre atual. */
   enrollmentVerified?: boolean;
   enrollmentVerifiedAt?: string;
+  /** Data/hora limite (ISO 8601) de validade da verificação semestral da matrícula. */
   enrollmentVerifiedUntil?: string | null;
   enrollmentVerificationSemester?: string;
   enrollmentVerificationReason?: string;
   membershipTier: MembershipTier;
   membershipCycle?: MembershipCycle;
+  /** Data/hora limite (ISO 8601) da vigência atual do Clube CAMBLU. */
   membershipValidUntil?: string | null;
   membershipSubscribedAt?: string | null;
   membershipActive: boolean;
@@ -36,17 +51,22 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+/** Definição de uma sessão/credenciamento com QR Code próprio dentro de um lote de evento. */
 export interface EventQrDefinition {
   id: string;
   label: string;
-  dateTime: string; // ISO string
+  /** Data e hora da sessão em formato ISO 8601. */
+  dateTime: string;
+  /** Carga horária contabilizada no certificado após o check-in desta sessão. */
   certificateHours: number;
 }
 
+/** Lote de ingressos configurado para um evento do CAMBLU. */
 export interface EventLot {
   id: string;
   name: string;
-  priceCents: number; // Stripe fees absorbed by CAMBLU
+  /** Preço unitário em centavos de BRL (taxas do Stripe absorvidas pelo CAMBLU). */
+  priceCents: number;
   totalQuantity: number;
   soldQuantity: number;
   qrCodesPerTicket: number;
@@ -54,17 +74,23 @@ export interface EventLot {
   active: boolean;
 }
 
+/** Posicionamento percentual e estilo tipográfico de um campo dinâmico sobre o template de certificado. */
 export interface CertificateFieldPosition {
-  xPercent: number; // 0..100 from left
-  yPercent: number; // 0..100 from top
+  /** Posição horizontal em percentual (0..100) a partir da borda esquerda. */
+  xPercent: number;
+  /** Posição vertical em percentual (0..100) a partir da borda superior. */
+  yPercent: number;
   fontSizePt: number;
-  widthPercent?: number; // 15..95 max printable width box
+  /** Largura máxima imprimível do campo em percentual (15..95). */
+  widthPercent?: number;
   colorHex: string;
   align: 'left' | 'center' | 'right';
 }
 
+/** Configuração visual do template PNG de certificado e coordenadas dos campos dinâmicos. */
 export interface CertificateTemplateConfig {
-  templateImageUrl: string; // PNG exported from Canva
+  /** URL da arte base em PNG (ex.: exportada do Canva em A4 paisagem). */
+  templateImageUrl: string;
   templateWidthPx: number;
   templateHeightPx: number;
   fields: {
@@ -80,6 +106,7 @@ export interface CertificateTemplateConfig {
   };
 }
 
+/** Paleta de cores personalizada aplicada à página pública e destaques de um evento. */
 export interface EventPaletteConfig {
   primary: string;
   secondary1: string;
@@ -90,6 +117,7 @@ export interface EventPaletteConfig {
 /** Alias mantido para compatibilidade com documentos antigos da SECIMED. */
 export type SecimedPaletteConfig = EventPaletteConfig;
 
+/** Evento oficial publicado no portal (simpósios, integrações, eventos acadêmicos e SECIMED). */
 export interface CambluEvent {
   id: string;
   slug: string;
@@ -118,6 +146,7 @@ export interface CambluEvent {
   createdAt: string;
 }
 
+/** Instância individual de QR Code pertencente a um ingresso emitido. */
 export interface TicketQrInstance {
   qrCode: string;
   definitionId: string;
@@ -128,6 +157,7 @@ export interface TicketQrInstance {
   checkedInBy?: string | null;
 }
 
+/** Registro auditável de transferência de titularidade de ingresso entre contas via CPF. */
 export interface TicketTransferLog {
   fromUid: string;
   fromCpf: string;
@@ -136,6 +166,7 @@ export interface TicketTransferLog {
   transferredAt: string;
 }
 
+/** Ingresso emitido para um participante (via gratuidade do Clube ou pagamento Stripe). */
 export interface Ticket {
   id: string;
   eventId: string;
@@ -151,11 +182,16 @@ export interface Ticket {
   discountReason?: string;
   status: 'valid' | 'used' | 'cancelled';
   qrInstances: TicketQrInstance[];
+  /** Lista indexada dos códigos QR do ingresso para consulta direta no Firestore durante o check-in. */
   qrCodes?: string[];
   transferHistory: TicketTransferLog[];
   purchasedAt: string;
 }
 
+/**
+ * Certificado oficial armazenado em `certificates/{certId}`.
+ * Suporta tanto certificados de participação em eventos (`event`) quanto certificados de gestão (`gestao`).
+ */
 export interface CertificateRecord {
   id: string;
   code: string;
@@ -177,24 +213,29 @@ export interface CertificateRecord {
   templateConfig?: CertificateTemplateConfig;
 }
 
+/** Quantidade disponível em estoque para um tamanho específico de produto. */
 export interface ProductSizeStock {
   size: string;
   stock: number;
 }
 
+/** Opção de cor/edição selecionável em um produto da Lojinha. */
 export interface ProductColorOption {
   name: string;
   hex: string;
 }
 
+/** Blocos de imagens editoriais do produto usados no estúdio fotográfico da Lojinha. */
 export interface ShopProductImageBlocks {
   furb_individual?: string[];
   furb_group?: string[];
   studio_gradient?: string[];
 }
 
+/** Tipo de serviço adicional selecionável no produto (Entrega Rápida ou personalizado). */
 export type ProductExtraOptionType = 'fast_delivery' | 'other';
 
+/** Configuração de adicional opcional cobrado por unidade na Lojinha. */
 export interface ProductExtraOption {
   enabled: boolean;
   type: ProductExtraOptionType;
@@ -203,12 +244,14 @@ export interface ProductExtraOption {
   priceCents: number;
 }
 
+/** Produto cadastrado no catálogo da Lojinha Oficial CAMBLU (`products/{productId}`). */
 export interface ShopProduct {
   id: string;
   slug?: string;
   name: string;
   description: string;
-  priceCents: number; // Stripe fees absorbed by CAMBLU
+  /** Preço base unitário em centavos de BRL (taxas do Stripe absorvidas pelo CAMBLU). */
+  priceCents: number;
   images: string[];
   imageBlocks?: ShopProductImageBlocks;
   aiReferenceImageUrl?: string;
@@ -223,6 +266,7 @@ export interface ShopProduct {
   createdAt?: string;
 }
 
+/** Item individual consolidado dentro de um pedido da Lojinha. */
 export interface ShopOrderItem {
   productId: string;
   productName: string;
@@ -236,6 +280,7 @@ export interface ShopOrderItem {
   extraOptionPriceCents?: number;
 }
 
+/** Pedido da Lojinha armazenado em `orders/{orderId}` (Stripe, venda externa ou doação). */
 export interface ShopOrder {
   id: string;
   buyerUid: string;
@@ -254,21 +299,31 @@ export interface ShopOrder {
   createdAt: string;
 }
 
+/** Natureza contábil de um lançamento financeiro no Portal da Transparência. */
 export type TransparencyType = 'receita' | 'despesa' | 'ativo' | 'passivo';
 
+/** Lançamento financeiro individual publicado em `transparencyEntries/{entryId}`. */
 export interface TransparencyEntry {
   id: string;
-  sheet: string; // e.g., 'Dezembro', 'Janeiro', ..., 'Novembro', 'SECIMED'
+  /** Nome da aba de origem na planilha (ex.: 'Dezembro', 'Janeiro', 'SECIMED'). */
+  sheet: string;
   year: number;
-  date: string; // YYYY-MM-DD
+  /** Data do lançamento no formato `YYYY-MM-DD`. */
+  date: string;
   type: TransparencyType;
-  category: string; // typeable + saved suggestions
+  /** Categoria contábil editável com sugestões padronizadas. */
+  category: string;
   description: string;
   amountCents: number;
   spreadsheetId?: string;
   createdAt: string;
 }
 
+/**
+ * Metadados do Portal da Transparência.
+ * Os campos de saldo (`currentBalanceCents`, `projectedBalanceCents`, `investedBalanceCents`)
+ * ficam restritos ao documento `transparencyMeta/config` (somente diretoria).
+ */
 export interface TransparencyMeta {
   driveMinutesUrl: string;
   spreadsheetUrl?: string;
@@ -283,6 +338,7 @@ export interface TransparencyMeta {
   updatedAt: string;
 }
 
+/** Edital ou chamada institucional divulgada em `/editais`. */
 export interface EditalItem {
   id: string;
   title: string;
@@ -295,9 +351,11 @@ export interface EditalItem {
   publishedAt: string;
 }
 
+/** Edição publicada dos Anais da SECIMED (ISSN 3086-612X). */
 export interface AnaisEdition {
   id: string;
-  editionTitle: string; // e.g. XXIII SECIMED (2026)
+  /** Título da edição (ex.: `XXIII SECIMED (2026)`). */
+  editionTitle: string;
   year: number;
   issn: string;
   summary: string;
@@ -307,6 +365,7 @@ export interface AnaisEdition {
   publishedAt: string;
 }
 
+/** Cargos oficiais disponíveis na composição das gestões do CAMBLU. */
 export type GestaoCargo =
   | 'Presidente'
   | 'Vice-Presidente'
@@ -323,6 +382,7 @@ export type GestaoCargo =
   | 'Diretoria de Eventos'
   | 'Treineiro(a)';
 
+/** Variantes de formas geométricas Material Design 3 Expressive usadas em retratos e brasões. */
 export type M3ShapeVariant =
   | 'circle'
   | 'squircle'
@@ -349,15 +409,18 @@ export type M3ShapeVariant =
   | 'oval'
   | 'pentagon';
 
+/** Integrante público de uma gestão histórica exibido em `/gestoes`. */
 export interface GestaoMember {
   id: string;
   name: string;
   cargo: GestaoCargo;
   instagram?: string;
-  photoUrl: string; // 1:1 cropped image or placeholder
+  /** URL da foto recortada em 1:1 ou avatar placeholder. */
+  photoUrl: string;
   shape: M3ShapeVariant;
 }
 
+/** Registro público de uma gestão anual do CAMBLU (`gestoes/{gestaoId}`). */
 export interface GestaoTerm {
   id: string;
   year: number;
@@ -369,6 +432,7 @@ export interface GestaoTerm {
   createdAt?: string;
 }
 
+/** Dados sensíveis de um integrante da gestão (e-mail, CPF e assinatura), mantidos apenas no `/back`. */
 export interface GestaoMemberPrivateInfo {
   memberId: string;
   email?: string;
@@ -378,8 +442,13 @@ export interface GestaoMemberPrivateInfo {
   updatedAt?: string;
 }
 
+/**
+ * Metadados administrativos privados de uma gestão (`gestaoPrivateMeta/{gestaoId}`).
+ * Segregado de `gestoes` para nunca expor PII ou assinaturas na consulta pública.
+ */
 export interface GestaoPrivateMeta {
-  id: string; // matches GestaoTerm.id
+  /** Identificador coincidente com `GestaoTerm.id`. */
+  id: string;
   gestaoId: string;
   hoursPerMeeting: number;
   countJustifiedHours?: boolean;
@@ -389,8 +458,16 @@ export interface GestaoPrivateMeta {
   updatedAt: string;
 }
 
+/**
+ * Situação de presença em reunião de gestão:
+ * - `presente`: compareceu (conta carga horária);
+ * - `abonada`: ausência abonada pela diretoria (conta carga horária);
+ * - `justificado`: ausência justificada (conta apenas se `countJustifiedHours` estiver ativo);
+ * - `ausente`: falta não justificada.
+ */
 export type MeetingAttendanceStatus = 'presente' | 'abonada' | 'justificado' | 'ausente';
 
+/** Registro individual de chamada de um integrante em uma ata de reunião. */
 export interface MeetingAttendanceEntry {
   memberId: string;
   name: string;
@@ -400,8 +477,10 @@ export interface MeetingAttendanceEntry {
   justification?: string;
 }
 
+/** Aba ativa no editor de cada pauta da ata (`notes` = anotações brutas, `final` = texto formatado). */
 export type AgendaEditorTab = 'notes' | 'final';
 
+/** Item de pauta debatido em reunião de gestão. */
 export interface MeetingAgendaItem {
   id: string;
   order: number;
@@ -414,18 +493,24 @@ export interface MeetingAgendaItem {
   sourceProtocolNumber?: string;
 }
 
+/** Natureza da reunião registrada em ata. */
 export type MeetingMinuteType = 'ordinaria' | 'extraordinaria' | 'assembleia';
 
+/** Estado de publicação da ata (`draft` = rascunho restrito ao `/back`, `published` = publicada). */
 export type MeetingMinuteStatus = 'draft' | 'published';
 
+/** Documento interno completo de uma ata em edição/gestão (`meetingMinutes/{minuteId}`). */
 export interface MeetingMinute {
   id: string;
   ataNumber: number;
   title: string;
   meetingType: MeetingMinuteType;
-  meetingDate: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  /** Data da reunião no formato `YYYY-MM-DD`. */
+  meetingDate: string;
+  /** Horário de início no formato `HH:mm`. */
+  startTime: string;
+  /** Horário de encerramento no formato `HH:mm`. */
+  endTime: string;
   location: string;
   gestaoId: string;
   gestaoName: string;
@@ -446,6 +531,10 @@ export interface MeetingMinute {
   updatedAt: string;
 }
 
+/**
+ * Snapshot sanitizado de uma ata publicada em `publicAtas/{ataId}` para o Portal da Transparência.
+ * Não armazena anotações brutas nem dados privados dos integrantes.
+ */
 export interface PublicMeetingMinute {
   id: string;
   ataNumber: number;
@@ -477,6 +566,7 @@ export interface PublicMeetingMinute {
   updatedAt: string;
 }
 
+/** Liga Acadêmica de Medicina da FURB cadastrada no diretório `/ligas`. */
 export interface LigaAcademica {
   id: string;
   acronym: string;
@@ -489,6 +579,7 @@ export interface LigaAcademica {
   description?: string;
 }
 
+/** Categoria temática de uma demanda protocolada na Ouvidoria ou no canal CAMBLU Mulher. */
 export type DemandTopic =
   | 'Demanda de turma'
   | 'Demanda pessoal'
@@ -496,6 +587,7 @@ export type DemandTopic =
   | 'Reclamação'
   | 'CAMBLU Mulher';
 
+/** Estado atual da tramitação de um processo da Ouvidoria. */
 export type DemandStatus =
   | 'recebida'
   | 'em_analise'
@@ -504,6 +596,7 @@ export type DemandStatus =
   | 'em_revisao'
   | 'finalizada';
 
+/** Tipo de movimentação registrada na linha do tempo de uma demanda. */
 export type DemandEventType =
   | 'abertura'
   | 'atualizacao'
@@ -513,8 +606,10 @@ export type DemandEventType =
   | 'revisao'
   | 'avaliacao';
 
+/** Papel do autor de uma movimentação ou anexo no histórico do processo. */
 export type DemandAuthorRole = 'solicitante' | 'diretoria' | 'sistema';
 
+/** Metadados de um anexo privado vinculado a uma movimentação de demanda. */
 export interface DemandAttachment {
   id: string;
   fileName: string;
@@ -526,6 +621,7 @@ export interface DemandAttachment {
   uploadedBy: DemandAuthorRole;
 }
 
+/** Movimentação individual na linha do tempo de um processo da Ouvidoria. */
 export interface DemandEvent {
   id: string;
   sequence: number;
@@ -541,15 +637,23 @@ export interface DemandEvent {
   inReplyToEventId?: string;
   resultingStatus?: DemandStatus;
   notifiedByEmail?: boolean;
+  /** Protocolo de origem quando o evento foi trazido de outra demanda unificada. */
+  sourceProtocolNumber?: string;
   createdAt: string;
 }
 
+/** Avaliação de satisfação registrada pelo solicitante após a conclusão do protocolo. */
 export interface DemandEvaluation {
-  rating: number; // 1..5
+  /** Nota inteira de 1 a 5 estrelas. */
+  rating: number;
   comment?: string;
   submittedAt: string;
 }
 
+/**
+ * Processo completo de Ouvidoria ou relato sigiloso CAMBLU Mulher.
+ * Processos regulares residem em `demands/{id}` e relatos sigilosos em `confidentialDemands/{id}`.
+ */
 export interface DemandSubmission {
   id: string;
   protocolNumber: string;
@@ -574,14 +678,26 @@ export interface DemandSubmission {
   revisionCount: number;
   evaluation?: DemandEvaluation | null;
   dispatchedEmail: boolean;
+  /** IDs de todos os remetentes autenticados com acesso compartilhado (após unificação). */
+  participantUids?: string[];
+  /** Protocolos de origem absorvidos na unificação deste processo. */
+  mergedProtocols?: string[];
+  /** IDs de origem absorvidos na unificação (usado para resolver anexos históricos). */
+  mergedSourceIds?: string[];
+  /** Preenchido apenas nos processos secundários já unificados em outro protocolo. */
+  mergedIntoId?: string | null;
+  mergedIntoProtocol?: string | null;
+  /** Marcador retornado pela API para indicar acesso compartilhado em processos unificados sem expor `participantUids`. */
+  sharedWithViewer?: boolean;
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
-  // Local/demo-only fields (never persisted to Firestore)
+  /** Campos exclusivos do modo demonstração local (nunca enviados ao cliente pela API real). */
   accessKeyHash?: string;
   accessKeyDemo?: string;
 }
 
+/** Registro anonimizado (`[REDACTED]`) publicado no Diário Oficial (`publicDiary/{id}`). */
 export interface PublicDiaryEntry {
   id: string;
   protocolNumber: string;
@@ -597,6 +713,7 @@ export interface PublicDiaryEntry {
   closedAt?: string | null;
 }
 
+/** Credencial de protocolo anônimo salva opcionalmente no navegador do solicitante. */
 export interface SavedAnonymousProtocol {
   protocolNumber: string;
   accessKey: string;
@@ -605,10 +722,12 @@ export interface SavedAnonymousProtocol {
   savedAt: string;
 }
 
+/** Campanha de Promoção por Turma do Clube CAMBLU (`clubPromotions/{promoId}`). */
 export interface ClubPromotion {
   id: string;
   title: string;
-  startDate: string; // YYYY-MM-DD
+  /** Data inicial de contagem das assinaturas no formato `YYYY-MM-DD`. */
+  startDate: string;
   goalCount: number;
   turmas: string[];
   prizeName: string;
@@ -617,6 +736,7 @@ export interface ClubPromotion {
   updatedAt: string;
 }
 
+/** Progresso agregado de uma turma específica dentro de uma Promoção do Clube. */
 export interface ClubPromotionTurmaProgress {
   turma: string;
   count: number;
@@ -625,6 +745,7 @@ export interface ClubPromotionTurmaProgress {
   goalReached: boolean;
 }
 
+/** Registro de permissão RBAC de uma diretora ou diretor em `boardDirectors/{emailLower}`. */
 export interface BoardDirector {
   email: string;
   name: string;

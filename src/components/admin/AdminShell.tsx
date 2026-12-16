@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ADMIN_EMAIL } from '../../lib/firebase';
 import { DEMAND_STATUS_META } from '../../lib/demands';
 import { Icon } from '../Icon';
+import { M3LoadingIndicator } from '../M3LoadingIndicator';
 import { useToast } from '../ToastProvider';
 
 interface Crumb {
@@ -37,7 +38,7 @@ const ROUTE_LABELS: Record<string, string> = {
 };
 
 export function AdminShell() {
-  const { profile, isAdmin, isDemoMode, signInWithGoogle } = useAuth();
+  const { profile, loading, isAdmin, isDemoMode, signInWithGoogle } = useAuth();
   const { resetDemoData, events, orders, products, demands, meetingMinutes } = useAppData();
   const { notify } = useToast();
   const location = useLocation();
@@ -68,6 +69,27 @@ export function AdminShell() {
     }
     return trail;
   }, [location.pathname, events]);
+
+  if (loading) {
+    return (
+      <section className="page-section container m3-reveal">
+        <div
+          className="m3-card"
+          aria-busy="true"
+          style={{
+            maxInlineSize: '32rem',
+            marginInline: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.9rem',
+          }}
+        >
+          <M3LoadingIndicator contained size="40px" decorative />
+          <span>Verificando credenciais da diretoria...</span>
+        </div>
+      </section>
+    );
+  }
 
   if (!profile) {
     return (

@@ -28,7 +28,7 @@ interface ColumnGroup {
 }
 
 /**
- * Extracts the Google Spreadsheet document ID from a full URL.
+ * Extrai o ID do documento do Google Planilhas a partir de uma URL completa.
  */
 export function extractGoogleSheetId(url: string): string | null {
   const match = url.trim().match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
@@ -36,7 +36,7 @@ export function extractGoogleSheetId(url: string): string | null {
 }
 
 /**
- * Parses an RFC-4180 CSV string into a 2D array of cell strings.
+ * Converte uma string CSV no padrão RFC-4180 em uma matriz 2D de células.
  */
 export function parseCsvRows(csvText: string): string[][] {
   const rows: string[][] = [];
@@ -86,7 +86,7 @@ export function parseCsvRows(csvText: string): string[][] {
 }
 
 /**
- * Converts Brazilian currency strings (e.g. "R$ 2.000,00" or "4425,48") to integer cents.
+ * Converte valores monetários em formato brasileiro (ex.: "R$ 2.000,00" ou "4425,48") para centavos inteiros.
  */
 export function parseBrlValueToCents(raw: string): number | null {
   const cleaned = raw
@@ -108,7 +108,7 @@ export function parseBrlValueToCents(raw: string): number | null {
 }
 
 /**
- * Converts a DD/MM/YYYY or YYYY-MM-DD date string into YYYY-MM-DD ISO format.
+ * Converte uma data DD/MM/YYYY ou YYYY-MM-DD para o formato ISO YYYY-MM-DD.
  */
 export function parseBrDateToIso(raw: string): string | null {
   const trimmed = raw.trim();
@@ -178,7 +178,7 @@ function detectColumnGroups(rows: string[][]): { headerRowIdx: number; groups: C
 }
 
 /**
- * Parses the overview CSV tab to extract current and projected balances.
+ * Lê a aba CSV de resumo geral para extrair saldos atual e projetado.
  */
 export function parseOverviewCsv(csvText: string): {
   currentBalanceCents?: number;
@@ -203,7 +203,7 @@ export function parseOverviewCsv(csvText: string): {
 }
 
 /**
- * Extracts all financial transactions from a monthly or SECIMED CSV sheet tab.
+ * Extrai todas as movimentações financeiras de uma aba CSV mensal ou da SECIMED.
  */
 export function parseSheetTransactionsCsv(
   sheetName: string,
@@ -253,7 +253,7 @@ export function parseSheetTransactionsCsv(
 }
 
 /**
- * Discovers sheet tab names and numeric GIDs from the public Google Sheets htmlview markup.
+ * Descobre os nomes das abas e seus GIDs numéricos a partir do HTML público do Google Planilhas.
  */
 export function parseGoogleSheetTabs(html: string): ParsedSheetTab[] {
   const seen = new Set<string>();
@@ -272,7 +272,7 @@ export function parseGoogleSheetTabs(html: string): ParsedSheetTab[] {
 }
 
 /**
- * Fetches and parses the entire standardized Google Spreadsheet into CAMBLU transparency records.
+ * Busca e converte toda a planilha padronizada do Google em registros de transparência do CAMBLU.
  */
 export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promise<SheetSyncResult> {
   const spreadsheetId = extractGoogleSheetId(spreadsheetUrl);
@@ -355,9 +355,9 @@ export async function syncGoogleSheetTransparency(spreadsheetUrl: string): Promi
 }
 
 /**
- * Merges newly synced spreadsheet entries with existing transparency entries.
- * When a new gestão links a new spreadsheet (`previousSpreadsheetId !== targetSpreadsheetId`),
- * all entries from previous spreadsheets are preserved for charts and history.
+ * Mescla os lançamentos recém-sincronizados da planilha com os registros existentes de transparência.
+ * Quando uma nova gestão vincula outra planilha (`previousSpreadsheetId !== targetSpreadsheetId`),
+ * preserva os lançamentos de planilhas anteriores para gráficos e histórico.
  */
 export function mergeTransparencyEntriesForSync(params: {
   existingEntries: TransparencyEntry[];
@@ -403,8 +403,8 @@ export interface GeminiCategorizeResponse {
 }
 
 /**
- * Calls the admin-authenticated backend endpoint backed by `gemini-flash-lite-latest`
- * to group all transparency inflows/outflows into the minimal coherent set of categories.
+ * Chama o endpoint administrativo autenticado apoiado pelo serviço de IA
+ * para agrupar entradas e saídas da transparência no menor conjunto coerente de categorias.
  */
 export async function requestGeminiTransparencyCategorization(
   entries: TransparencyEntry[],
@@ -494,8 +494,8 @@ export interface GeminiMonthAuditResult {
 }
 
 /**
- * Fetches the raw `overview` CSV and the specific monthly tab CSV directly from the public Google Sheet
- * so the backend Gemini auditor can inspect original cells/formulas without extra Google throttling.
+ * Busca diretamente da planilha pública do Google o CSV bruto da aba `overview` e da aba mensal
+ * para que o auditor de IA no backend inspecione células e fórmulas originais sem sobrecarga extra.
  */
 export async function fetchGoogleSheetAuditCsvs(
   spreadsheetUrl: string,
@@ -528,8 +528,8 @@ export async function fetchGoogleSheetAuditCsvs(
 }
 
 /**
- * Audits a month's imported transparency data & calculations via `gemini-flash-lite-latest`,
- * escalating to `gemini-flash-latest` when discrepancies require data source / formula fixes.
+ * Audita os dados importados e cálculos de um mês da transparência via serviço de IA,
+ * escalando para análise aprofundada quando divergências exigirem ajustes na fonte de dados ou fórmulas.
  */
 export async function requestMonthAuditWithGemini(payload: {
   monthSheet: string;

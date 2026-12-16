@@ -136,7 +136,7 @@ export function AdminDemandsDispatchForm({
         </div>
       </div>
 
-      {/* Sliding Segmented Tabs para Ação Administrativa */}
+      {/* Abas segmentadas deslizantes para ação administrativa */}
       <div
         className="m3-segmented-track"
         role="tablist"

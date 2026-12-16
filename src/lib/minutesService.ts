@@ -34,8 +34,8 @@ export function createAgendaItem(order: number, partial?: Partial<MeetingAgendaI
 }
 
 /**
- * Lists non-confidential open demands from `/back/demandas` eligible for 1-click import into meeting agendas.
- * Strictly excludes confidential CAMBLU Mulher submissions so sensitive reports never leak into general minutes.
+ * Lista demandas abertas não sigilosas de `/back/demandas` elegíveis para importação em 1 clique nas pautas.
+ * Exclui estritamente registros sigilosos do CAMBLU Mulher para que relatos sensíveis nunca vazem em atas gerais.
  */
 export function listOpenImportableDemands(demands: DemandSubmission[]): DemandSubmission[] {
   return demands
@@ -118,7 +118,7 @@ export function syncAttendanceWithGestao(
     };
   });
 
-  // Preserve any historical attendees removed later from the term roster
+  // Preserva participantes históricos eventualmente removidos depois da composição da gestão
   for (const prev of currentAttendance) {
     if (!gestao.members.some((m) => m.id === prev.memberId)) {
       synced.push(prev);
@@ -232,8 +232,8 @@ export function buildPublicMeetingMinute(
 }
 
 /**
- * Local simple-prose formatter used only in offline demo mode (`!isFirebaseConfigured`)
- * so localhost testing experiences the full AI workflow without requiring cloud credentials.
+ * Formatador local de redação simples usado apenas no modo demo offline (`!isFirebaseConfigured`)
+ * para permitir testar o fluxo completo de IA em localhost sem credenciais na nuvem.
  */
 export function formatNotesLocallyForDemo(title: string, notes: string): string {
   const cleanTitle = title.trim();
@@ -273,7 +273,7 @@ export async function requestInstitutionalMinutesFormatting(params: {
   }
 
   if (!isFirebaseConfigured) {
-    // Realistic async delay so the light-blue & purple AI shimmer skeleton animates smoothly in Demo Mode
+    // Atraso assíncrono realista para animar suavemente o skeleton de IA em azul-claro e roxo no modo demo
     await new Promise((resolve) => window.setTimeout(resolve, 920));
     return validItems.map((item) => ({
       id: item.id,
@@ -318,8 +318,8 @@ export interface MemberTermAttendanceReport {
   justifiedCount: number;
   absentCount: number;
   totalMeetings: number;
-  presencePercent: number; // strictly present / total
-  effectivePercent: number; // (present + abonada + justified) / total
+  presencePercent: number; // Apenas presenças efetivas / total
+  effectivePercent: number; // (presente + abonada + justificado) / total
   totalHours: number;
   eligible: boolean;
 }

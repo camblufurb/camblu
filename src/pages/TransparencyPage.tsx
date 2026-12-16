@@ -5,7 +5,7 @@ import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { PublicAtasSection } from '../components/PublicAtasSection';
 import { aggregateDirectionCategories } from '../lib/transparencyPosterGenerator';
 import { buildTransparencyPeriodSummary } from '../lib/transparencyStats';
-import { formatBrlFromCents } from '../lib/validators';
+import { formatBrlFromCents, safeExternalUrl } from '../lib/validators';
 
 export function TransparencyPage() {
   const { transparencyEntries, transparencyMeta, publicAtas } = useAppData();
@@ -91,9 +91,9 @@ export function TransparencyPage() {
             </a>
             {transparencyMeta.driveMinutesUrl && (
               <a
-                href={transparencyMeta.driveMinutesUrl}
+                href={safeExternalUrl(transparencyMeta.driveMinutesUrl)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="m3-btn m3-btn--outlined"
                 style={{ color: '#ffffff', borderColor: 'rgb(255 255 255 / 0.36)' }}
               >
@@ -540,7 +540,7 @@ export function TransparencyPage() {
         {transparencyMeta.spreadsheetUrl && (
           <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
             <a
-              href={transparencyMeta.spreadsheetUrl}
+              href={safeExternalUrl(transparencyMeta.spreadsheetUrl)}
               target="_blank"
               rel="noreferrer"
               className="m3-btn m3-btn--blue"

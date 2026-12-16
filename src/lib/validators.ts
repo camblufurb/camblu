@@ -33,7 +33,7 @@ export function formatCpf(rawCpf: string): string {
 }
 
 /**
- * Masks CPF digits (`***.456.789-**`) for public verification views.
+ * Mascara os dígitos do CPF (`***.456.789-**`) para exibições públicas de validação.
  */
 export function maskCpf(rawCpf: string): string {
   const d = digitsOnly(rawCpf);
@@ -42,13 +42,14 @@ export function maskCpf(rawCpf: string): string {
 }
 
 /**
- * Guards external URLs before rendering anchor `href` attributes to block `javascript:` or `data:` schemes.
+ * Valida URLs externas antes de renderizar atributos `href`, bloqueando esquemas `javascript:` ou `data:`.
  */
 export function safeExternalUrl(url: string | null | undefined, fallback = '#'): string {
   if (typeof url !== 'string') return fallback;
   const trimmed = url.trim();
   if (!trimmed) return fallback;
-  if (trimmed.startsWith('/') || trimmed.startsWith('#')) return trimmed;
+  if (trimmed.startsWith('#')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:') {
@@ -60,8 +61,77 @@ export function safeExternalUrl(url: string | null | undefined, fallback = '#'):
   return fallback;
 }
 
+const ALLOWED_INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'instagr.am', 'www.instagr.am']);
+
 /**
- * Adds months without day-of-month rollover overflow (e.g. Jan 31 + 1 month -> Feb 28/29).
+ * Normaliza com segurança um arroba ou URL de perfil do Instagram, bloqueando hosts de terceiros e esquemas inseguros.
+ */
+export function buildSafeInstagramUrl(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '#';
+  const trimmed = raw.trim();
+  if (!trimmed) return '#';
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return '#';
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) {
+        return trimmed;
+      }
+      return '#';
+    } catch {
+      return '#';
+    }
+  }
+  const cleanHandle = trimmed
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9._]/g, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 60);
+  return cleanHandle ? `https://www.instagram.com/${cleanHandle}/` : '#';
+}
+
+export const CANONICAL_SITE_ORIGIN = 'https://camblu.org';
+
+const PRODUCTION_ALIAS_HOSTS = new Set([
+  'camblu.org',
+  'www.camblu.org',
+  'camblu.web.app',
+  'camblu.firebaseapp.com',
+]);
+
+/**
+ * Retorna o domínio canônico centralizado (`https://camblu.org`) em qualquer host oficial de produção,
+ * preservando a origem local durante desenvolvimento (`localhost` / `127.0.0.1`) ou canais de prévia.
+ */
+export function getCanonicalSiteOrigin(): string {
+  if (typeof window === 'undefined') return CANONICAL_SITE_ORIGIN;
+  const host = window.location.hostname.toLowerCase();
+  if (PRODUCTION_ALIAS_HOSTS.has(host)) {
+    return CANONICAL_SITE_ORIGIN;
+  }
+  return window.location.origin || CANONICAL_SITE_ORIGIN;
+}
+
+/**
+ * Verifica se uma URL de redirecionamento do Stripe Checkout usa `https:` em uma origem oficial do Stripe ou do portal.
+ */
+export function isSafeCheckoutRedirectUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'checkout.stripe.com' || host.endsWith('.stripe.com');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Soma meses sem estourar o dia do mês (ex.: 31 de jan + 1 mês -> 28/29 de fev).
  */
 export function addMonthsClamped(baseDate: Date, months: number): Date {
   const year = baseDate.getUTCFullYear();
@@ -84,7 +154,7 @@ export function formatPhoneBr(rawPhone: string): string {
 }
 
 /**
- * Validates that a header-safe e-mail matches standard single-address syntax.
+ * Valida se um e-mail seguro para cabeçalhos segue a sintaxe padrão de endereço único.
  */
 export function isValidEmailStrict(email: string): boolean {
   const trimmed = String(email || '').trim();

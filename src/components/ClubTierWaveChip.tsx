@@ -9,7 +9,7 @@ const TIER_WAVE_ICON_URL =
   'https://www.gstatic.com/identity/boq/accountsettingsmobile/tier_wave_4d15c88d26ad039061707f8af71fc76d.svg';
 
 /**
- * Compact tier wave chip displaying the user's active Clube CAMBLU tier.
+ * Chip ondulado compacto que exibe o nível ativo do usuário no Clube CAMBLU.
  */
 export function ClubTierWaveChip({ tier }: ClubTierWaveChipProps) {
   return (

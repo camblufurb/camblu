@@ -25,6 +25,7 @@ import {
   type AnonymousCredentials,
 } from '../lib/demandsService';
 import { computeRetentionExpiryIso, exportDemandProcessPdf } from '../lib/demandPdfExporter';
+import { getCanonicalSiteOrigin } from '../lib/validators';
 import type { DemandAttachment, DemandSubmission } from '../types/domain';
 
 interface DemandProcessDetailProps {
@@ -52,6 +53,8 @@ export function DemandProcessDetail({
 
   const openSolicitations = demand.events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled);
   const [selectedSolicitationId, setSelectedSolicitationId] = useState<string>(openSolicitations[0]?.id || '');
+  const [replyEntryKind, setReplyEntryKind] = useState<'informacao' | 'solicitacao'>('informacao');
+  const [replyEventTitle, setReplyEventTitle] = useState('');
   const [replyMessage, setReplyMessage] = useState('');
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
   const [submittingReply, setSubmittingReply] = useState(false);
@@ -79,6 +82,30 @@ export function DemandProcessDetail({
       notify(`Protocolo ${demand.protocolNumber} copiado!`);
     } catch {
       notify('Não foi possível copiar automaticamente. Selecione o código manualmente.', 'error');
+    }
+  };
+
+  const shareProcessUrl = `${getCanonicalSiteOrigin()}/demandas?aba=acompanhar&protocolo=${encodeURIComponent(
+    demand.protocolNumber,
+  )}`;
+
+  const handleShareProcessLink = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Processo ${demand.protocolNumber} — Ouvidoria CAMBLU`,
+          url: shareProcessUrl,
+        });
+        return;
+      } catch {
+        // Fallback para cópia na área de transferência
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareProcessUrl);
+      notify(`Link do processo ${demand.protocolNumber} copiado!`);
+    } catch {
+      notify(`Link do processo: ${shareProcessUrl}`, 'info');
     }
   };
 
@@ -124,13 +151,17 @@ export function DemandProcessDetail({
       const updated = await respondToDemand({
         demand,
         message: replyMessage,
-        inReplyToEventId: targetSol,
+        inReplyToEventId: replyEntryKind === 'informacao' ? targetSol : undefined,
+        entryKind: replyEntryKind,
+        eventTitle: replyEventTitle.trim() || undefined,
         files: replyFiles,
         creds: anonymousCreds,
         includeAuth,
       });
       onDemandUpdated(updated);
       setReplyMessage('');
+      setReplyEventTitle('');
+      setReplyEntryKind('informacao');
       setReplyFiles([]);
       notify('Manifestação registrada nos autos do processo!');
     } catch (err) {
@@ -285,6 +316,16 @@ export function DemandProcessDetail({
               <Icon name="content_copy" size={15} />
               <span>Copiar</span>
             </button>
+            <button
+              type="button"
+              className="m3-btn m3-btn--outlined"
+              style={{ minBlockSize: '34px', padding: '0.25rem 0.7rem', fontSize: '0.82rem' }}
+              onClick={() => void handleShareProcessLink()}
+              title="Compartilhar link direto do processo com protocolo embutido"
+            >
+              <Icon name="share" size={15} />
+              <span>Compartilhar link</span>
+            </button>
             <span className={`m3-badge m3-badge--${statusMeta.badgeTone}`}>
               <Icon name={statusMeta.icon} size={15} />
               <span>{statusMeta.label}</span>
@@ -336,6 +377,19 @@ export function DemandProcessDetail({
             <span>
               <strong>Sigilo CAMBLU Mulher:</strong> este protocolo é acessado exclusivamente por duas integrantes
               mulheres da atual gestão do CAMBLU.
+            </span>
+          </div>
+        )}
+
+        {demand.mergedProtocols && demand.mergedProtocols.length > 0 && (
+          <div className="m3-card m3-card--tonal" style={{ padding: '0.75rem 0.95rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem' }} role="note">
+            <Icon name="merge" size={18} className="m3-badge--blue" />
+            <span style={{ fontSize: '0.86rem' }}>
+              <strong>Processo unificado:</strong> reúne as demandas{' '}
+              {demand.mergedProtocols.map((p) => (
+                <code key={p} style={{ marginInline: '0.18rem' }}>{p}</code>
+              ))}{' '}
+              com acesso compartilhado entre todos os solicitantes.
             </span>
           </div>
         )}
@@ -632,7 +686,7 @@ export function DemandProcessDetail({
         </div>
       )}
 
-      {/* Linha do Tempo de Movimentações (eProc) */}
+      {/* Linha do Tempo de Movimentações da Ouvidoria */}
       <section className="m3-card" aria-label="Linha do tempo de movimentações" style={{ display: 'grid', gap: '1.15rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
           <h3 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -762,7 +816,38 @@ export function DemandProcessDetail({
             </p>
           </div>
 
-          {openSolicitations.length > 1 && (
+          <div className="grid-two">
+            <div className="m3-field">
+              <label htmlFor="eproc-reply-kind">Tipo do novo evento</label>
+              <select
+                id="eproc-reply-kind"
+                className="m3-select"
+                value={replyEntryKind}
+                onChange={(e) => setReplyEntryKind(e.target.value as 'informacao' | 'solicitacao')}
+              >
+                <option value="informacao">Informação / Esclarecimento</option>
+                <option value="solicitacao">Nova Solicitação / Pedido</option>
+              </select>
+            </div>
+            <div className="m3-field">
+              <label htmlFor="eproc-reply-title">Assunto do evento (opcional)</label>
+              <input
+                id="eproc-reply-title"
+                type="text"
+                className="m3-input"
+                maxLength={120}
+                placeholder={
+                  replyEntryKind === 'solicitacao'
+                    ? 'Ex.: Pedido de inclusão de turma ou prazo'
+                    : 'Ex.: Informações complementares'
+                }
+                value={replyEventTitle}
+                onChange={(e) => setReplyEventTitle(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {replyEntryKind === 'informacao' && openSolicitations.length > 1 && (
             <div className="m3-field">
               <label htmlFor="eproc-reply-sol">Respondendo à solicitação</label>
               <select
@@ -788,7 +873,11 @@ export function DemandProcessDetail({
               required
               minLength={2}
               maxLength={4000}
-              placeholder="Escreva sua resposta à diretoria ou descreva os documentos que está anexando..."
+              placeholder={
+                replyEntryKind === 'solicitacao'
+                  ? 'Descreva claramente sua nova solicitação ou encaminhamento desejado neste processo...'
+                  : 'Escreva sua resposta à diretoria ou descreva os documentos que está anexando...'
+              }
               value={replyMessage}
               onChange={(e) => setReplyMessage(e.target.value)}
             />

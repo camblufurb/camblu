@@ -208,7 +208,7 @@
     translate: 0 0;
   }
 
-  /* Native <dialog> smooth entry & exit */
+  /* Entrada e saída suaves do <dialog> nativo */
   dialog.m3-dialog {
     opacity: 0;
     scale: 0.94;
@@ -251,7 +251,7 @@
     }
   }
 
-  /* Drawer / Popover / Menu entry & exit states */
+  /* Estados de entrada e saída de gaveta, popover e menu */
   .m3-dropdown-panel {
     opacity: 0;
     scale: 0.94;

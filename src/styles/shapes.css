@@ -69,7 +69,7 @@
     border-radius: 28%;
   }
 
-  /* Shape variants mapped to official M3 Expressive SVG clipPath IDs */
+  /* Variantes de forma mapeadas para os IDs oficiais de clipPath SVG M3 Expressive */
   .m3-shape--circle .m3-shape-clip {
     border-radius: 50%;
   }
@@ -166,7 +166,7 @@
     clip-path: url(#m3-clip-pentagon);
   }
 
-  /* Interactive expressive hover & focus motion (GPU-composited) */
+  /* Movimento expressivo de hover e foco (composito em GPU) */
   .m3-shape-card:is(:hover, :focus-within) .m3-shape-frame {
     transform: translateY(-4px) scale(1.045) rotate(var(--shape-hover-rotate, 4deg));
     filter: drop-shadow(0 12px 22px rgb(15 51 37 / 0.22));

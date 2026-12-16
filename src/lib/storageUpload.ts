@@ -13,7 +13,7 @@ export function dataUrlToBlob(dataUrl: string): Blob {
 }
 
 /**
- * Uploads a resized campus AI reference photo into admin-only Firebase Storage (`admin/ai-ref/<fileName>`).
+ * Envia uma foto redimensionada de referência do campus para o Firebase Storage restrito a administradores (`admin/ai-ref/<fileName>`).
  */
 export async function uploadPrivateAiRefDataUrl(fileName: string, dataUrl: string): Promise<string> {
   if (!isFirebaseConfigured || !storage) {
@@ -53,8 +53,8 @@ function readFileAsDataUrlRaw(file: File): Promise<string> {
 }
 
 /**
- * Persists a `data:image/...` asset into Firebase Storage (`public/<folder>/<keyPrefix>/...`)
- * when Firebase is configured, preventing raw base64 bloat inside Firestore documents.
+ * Persiste um ativo `data:image/...` no Firebase Storage (`public/<folder>/<keyPrefix>/...`)
+ * quando o Firebase está configurado, evitando acúmulo de base64 bruto nos documentos do Firestore.
  */
 export async function persistPublicImageDataUrl(
   urlOrDataUrl: string,
@@ -83,15 +83,31 @@ export async function persistPublicImageDataUrl(
   return getDownloadURL(fileRef);
 }
 
+const ALLOWED_PUBLIC_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+const MAX_PUBLIC_IMAGE_BYTES = 10 * 1024 * 1024;
+
 /**
- * Uploads an admin-selected image file directly to Firebase Storage (`public/<folder>/...`),
- * falling back to a data URL only in unconfigured local demo mode.
+ * Envia um arquivo de imagem selecionado no painel diretamente ao Firebase Storage (`public/<folder>/...`),
+ * validando formato e limite de tamanho no cliente e usando data URL como fallback apenas no modo demo local.
  */
 export async function uploadPublicImageFile(
   file: File,
   folder: string,
   keyPrefix: string,
 ): Promise<{ url: string; width: number; height: number }> {
+  const mime = (file.type || '').toLowerCase();
+  if (mime && !ALLOWED_PUBLIC_IMAGE_MIME_TYPES.has(mime)) {
+    throw new Error('Formato de imagem não permitido. Envie JPG, PNG, WEBP, GIF ou AVIF.');
+  }
+  if (!file.size || file.size > MAX_PUBLIC_IMAGE_BYTES) {
+    throw new Error('A imagem deve ter no máximo 10 MB.');
+  }
   const dataUrl = await readFileAsDataUrlRaw(file);
   const dimensions = await new Promise<{ width: number; height: number }>((resolve) => {
     const img = new Image();

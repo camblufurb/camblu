@@ -48,7 +48,7 @@ export function saveMulherUnlockToken(token: string | null | undefined): void {
       sessionStorage.removeItem(MULHER_UNLOCK_TOKEN_KEY);
     }
   } catch {
-    // ignore
+    // Ignora erros de armazenamento
   }
 }
 
@@ -56,7 +56,7 @@ export function clearMulherUnlockToken(): void {
   try {
     sessionStorage.removeItem(MULHER_UNLOCK_TOKEN_KEY);
   } catch {
-    // ignore
+    // Ignora erros de armazenamento
   }
 }
 
@@ -202,7 +202,7 @@ export function saveAnonymousProtocolLocally(entry: SavedAnonymousProtocol): Sav
   try {
     localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
   } catch {
-    // ignore
+    // Ignora erros de armazenamento
   }
   return next;
 }
@@ -215,7 +215,7 @@ export function removeSavedAnonymousProtocol(protocolNumber: string): SavedAnony
   try {
     localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
   } catch {
-    // ignore
+    // Ignora erros de armazenamento
   }
   return next;
 }
@@ -231,7 +231,7 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 
 async function tryApiJson<T>(
   path: string,
-  options: { method?: 'GET' | 'POST'; body?: unknown; includeAuth?: boolean },
+  options: { method?: 'GET' | 'POST'; body?: unknown; includeAuth?: boolean; includeMulherUnlock?: boolean },
 ): Promise<{ status: 'ok'; data: T } | { status: 'http_error'; code: number; message: string } | { status: 'unavailable' }> {
   if (!isFirebaseConfigured) {
     return { status: 'unavailable' };
@@ -240,7 +240,7 @@ async function tryApiJson<T>(
     const baseHeaders: Record<string, string> = options.includeAuth
       ? await getAuthHeaders()
       : { 'Content-Type': 'application/json' };
-    const unlockToken = options.includeAuth ? readMulherUnlockToken() : null;
+    const unlockToken = options.includeAuth && options.includeMulherUnlock ? readMulherUnlockToken() : null;
     const headers: Record<string, string> = unlockToken
       ? { ...baseHeaders, 'X-Mulher-Unlock-Token': unlockToken }
       : baseHeaders;
@@ -252,7 +252,7 @@ async function tryApiJson<T>(
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      // Vite SPA fallback in localhost returns text/html for /api/* when Functions aren't proxied
+      // O fallback SPA do Vite em localhost retorna text/html para /api/* quando as Functions não estão com proxy
       if (canUseLocalFallback()) {
         logWarn('Demandas', `API ${path} indisponível no ambiente local (content-type=${contentType}); usando modo local eProc.`);
         return { status: 'unavailable' };
@@ -344,6 +344,7 @@ async function uploadEventAttachmentsApi(params: {
     const res = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(`/demands/${params.demandId}/attachments`, {
       method: 'POST',
       includeAuth: params.includeAuth,
+      includeMulherUnlock: params.includeAuth,
       body: {
         eventId: params.eventId,
         fileName: file.name,
@@ -365,10 +366,7 @@ async function uploadEventAttachmentsApi(params: {
 export async function createDemandProcess(payload: CreateDemandPayload): Promise<CreateDemandResult> {
   const files = payload.files || [];
   for (const file of files.slice(0, MAX_ATTACHMENTS_PER_EVENT)) {
-    const check = validateAttachmentFile(
-      file,
-      isFirebaseConfigured && !isLocalhostRuntime() ? MAX_DEMAND_ATTACHMENT_BYTES : MAX_DEMAND_ATTACHMENT_BYTES,
-    );
+    const check = validateAttachmentFile(file, MAX_DEMAND_ATTACHMENT_BYTES);
     if (!check.ok) throw new Error(check.error);
   }
 
@@ -427,7 +425,7 @@ export async function createDemandProcess(payload: CreateDemandPayload): Promise
     };
   }
 
-  // Local dev / Demo fallback
+  // Fallback de desenvolvimento local / modo demo
   if (!isAnonymous && !payload.currentUser) {
     throw new Error('Faça login com sua Conta Google ou selecione o envio anônimo.');
   }
@@ -522,6 +520,7 @@ export async function lookupDemandByProtocol(params: {
   const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>('/demands/lookup', {
     method: 'POST',
     includeAuth: Boolean(params.currentUser),
+    includeMulherUnlock: Boolean(params.currentUser),
     body: {
       protocolNumber: normalizedProto,
       accessKey: normalizedKey || undefined,
@@ -532,7 +531,7 @@ export async function lookupDemandByProtocol(params: {
     return normalizeDemand(apiRes.data.demand);
   }
   if (apiRes.status === 'http_error') {
-    // Also check local dev store if on localhost before throwing 404
+    // Verifica também o armazenamento local em localhost antes de retornar 404
     if (canUseLocalFallback()) {
       const localMatch = await findLocalDemandWithAuth(
         normalizedProto,
@@ -559,6 +558,30 @@ export async function lookupDemandByProtocol(params: {
   return found;
 }
 
+function redactUnifiedDemandForRequesterDemo(demand: DemandSubmission): DemandSubmission {
+  const isUnified = Array.isArray(demand.mergedProtocols) && demand.mergedProtocols.length > 0;
+  if (!isUnified) return demand;
+  return {
+    ...demand,
+    sharedWithViewer: true,
+    ownerUid: null,
+    participantUids: [],
+    senderName: '[REDACTED]',
+    senderEmail: null,
+    subject: demand.subject ? redactTextForDiary(demand.subject) : demand.subject,
+    message: redactTextForDiary(demand.message),
+    events: demand.events.map((ev) => ({
+      ...ev,
+      authorLabel:
+        ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+          ? ev.authorLabel
+          : '[REDACTED]',
+      title: redactTextForDiary(ev.title),
+      message: redactTextForDiary(ev.message),
+    })),
+  };
+}
+
 async function findLocalDemandWithAuth(
   normalizedProto: string,
   normalizedKey: string,
@@ -567,14 +590,23 @@ async function findLocalDemandWithAuth(
   knownDemands?: DemandSubmission[],
 ): Promise<DemandSubmission | null> {
   const pool = [...readLocalDemands(), ...(knownDemands || [])];
-  const target = pool.find((d) => normalizeProtocolNumber(d.protocolNumber) === normalizedProto);
+  let target = pool.find((d) => normalizeProtocolNumber(d.protocolNumber) === normalizedProto);
   if (!target) return null;
+  if (target.mergedIntoId) {
+    target = pool.find((d) => d.id === target!.mergedIntoId) || target;
+  }
 
-  if (isAdmin) return normalizeDemand(target);
-  if (target.trackingMode === 'account') {
-    if (currentUser && target.ownerUid === currentUser.uid) {
-      return normalizeDemand(target);
-    }
+  const normalized = normalizeDemand(target);
+  if (isAdmin) return normalized;
+  const isParticipant =
+    Boolean(currentUser?.uid) &&
+    (target.ownerUid === currentUser!.uid ||
+      Boolean(target.participantUids?.includes(currentUser!.uid)) ||
+      Boolean(target.sharedWithViewer));
+  if (isParticipant) {
+    return redactUnifiedDemandForRequesterDemo(normalized);
+  }
+  if (target.trackingMode === 'account' && !normalizedKey) {
     throw new Error(
       'Este protocolo está vinculado a uma Conta Google. Faça login com a conta utilizada na abertura para consultá-lo.',
     );
@@ -588,7 +620,21 @@ async function findLocalDemandWithAuth(
     (target.accessKeyHash && target.accessKeyHash === candidateHash) ||
     (target.accessKeyDemo && normalizeAccessKey(target.accessKeyDemo) === normalizedKey)
   ) {
-    return normalizeDemand(target);
+    return redactUnifiedDemandForRequesterDemo(normalized);
+  }
+  // Verifica credenciais anônimas das origens absorvidas na unificação
+  if (Array.isArray(target.mergedProtocols) && target.mergedProtocols.length > 0) {
+    for (const srcProto of target.mergedProtocols) {
+      const srcDoc = pool.find((d) => normalizeProtocolNumber(d.protocolNumber) === normalizeProtocolNumber(srcProto));
+      if (!srcDoc) continue;
+      const srcHash = await hashAccessKeyClient(srcDoc.protocolNumber, normalizedKey);
+      if (
+        (srcDoc.accessKeyHash && srcDoc.accessKeyHash === srcHash) ||
+        (srcDoc.accessKeyDemo && normalizeAccessKey(srcDoc.accessKeyDemo) === normalizedKey)
+      ) {
+        return redactUnifiedDemandForRequesterDemo(normalized);
+      }
+    }
   }
   return null;
 }
@@ -597,6 +643,8 @@ export async function respondToDemand(params: {
   demand: DemandSubmission;
   message: string;
   inReplyToEventId?: string;
+  entryKind?: 'informacao' | 'solicitacao';
+  eventTitle?: string;
   files?: File[];
   creds?: AnonymousCredentials;
   includeAuth: boolean;
@@ -606,6 +654,8 @@ export async function respondToDemand(params: {
     throw new Error('Escreva sua resposta ou observação antes de enviar.');
   }
 
+  const isNewRequest = params.entryKind === 'solicitacao';
+  const cleanEventTitle = (params.eventTitle || '').trim().slice(0, 120);
   const files = params.files || [];
   const apiRes = await tryApiJson<{ ok: boolean; eventId: string; demand: DemandSubmission }>(
     `/demands/${params.demand.id}/respond`,
@@ -614,7 +664,9 @@ export async function respondToDemand(params: {
       includeAuth: params.includeAuth,
       body: {
         message: cleanMsg,
-        inReplyToEventId: params.inReplyToEventId || undefined,
+        inReplyToEventId: isNewRequest ? undefined : params.inReplyToEventId || undefined,
+        entryKind: params.entryKind || 'informacao',
+        eventTitle: cleanEventTitle || undefined,
         ...(params.creds ? { protocolNumber: params.creds.protocolNumber, accessKey: params.creds.accessKey } : {}),
       },
     },
@@ -639,7 +691,7 @@ export async function respondToDemand(params: {
     return updated;
   }
 
-  // Local fallback
+  // Fallback local
   const localList = readLocalDemands();
   const base = localList.find((d) => d.id === params.demand.id) || params.demand;
   if (base.status === 'finalizada') {
@@ -650,14 +702,14 @@ export async function respondToDemand(params: {
   const eventId = `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const openSols = base.events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled);
   const replyTarget =
-    params.inReplyToEventId && openSols.some((ev) => ev.id === params.inReplyToEventId)
+    !isNewRequest && params.inReplyToEventId && openSols.some((ev) => ev.id === params.inReplyToEventId)
       ? params.inReplyToEventId
-      : openSols.length === 1
+      : !isNewRequest && openSols.length === 1
         ? openSols[0].id
         : undefined;
 
   const updatedEvents = base.events.map((ev) => {
-    if (ev.type === 'solicitacao' && !ev.requestFulfilled) {
+    if (!isNewRequest && ev.type === 'solicitacao' && !ev.requestFulfilled) {
       if (replyTarget ? ev.id === replyTarget : openSols.length > 0 && !params.inReplyToEventId) {
         return { ...ev, requestFulfilled: true };
       }
@@ -672,7 +724,13 @@ export async function respondToDemand(params: {
     type: 'resposta_usuario',
     authorRole: 'solicitante',
     authorLabel: base.anonymous ? 'Solicitante (Anônimo)' : base.senderName || base.senderEmail || 'Solicitante',
-    title: replyTarget ? 'Resposta à Solicitação da Diretoria' : 'Manifestação do Solicitante',
+    title:
+      cleanEventTitle ||
+      (isNewRequest
+        ? 'Nova Solicitação / Pedido ao CAMBLU'
+        : replyTarget
+          ? 'Resposta à Solicitação da Diretoria'
+          : 'Informação / Manifestação do Solicitante'),
     message: cleanMsg,
     inReplyToEventId: replyTarget,
     resultingStatus: 'respondida_usuario',
@@ -697,7 +755,7 @@ export async function respondToDemand(params: {
       uploadedBy: 'solicitante',
     });
   }
-  return updated;
+  return redactUnifiedDemandForRequesterDemo(updated);
 }
 
 export async function evaluateDemandProcess(params: {
@@ -843,6 +901,7 @@ export async function dispatchAdminDemandAction(
   }>(`/demands/${demand.id}/admin-action`, {
     method: 'POST',
     includeAuth: true,
+    includeMulherUnlock: Boolean(demand.confidential),
     body: {
       action: payload.action,
       title: payload.title?.trim() || undefined,
@@ -875,7 +934,7 @@ export async function dispatchAdminDemandAction(
     return { demand: updated, notifiedByEmail: Boolean(apiRes.data.notifiedByEmail) };
   }
 
-  // Local fallback
+  // Fallback local
   const localList = readLocalDemands();
   const base = localList.find((d) => d.id === demand.id) || demand;
   const nowIso = new Date().toISOString();
@@ -962,6 +1021,117 @@ export async function dispatchAdminDemandAction(
   return { demand: updated, notifiedByEmail: false };
 }
 
+export async function mergeDemandsAdmin(params: {
+  target: DemandSubmission;
+  sources: DemandSubmission[];
+  unifiedSubject?: string;
+  unifiedTurma?: string | null;
+  mergeNote?: string;
+  notifyParticipants?: boolean;
+}): Promise<{ demand: DemandSubmission; mergedSourceIds: string[]; notifiedCount: number }> {
+  const sourceIds = params.sources.map((s) => s.id).filter((id) => id !== params.target.id);
+  const apiRes = await tryApiJson<{
+    ok: boolean;
+    demand: DemandSubmission;
+    mergedSourceIds?: string[];
+    notifiedCount?: number;
+  }>('/demands/merge', {
+    method: 'POST',
+    includeAuth: true,
+    includeMulherUnlock: Boolean(params.target.confidential),
+    body: {
+      targetId: params.target.id,
+      sourceIds,
+      unifiedSubject: params.unifiedSubject?.trim() || undefined,
+      unifiedTurma: params.unifiedTurma ?? undefined,
+      mergeNote: params.mergeNote?.trim() || undefined,
+      notifyParticipants: Boolean(params.notifyParticipants),
+    },
+  });
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return {
+      demand: normalizeDemand(apiRes.data.demand),
+      mergedSourceIds: apiRes.data.mergedSourceIds || sourceIds,
+      notifiedCount: Number(apiRes.data.notifiedCount || 0),
+    };
+  }
+
+  // Fallback local do modo demonstração
+  const nowIso = new Date().toISOString();
+  const uidSet = new Set<string>();
+  if (params.target.ownerUid) uidSet.add(params.target.ownerUid);
+  for (const uid of params.target.participantUids || []) uidSet.add(uid);
+  const mergedProtoSet = new Set<string>(params.target.mergedProtocols || []);
+  const mergedIdSet = new Set<string>(params.target.mergedSourceIds || []);
+
+  const taggedTargetEvents = params.target.events.map((ev) => ({
+    ...ev,
+    sourceProtocolNumber: ev.sourceProtocolNumber || params.target.protocolNumber,
+  }));
+  const taggedSourceEvents = params.sources.flatMap((src) => {
+    if (src.ownerUid) uidSet.add(src.ownerUid);
+    for (const uid of src.participantUids || []) uidSet.add(uid);
+    mergedProtoSet.add(src.protocolNumber);
+    mergedIdSet.add(src.id);
+    for (const p of src.mergedProtocols || []) mergedProtoSet.add(p);
+    for (const sid of src.mergedSourceIds || []) mergedIdSet.add(sid);
+    return src.events.map((ev) => ({
+      ...ev,
+      id: `${src.id}-${ev.id}`,
+      sourceProtocolNumber: ev.sourceProtocolNumber || src.protocolNumber,
+    }));
+  });
+
+  const auditEvent: DemandEvent = {
+    id: `evt-merge-${Date.now().toString(36)}`,
+    sequence: 999999,
+    type: 'atualizacao',
+    authorRole: 'diretoria',
+    authorLabel: params.target.confidential ? 'CAMBLU Mulher (Gestão)' : 'Diretoria CAMBLU',
+    title: `Unificação de Processos (${params.sources.map((s) => s.protocolNumber).join(', ')})`,
+    message: params.mergeNote?.trim()
+      ? params.mergeNote.trim()
+      : `Demandas reunidas no protocolo ${params.target.protocolNumber}. Todos os solicitantes mantêm acesso compartilhado.`,
+    createdAt: nowIso,
+  };
+
+  const combinedEvents = [...taggedTargetEvents, ...taggedSourceEvents, auditEvent]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((ev, idx) => ({ ...ev, sequence: idx + 1 }));
+
+  const unified = normalizeDemand({
+    ...params.target,
+    subject: params.unifiedSubject?.trim() || params.target.subject,
+    turma: params.unifiedTurma ?? params.target.turma,
+    status: params.target.status === 'recebida' ? 'em_analise' : params.target.status,
+    events: combinedEvents,
+    participantUids: Array.from(uidSet),
+    mergedProtocols: Array.from(mergedProtoSet),
+    mergedSourceIds: Array.from(mergedIdSet),
+    updatedAt: nowIso,
+  });
+
+  upsertLocalDemand(unified);
+  for (const src of params.sources) {
+    upsertLocalDemand(
+      normalizeDemand({
+        ...src,
+        mergedIntoId: unified.id,
+        mergedIntoProtocol: unified.protocolNumber,
+        status: 'finalizada',
+        closedAt: nowIso,
+        updatedAt: nowIso,
+      }),
+    );
+  }
+
+  return { demand: unified, mergedSourceIds: sourceIds, notifiedCount: 0 };
+}
+
 export async function adminCreateManualDemand(
   payload: AdminCreateManualDemandPayload,
 ): Promise<DemandSubmission> {
@@ -973,6 +1143,7 @@ export async function adminCreateManualDemand(
   const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>('/demands/admin-create', {
     method: 'POST',
     includeAuth: true,
+    includeMulherUnlock: payload.topic === 'CAMBLU Mulher',
     body: {
       ...payload,
       message: cleanMessage,
@@ -987,7 +1158,7 @@ export async function adminCreateManualDemand(
     return normalizeDemand(apiRes.data.demand);
   }
 
-  // Local fallback
+  // Fallback local
   const nowIso = new Date().toISOString();
   const id = `dem-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const protocolNumber = nextLocalProtocolNumber();
@@ -1077,6 +1248,7 @@ export async function updateDemandDiaryPublication(params: {
     {
       method: 'POST',
       includeAuth: true,
+      includeMulherUnlock: Boolean(params.demand.confidential),
       body: {
         isPublic: params.isPublic,
         publicDemandText: params.publicDemandText,
@@ -1154,6 +1326,18 @@ export async function updateDemandPublicConsent(params: {
   return updated;
 }
 
+function isSafeAttachmentDownloadUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (/^data:(application\/pdf|image\/(png|jpeg|webp));base64,/i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchDemandAttachmentBlob(params: {
   demandId: string;
   attachment: DemandAttachment;
@@ -1161,6 +1345,9 @@ export async function fetchDemandAttachmentBlob(params: {
   includeAuth: boolean;
 }): Promise<Blob> {
   if (params.attachment.downloadUrl) {
+    if (!isSafeAttachmentDownloadUrl(params.attachment.downloadUrl)) {
+      throw new Error(`Endereço inválido para o anexo "${params.attachment.fileName}".`);
+    }
     const res = await fetch(params.attachment.downloadUrl);
     if (!res.ok) throw new Error(`Falha ao carregar "${params.attachment.fileName}".`);
     return res.blob();
@@ -1226,7 +1413,7 @@ function writeLocalMulherPin(rec: LocalMulherPinRecord) {
   try {
     localStorage.setItem(LOCAL_MULHER_PIN_KEY, JSON.stringify(rec));
   } catch {
-    // ignore
+    // Ignora erros de armazenamento
   }
 }
 
@@ -1238,6 +1425,7 @@ export async function fetchConfidentialDemandsAdmin(): Promise<DemandSubmission[
   const apiRes = await tryApiJson<{ ok: boolean; demands: DemandSubmission[] }>('/demands/confidential/list', {
     method: 'GET',
     includeAuth: true,
+    includeMulherUnlock: true,
   });
   if (apiRes.status === 'http_error') {
     throw new Error(apiRes.message);
@@ -1455,8 +1643,10 @@ export async function redactDiaryTextsWithAi(params: {
 
 function triggerBlobOpen(blob: Blob, fileName: string) {
   const objectUrl = URL.createObjectURL(blob);
-  const win = window.open(objectUrl, '_blank', 'noopener,noreferrer');
-  if (!win) {
+  const win = window.open(objectUrl, '_blank');
+  if (win) {
+    win.opener = null;
+  } else {
     const a = document.createElement('a');
     a.href = objectUrl;
     a.download = fileName;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  GESTAO_BULK_TEMPLATE_MESSAGE,
   parseBulkGestaoMembersText,
   validateBulkEntriesLocally,
 } from '../gestaoBulkParser';
@@ -136,5 +137,14 @@ describe('Atualização em massa da gestão e validação via gemini-3.5-flash-l
     expect(result.entries[1].action).toBe('add');
     expect(result.entries[1].cpfValid).toBe(false);
     expect(result.entries[1].issues).toContain('CPF inválido (dígitos verificadores)');
+  });
+
+  it('mantém a mensagem padrão institucional atualizada com orientação de e-mail Google', () => {
+    expect(GESTAO_BULK_TEMPLATE_MESSAGE).toBe(
+      [
+        'Olá, gestão!! Para cadastrar vocês na plataforma preciso desses dados, escritos exatamente desse jeito (1 pessoa por linha e cada info separada por ,). O email precisa ser o email do Google de vocês.',
+        '  Nome Completo, CPF, email@gmail.com',
+      ].join('\n'),
+    );
   });
 });

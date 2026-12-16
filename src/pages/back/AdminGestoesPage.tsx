@@ -49,9 +49,9 @@ function pickRandomShape(): M3ShapeVariant {
 }
 
 /**
- * Unified student administration & board permissions management (`/back/gestoes`):
- * term creation (automatically revoking previous term access), bulk member import/update,
- * per-member popup editing (photo, email, CPF, signature), and M3 Switches for `/back` & CAMBLU Mulher.
+ * Gestão unificada de diretorias estudantis e permissões (`/back/gestoes`):
+ * criação de gestões (revogando automaticamente o acesso da gestão anterior), atualização em massa,
+ * edição por integrante em popup (foto, e-mail, CPF, assinatura) e chaves M3 para `/back` e CAMBLU Mulher.
  */
 export function AdminGestoesPage() {
   const { gestoes, gestaoPrivateMeta, saveGestao, saveGestaoPrivateMeta } = useAppData();
@@ -66,7 +66,7 @@ export function AdminGestoesPage() {
   const [newTermChapa, setNewTermChapa] = useState('');
   const [creatingTerm, setCreatingTerm] = useState(false);
 
-  // Unified board directors & permissions state
+  // Estado unificado da diretoria e permissões
   const [primaryEmail, setPrimaryEmail] = useState(ADMIN_EMAIL);
   const [directors, setDirectors] = useState<BoardDirector[]>([]);
   const [loadingDirectors, setLoadingDirectors] = useState(true);
@@ -112,10 +112,10 @@ export function AdminGestoesPage() {
     })();
   }, [isAdmin, saveGestao]);
 
-  // Bulk update dialog state
+  // Estado do diálogo de atualização em massa
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
 
-  // Popup modal state for adding or editing a member
+  // Estado do modal para adicionar ou editar integrante
   const [modalOpen, setModalOpen] = useState(false);
   const [savingMember, setSavingMember] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
@@ -130,7 +130,10 @@ export function AdminGestoesPage() {
 
   const activeGestao =
     (selectedGestaoId ? sortedGestoes.find((g) => g.id === selectedGestaoId) : undefined) || sortedGestoes[0];
+  const latestGestao = sortedGestoes[0];
   const activePrivateMeta = activeGestao ? gestaoPrivateMeta[activeGestao.id] : undefined;
+  const latestPrivateMeta = latestGestao ? gestaoPrivateMeta[latestGestao.id] : undefined;
+  const autoProvisionedEmailsRef = useRef<Set<string>>(new Set());
 
   const directorsByEmail = useMemo(() => {
     const map = new Map<string, BoardDirector>();
@@ -150,13 +153,72 @@ export function AdminGestoesPage() {
     return set;
   }, [activeGestao, activePrivateMeta]);
 
-  const upsertDirectorLocal = (saved: BoardDirector) => {
+  const upsertDirectorLocal = useCallback((saved: BoardDirector) => {
     setDirectors((prev) => {
       const exists = prev.some((d) => d.email === saved.email);
       const next = exists ? prev.map((d) => (d.email === saved.email ? saved : d)) : [...prev, saved];
       return next.sort((a, b) => a.email.localeCompare(b.email));
     });
-  };
+  }, []);
+
+  /**
+   * Garante acesso padrão ao `/back` para integrantes da última gestão cadastrada
+   * que possuam e-mail Google válido e ainda não tenham registro explícito (ativo ou revogado) em `boardDirectors`.
+   */
+  const ensureDefaultBackAccessForMembers = useCallback(
+    async (
+      gestaoId: string,
+      entries: Array<{ email?: string; name: string; cargo?: string }>,
+    ): Promise<number> => {
+      if (!isPrimaryAdmin || !latestGestao || gestaoId !== latestGestao.id) return 0;
+      const primaryLower = primaryEmail.trim().toLowerCase();
+      let grantedCount = 0;
+
+      for (const entry of entries) {
+        const emailLower = (entry.email || '').trim().toLowerCase();
+        if (
+          !isValidEmailStrict(emailLower) ||
+          emailLower === primaryLower ||
+          directorsByEmail.has(emailLower) ||
+          autoProvisionedEmailsRef.current.has(emailLower)
+        ) {
+          continue;
+        }
+        autoProvisionedEmailsRef.current.add(emailLower);
+        try {
+          const saved = await saveBoardDirector({
+            email: emailLower,
+            name: entry.name,
+            cargo: entry.cargo || '',
+            active: true,
+            cambluMulherAccess: false,
+          });
+          upsertDirectorLocal(saved);
+          grantedCount += 1;
+        } catch (err) {
+          autoProvisionedEmailsRef.current.delete(emailLower);
+          logError('AdminGestoes', 'ensureDefaultBackAccessForMembers -> saveBoardDirector', err, { emailLower });
+        }
+      }
+      return grantedCount;
+    },
+    [directorsByEmail, isPrimaryAdmin, latestGestao, primaryEmail, upsertDirectorLocal],
+  );
+
+  // Liga por padrão o acesso ao /back para integrantes já cadastrados na última gestão sem registro em boardDirectors
+  useEffect(() => {
+    if (loadingDirectors || !isPrimaryAdmin || !latestGestao) return;
+    const membersMeta = latestPrivateMeta?.membersMeta || {};
+    const candidates = latestGestao.members
+      .map((m) => ({
+        email: membersMeta[m.id]?.email || '',
+        name: m.name,
+        cargo: m.cargo,
+      }))
+      .filter((c) => Boolean(c.email));
+    if (candidates.length === 0) return;
+    void ensureDefaultBackAccessForMembers(latestGestao.id, candidates);
+  }, [ensureDefaultBackAccessForMembers, isPrimaryAdmin, latestGestao, latestPrivateMeta, loadingDirectors]);
 
   const handleToggleDirectorField = async (
     director: BoardDirector,
@@ -344,6 +406,12 @@ export function AdminGestoesPage() {
         saveGestaoPrivateMeta(nextPrivateDoc),
       ]);
 
+      if (cleanEmail) {
+        await ensureDefaultBackAccessForMembers(activeGestao.id, [
+          { email: cleanEmail, name: nextMember.name, cargo: nextMember.cargo },
+        ]);
+      }
+
       setModalOpen(false);
       notify(
         editingMemberId
@@ -433,7 +501,24 @@ export function AdminGestoesPage() {
       saveGestaoPrivateMeta(nextPrivateDoc),
     ]);
 
-    notify(`Atualização em massa concluída: ${addedCount} adicionado(s) e ${updatedCount} atualizado(s)!`);
+    const bulkCandidates = rows
+      .filter((r) => r.name.trim())
+      .map((r) => {
+        const matched = r.matchedMemberId ? nextMembers.find((m) => m.id === r.matchedMemberId) : undefined;
+        const privEmail = matched ? nextMembersMeta[matched.id]?.email : undefined;
+        return {
+          email: r.email.trim().toLowerCase() || privEmail || '',
+          name: r.name.trim(),
+          cargo: r.cargo || matched?.cargo || 'Diretoria de Eventos',
+        };
+      });
+    const autoGranted = await ensureDefaultBackAccessForMembers(activeGestao.id, bulkCandidates);
+
+    notify(
+      autoGranted > 0
+        ? `Atualização em massa concluída: ${addedCount} adicionado(s), ${updatedCount} atualizado(s) e ${autoGranted} acesso(s) padrão ao /back ativado(s)!`
+        : `Atualização em massa concluída: ${addedCount} adicionado(s) e ${updatedCount} atualizado(s)!`,
+    );
   };
 
   const handleRemoveMember = async (memberId: string) => {
@@ -608,7 +693,7 @@ export function AdminGestoesPage() {
           </div>
         </div>
 
-        {/* Grade Bulk Edit: Primeiro item = Círculo pontilhado com + */}
+        {/* Grade de edição em massa: primeiro item = círculo pontilhado com + */}
         {activeGestao && (
           <div className="grid-cards">
             <button

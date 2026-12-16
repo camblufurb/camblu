@@ -6,7 +6,7 @@ import { ClubTierWaveChip } from '../components/ClubTierWaveChip';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
 import { isEnrollmentRenewalNeeded, isEnrollmentVerifiedActive } from '../lib/memberCard';
-import { formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf } from '../lib/validators';
+import { formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf, safeExternalUrl } from '../lib/validators';
 import { logError, logInfo } from '../lib/logger';
 import type { TShirtSize, UserAffiliation } from '../types/domain';
 
@@ -412,7 +412,7 @@ export function ProfilePage() {
                     {enrollmentUrl && (
                       <>
                         <a
-                          href={enrollmentUrl}
+                          href={safeExternalUrl(enrollmentUrl)}
                           target="_blank"
                           rel="noreferrer"
                           className="m3-btn m3-btn--text"

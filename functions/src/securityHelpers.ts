@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 const CPF_REGEX = /^\d{11}$/;
 const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -10,7 +11,7 @@ export function digitsOnlyServer(value: unknown): string {
 }
 
 /**
- * Validates a Brazilian CPF using the official mod-11 check digits.
+ * Valida um CPF brasileiro aplicando o algoritmo oficial dos dígitos verificadores (módulo 11).
  */
 export function isValidCpfServer(rawCpf: unknown): boolean {
   const cpf = digitsOnlyServer(rawCpf);
@@ -35,7 +36,7 @@ export function isValidCpfServer(rawCpf: unknown): boolean {
 }
 
 /**
- * Validates that a header-safe email strictly matches RFC-safe single-address syntax.
+ * Verifica se o endereço de e-mail segue sintaxe estrita e segura para cabeçalhos SMTP.
  */
 export function isValidEmailStrict(email: unknown): email is string {
   if (typeof email !== 'string') return false;
@@ -44,7 +45,7 @@ export function isValidEmailStrict(email: unknown): email is string {
 }
 
 /**
- * Advances a date by `months` without day-of-month rollover overflow (e.g. Jan 31 + 1m -> Feb 28/29).
+ * Avança uma data em `months` meses sem estouro de fim de mês (ex.: 31/jan + 1 mês -> 28/29 fev).
  */
 export function addMonthsClamped(baseDate: Date, months: number): Date {
   const year = baseDate.getUTCFullYear();
@@ -57,7 +58,7 @@ export function addMonthsClamped(baseDate: Date, months: number): Date {
 }
 
 /**
- * Builds a high-entropy ticket QR code string safe from UID-prefix collisions or prediction.
+ * Gera um código de QR de ingresso de alta entropia, imune a previsibilidade ou colisões por prefixo de UID.
  */
 export function generateHighEntropyTicketQrCode(eventSlug: unknown, index: number): string {
   const safeSlug = String(eventSlug || 'CAMBLU')
@@ -69,7 +70,7 @@ export function generateHighEntropyTicketQrCode(eventSlug: unknown, index: numbe
 }
 
 /**
- * Evaluates whether a request `Origin` header is allowed by CAMBLU CORS policy.
+ * Avalia se o cabeçalho `Origin` da requisição é autorizado pela política CORS do CAMBLU.
  */
 export function isAllowedCorsOrigin(origin: string | undefined, allowedOrigins: Set<string>): boolean {
   if (!origin) return true;
@@ -80,7 +81,7 @@ export function isAllowedCorsOrigin(origin: string | undefined, allowedOrigins: 
 }
 
 /**
- * Hashes a 6-digit PIN or recovery code with per-value random salt and scrypt.
+ * Gera hash seguro de um PIN de 6 dígitos ou código de recuperação usando scrypt com salt aleatório por valor.
  */
 export function hashPinScryptServer(pin: string): string {
   const saltHex = randomBytes(16).toString('hex');
@@ -89,7 +90,7 @@ export function hashPinScryptServer(pin: string): string {
 }
 
 /**
- * Verifies a stored PIN hash (`scrypt:v1:...` or legacy SHA-256 hex) using constant-time comparison.
+ * Verifica um hash de PIN armazenado (`scrypt:v1:...` ou legado SHA-256) usando comparação em tempo constante.
  */
 export function verifyPinHashServer(
   pin: string,
@@ -128,7 +129,7 @@ export function verifyPinHashServer(
 }
 
 /**
- * Signs a short-lived HMAC unlock token proving server-side PIN verification for CAMBLU Mulher.
+ * Assina um token HMAC de curta duração comprovando o desbloqueio do PIN do CAMBLU Mulher no servidor.
  */
 export function createMulherUnlockToken(
   uid: string,
@@ -143,7 +144,7 @@ export function createMulherUnlockToken(
 }
 
 /**
- * Validates an HMAC unlock token against the authenticated caller UID and current time.
+ * Valida o token HMAC de desbloqueio contra o UID autenticado e o instante atual.
  */
 export function verifyMulherUnlockToken(
   token: unknown,
@@ -167,4 +168,79 @@ export function verifyMulherUnlockToken(
   } catch {
     return false;
   }
+}
+
+/**
+ * Mascara um CPF para exibição pública (`***.123.456-**`), ocultando os dígitos identificadores extremos.
+ */
+export function maskCpfServer(rawCpf: unknown): string {
+  const cpf = digitsOnlyServer(rawCpf);
+  if (cpf.length !== 11) return '';
+  return `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`;
+}
+
+/**
+ * Gera um código único de certificado com entropia adicional para evitar enumeração sequencial.
+ */
+export function generateEventCertificateCode(year = new Date().getFullYear()): string {
+  const token = randomBytes(4).toString('hex').toUpperCase();
+  return `CAMBLU-${year}-${token}`;
+}
+
+/**
+ * Envolve um handler assíncrono do Express 4 para encaminhar rejeições ao middleware de erro via `next(err)`.
+ */
+export function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown> | unknown,
+): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+/**
+ * Instrumenta métodos HTTP (`get`, `post`, `put`, `patch`, `delete`) de uma instância `app` ou `Router` do Express 4
+ * para capturar automaticamente rejeições assíncronas em todos os handlers registrados.
+ */
+export function installAsyncErrorWrapper<T extends object>(target: T): T {
+  const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
+  const record = target as Record<string, (...args: unknown[]) => unknown>;
+  for (const method of methods) {
+    const original = record[method];
+    if (typeof original !== 'function') continue;
+    record[method] = function wrappedMethod(path: unknown, ...handlers: unknown[]) {
+      // Preserva `app.get('setting')` de 1 argumento no Express
+      if (method === 'get' && handlers.length === 0) {
+        return original.call(this, path);
+      }
+      const wrappedHandlers = handlers.map((h) =>
+        typeof h === 'function' ? asyncHandler(h as (req: Request, res: Response, next: NextFunction) => unknown) : h,
+      );
+      return original.call(this, path, ...wrappedHandlers);
+    };
+  }
+  return target;
+}
+
+/**
+ * Agrega quantidades por `(productId, size)` a partir de itens de pedido da Lojinha para leitura/baixa atômica.
+ */
+export function aggregateShopItemQuantities(
+  items: Array<{ productId?: unknown; size?: unknown; quantity?: unknown }>,
+): Array<{ productId: string; size: string; quantity: number }> {
+  const aggregated = new Map<string, { productId: string; size: string; quantity: number }>();
+  for (const item of items) {
+    const productId = String(item?.productId || '').trim();
+    const size = String(item?.size || '').trim();
+    const qty = Number(item?.quantity || 0);
+    if (!productId || !size || !Number.isFinite(qty) || qty <= 0) continue;
+    const key = `${productId}::${size}`;
+    const existing = aggregated.get(key);
+    if (existing) {
+      existing.quantity += qty;
+    } else {
+      aggregated.set(key, { productId, size, quantity: qty });
+    }
+  }
+  return Array.from(aggregated.values());
 }

@@ -2,12 +2,8 @@ import { digitsOnly, isValidCpf, isValidEmailStrict } from './validators';
 import type { GestaoMember, GestaoMemberPrivateInfo } from '../types/domain';
 
 export const GESTAO_BULK_TEMPLATE_MESSAGE = [
-  'Olá, pessoal! Para atualizarmos o cadastro da gestão no portal do CAMBLU (atas, certificados e acessos), por favor respondam esta mensagem informando seus dados no formato exato abaixo (uma linha por pessoa):',
-  '',
-  'Nome Completo, CPF, email@gmail.com',
-  '',
-  'Exemplo:',
-  'Maria Eduarda Silva, 123.456.789-00, maria.silva@gmail.com',
+  'Olá, gestão!! Para cadastrar vocês na plataforma preciso desses dados, escritos exatamente desse jeito (1 pessoa por linha e cada info separada por ,). O email precisa ser o email do Google de vocês.',
+  '  Nome Completo, CPF, email@gmail.com',
 ].join('\n');
 
 export interface ParsedBulkGestaoEntry {
@@ -42,7 +38,7 @@ function stripChatPrefix(line: string): string {
 }
 
 /**
- * Extracts `Nome Completo, CPF, email` entries from pasted group messages.
+ * Extrai registros `Nome Completo, CPF, email` de mensagens coladas de grupos.
  */
 export function parseBulkGestaoMembersText(rawText: string): ParsedBulkGestaoEntry[] {
   const lines = String(rawText || '')
@@ -54,11 +50,11 @@ export function parseBulkGestaoMembersText(rawText: string): ParsedBulkGestaoEnt
   const extracted: ParsedBulkGestaoEntry[] = [];
 
   for (const line of lines) {
-    // Ignore obvious template/example echoes
+    // Ignora linhas óbvias de modelo ou exemplo
     if (/^nome completo,\s*cpf,\s*e-?mail/i.test(line)) continue;
     if (/^exemplo:?$/i.test(line)) continue;
 
-    // Strategy 1: comma / semicolon / pipe / tab separated ("Nome Completo, CPF, email")
+    // Estratégia 1: separado por vírgula, ponto e vírgula, barra vertical ou tabulação ("Nome Completo, CPF, email")
     const parts = line
       .split(/[,;|\t]+/)
       .map((p) => p.trim())
@@ -88,7 +84,7 @@ export function parseBulkGestaoMembersText(rawText: string): ParsedBulkGestaoEnt
       }
     }
 
-    // Strategy 2: unstructured single line containing email and/or 11-digit CPF
+    // Estratégia 2: linha única não estruturada contendo e-mail e/ou CPF de 11 dígitos
     const emailMatch = line.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     const cpfMatch = line.match(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/);
     if (emailMatch || cpfMatch) {
@@ -111,7 +107,7 @@ export function parseBulkGestaoMembersText(rawText: string): ParsedBulkGestaoEnt
 }
 
 /**
- * Matches parsed entries against existing management members and validates CPF/email locally.
+ * Associa os registros extraídos aos membros existentes da gestão e valida CPF e e-mail localmente.
  */
 export function validateBulkEntriesLocally(
   entries: ParsedBulkGestaoEntry[],

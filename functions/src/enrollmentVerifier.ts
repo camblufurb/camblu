@@ -22,9 +22,8 @@ export interface EnrollmentVerificationResult {
 }
 
 /**
- * Computes the current Brazilian academic semester (1 or 2) in America/Sao_Paulo (UTC-3)
- * and the exact end-of-day ISO timestamp for the last day of the last month of that semester
- * (June 30 for semester 1; December 31 for semester 2).
+ * Calcula o semestre letivo brasileiro atual (1 ou 2) em America/Sao_Paulo (UTC-3)
+ * e o timestamp ISO exato do final do último dia do semestre (30/jun ou 31/dez).
  */
 export function resolveSemesterWindow(nowMs = Date.now()): SemesterWindow {
   const brtOffsetMs = -3 * 60 * 60 * 1000;
@@ -45,8 +44,8 @@ export function resolveSemesterWindow(nowMs = Date.now()): SemesterWindow {
 }
 
 /**
- * Checks whether a user's Firestore record currently holds an active, non-expired
- * FURB Medicina enrollment verification for the semester.
+ * Verifica se o documento do usuário no Firestore possui verificação ativa e não expirada
+ * de matrícula em Medicina na FURB para o semestre atual.
  */
 export function isEnrollmentVerifiedActive(
   userData: {
@@ -89,9 +88,8 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 /**
- * Verifies a student's enrollment summary PDF using `gemini-flash-lite-latest`.
- * Confirms enrollment in Medicina at FURB for the current academic semester
- * and checks that the student name on the document matches the user's profile name.
+ * Audita o PDF do resumo de matrícula do estudante via serviço de IA no servidor.
+ * Confirma matrícula ativa em Medicina na FURB no semestre corrente e confere titularidade pelo nome.
  */
 export async function verifyEnrollmentSummaryWithFlashLite(params: {
   pdfBase64: string;

@@ -50,7 +50,7 @@ function polarFromHex(hex: string): { x: number; y: number; h: number; s: number
 }
 
 /**
- * Ferramenta interativa estilo Adobe Color Wheel para criação imediata de paleta
+ * Ferramenta interativa de roda cromática para criação imediata de paleta
  * harmônica de 4 cores por evento, com regras cromáticas, contraste WCAG e prévia ao vivo.
  */
 export function EventColorWheelPicker({
@@ -176,7 +176,7 @@ export function EventColorWheelPicker({
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
     } catch {
-      // ignore clipboard permission blocks
+      // Ignora bloqueios de permissão na área de transferência
     }
   };
 
@@ -224,7 +224,7 @@ export function EventColorWheelPicker({
         </div>
       </div>
 
-      {/* Regras de harmonia (estilo Adobe Color) */}
+      {/* Regras de harmonia cromática */}
       <div style={{ display: 'grid', gap: '0.45rem' }}>
         <span className="m3-label-small text-muted">Regra de harmonia cromática</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }} role="radiogroup" aria-label="Regra de harmonia de cores">
@@ -325,7 +325,7 @@ export function EventColorWheelPicker({
                     try {
                       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
                     } catch {
-                      // ignore
+                      // Ignora erro ao liberar ponteiro
                     }
                   }}
                   onFocus={() => setActiveKey(pt.key)}
@@ -397,7 +397,7 @@ export function EventColorWheelPicker({
           </div>
         </div>
 
-        {/* Coluna 2: 4 Swatches + Prévia Ao Vivo */}
+        {/* Coluna 2: 4 amostras de cor + prévia ao vivo */}
         <div style={{ display: 'grid', gap: '1rem', alignContent: 'start' }}>
           <div className="color-wheel-swatches">
             {ROLE_META.map((item) => {

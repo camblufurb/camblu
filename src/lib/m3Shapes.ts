@@ -5,8 +5,8 @@
  */
 
 /**
- * Official Material Design 3 Expressive 35-Shape Catalog
- * All paths are normalized to `viewBox="0 0 100 100"` with clockwise winding.
+ * Catálogo oficial de 35 formas Material Design 3 Expressive.
+ * Todos os caminhos são normalizados para `viewBox="0 0 100 100"` em sentido horário.
  */
 export interface M3ShapeDef {
   id: string;
@@ -301,9 +301,9 @@ function sampleSvgPathPolyline(pathStr: string): [number, number][] {
 }
 
 /**
- * Resamples any `0 0 100 100` SVG path into `segments` uniform-arc-length
- * smooth cubic Bézier segments aligned to 12 o'clock (50, 0), with optional
- * inset padding so shapes inside a viewBox have breathing room.
+ * Reamostra qualquer caminho SVG `0 0 100 100` em `segments` curvas Bézier cúbicas suaves
+ * de comprimento de arco uniforme alinhadas às 12 horas (50, 0), com recuo opcional
+ * para dar respiro interno às formas no viewBox.
  */
 export function resampleShapeForMorph(pathStr: string, segments = 56, padding = 8): Float32Array {
   const poly = sampleSvgPathPolyline(pathStr);
@@ -320,7 +320,7 @@ export function resampleShapeForMorph(pathStr: string, segments = 56, padding = 
     return new Float32Array(2 + segments * 6);
   }
 
-  // Align start point to 12 o'clock (50, 0) for consistent morph correspondence
+  // Alinha o ponto inicial às 12 horas (50, 0) para manter correspondência consistente na metamorfose
   let bestLen = 0;
   let bestScore = Infinity;
   for (let i = 0; i < poly.length; i++) {
@@ -390,4 +390,15 @@ export function coordsToSvgPath(coords: Float32Array): string {
   }
   parts.push("Z");
   return parts.join(" ");
+}
+
+/**
+ * Escala diretamente um caminho SVG `0 0 100 100` para coordenadas unitárias `0..1`
+ * compatíveis com `<clipPath clipPathUnits="objectBoundingBox">` entre navegadores sem `transform`.
+ */
+export function scaleSvgPathToUnitBox(path100: string): string {
+  return path100.replace(/-?\d+(?:\.\d+)?/g, (numStr) => {
+    const scaled = Number(numStr) / 100;
+    return Number(scaled.toFixed(4)).toString();
+  });
 }

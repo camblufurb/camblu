@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { AdminDemandsDispatchForm } from '../../components/admin/demands/AdminDemandsDispatchForm';
 import { AdminDemandsKpis } from '../../components/admin/demands/AdminDemandsKpis';
+import { AdminDemandsMergeDialog } from '../../components/admin/demands/AdminDemandsMergeDialog';
 import { AdminDiaryEditorDialog } from '../../components/admin/demands/AdminDiaryEditorDialog';
 import { AdminDiaryManagementSection } from '../../components/admin/demands/AdminDiaryManagementSection';
 import { AdminManualDemandDialog } from '../../components/admin/demands/AdminManualDemandDialog';
@@ -58,7 +59,7 @@ export function AdminDemandsPage() {
   const [confidentialDemands, setConfidentialDemands] = useState<DemandSubmission[]>([]);
   const [loadingConfidential, setLoadingConfidential] = useState(false);
 
-  // Admin dispatch form state
+  // Estado do formulário de despacho administrativo
   const [actionMode, setActionMode] = useState<AdminActionMode>('event');
   const [requestResponse, setRequestResponse] = useState(false);
   const [dispatchTitle, setDispatchTitle] = useState('');
@@ -102,6 +103,7 @@ export function AdminDemandsPage() {
   const [manualPubDemand, setManualPubDemand] = useState('');
   const [manualPubRes, setManualPubRes] = useState('');
   const [creatingManual, setCreatingManual] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
 
   // PIN de 6 dígitos do CAMBLU Mulher
   const [mulherPinConfigured, setMulherPinConfigured] = useState<boolean | null>(null);
@@ -132,7 +134,7 @@ export function AdminDemandsPage() {
       try {
         sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
       } catch {
-        // ignore
+        // Ignora erros de armazenamento
       }
       if (!silent) {
         notify('Acesso ao CAMBLU Mulher bloqueado.', 'info');
@@ -208,17 +210,49 @@ export function AdminDemandsPage() {
   const visibleDemands = useMemo(() => {
     const map = new Map<string, DemandSubmission>();
     for (const d of demands) {
+      if (d.mergedIntoId) continue;
       if (!d.confidential || (canAccessCambluMulher && !isFirebaseConfigured)) {
         map.set(d.id, d);
       }
     }
     if (canAccessCambluMulher && mulherUnlocked) {
       for (const cd of confidentialDemands) {
+        if (cd.mergedIntoId) continue;
         map.set(cd.id, cd);
       }
     }
     return sortDemandsForAdmin(Array.from(map.values()));
   }, [demands, confidentialDemands, canAccessCambluMulher, mulherUnlocked]);
+
+  const handleMergedDemands = useCallback(
+    (unifiedDemand: DemandSubmission, mergedSourceIds: string[], notifiedCount: number) => {
+      handleDemandUpdated(unifiedDemand);
+      const sourceIdSet = new Set(mergedSourceIds);
+      const patchSource = (item: DemandSubmission) =>
+        sourceIdSet.has(item.id)
+          ? {
+              ...item,
+              mergedIntoId: unifiedDemand.id,
+              mergedIntoProtocol: unifiedDemand.protocolNumber,
+              status: 'finalizada' as const,
+            }
+          : item;
+      if (unifiedDemand.confidential) {
+        setConfidentialDemands((prev) => prev.map(patchSource));
+      } else {
+        for (const src of demands.filter((d) => sourceIdSet.has(d.id))) {
+          upsertDemandLocal(patchSource(src));
+        }
+      }
+      setSelectedId(unifiedDemand.id);
+      notify(
+        notifiedCount > 0
+          ? `Demandas unificadas sob ${unifiedDemand.protocolNumber} (${notifiedCount} participante(s) notificado(s))!`
+          : `Demandas unificadas sob o protocolo ${unifiedDemand.protocolNumber}!`,
+      );
+    },
+    [demands, handleDemandUpdated, notify, upsertDemandLocal],
+  );
 
   const summary = useMemo(() => computeDemandsAdminSummary(visibleDemands), [visibleDemands]);
 
@@ -227,7 +261,7 @@ export function AdminDemandsPage() {
     try {
       sessionStorage.setItem('camblu.eproc.mulherUnlocked', '1');
     } catch {
-      // ignore
+      // Ignora erros de armazenamento
     }
   };
 
@@ -685,6 +719,15 @@ export function AdminDemandsPage() {
           </button>
           <button
             type="button"
+            className="m3-btn m3-btn--outlined"
+            disabled={visibleDemands.length < 2}
+            onClick={() => setMergeOpen(true)}
+          >
+            <Icon name="merge" size={18} />
+            <span>Unificar Demandas</span>
+          </button>
+          <button
+            type="button"
             className={`m3-btn ${activeTab === 'diario' ? 'm3-btn--tonal' : 'm3-btn--outlined'}`}
             aria-pressed={activeTab === 'diario'}
             onClick={() => setActiveTab((prev) => (prev === 'diario' ? 'processos' : 'diario'))}
@@ -872,6 +915,11 @@ export function AdminDemandsPage() {
                             Diário
                           </span>
                         )}
+                        {d.mergedProtocols && d.mergedProtocols.length > 0 && (
+                          <span className="m3-badge m3-badge--gold" style={{ fontSize: '0.68rem' }}>
+                            Unificado (+{d.mergedProtocols.length})
+                          </span>
+                        )}
                       </div>
 
                       <strong className="eproc-process-row-title">
@@ -988,6 +1036,16 @@ export function AdminDemandsPage() {
           )}
         </>
       )}
+
+      <AdminDemandsMergeDialog
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        demands={visibleDemands}
+        initialDemand={selectedDemand}
+        mulherUnlocked={mulherUnlocked}
+        onMerged={handleMergedDemands}
+        onNotify={notify}
+      />
 
       <AdminManualDemandDialog
         open={manualOpen}

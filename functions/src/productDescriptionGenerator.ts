@@ -14,8 +14,8 @@ export interface ProductDescriptionInput {
 }
 
 /**
- * Generates an engaging, direct Portuguese catalog description for a CAMBLU shop product
- * using `gemini-flash-lite-latest`, optionally conditioned on a reference product image.
+ * Gera uma descrição comercial clara e natural em português para um produto da Lojinha CAMBLU,
+ * opcionalmente condicionada a fotos de referência do produto.
  */
 export async function generateProductDescriptionWithFlashLite(
   input: ProductDescriptionInput,

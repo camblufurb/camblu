@@ -115,6 +115,76 @@ function ScrollToTop() {
   return null;
 }
 
+function AppShellWithErrorBoundary() {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary key={pathname}>
+      <ScrollToTop />
+      <RouteSeoManager />
+      <Layout userSlot={<AccountMenuButton />}>
+        <ProfileIncompleteBanner />
+        <Suspense
+          fallback={
+            <section className="page-section container">
+              <div
+                className="m3-card"
+                aria-busy="true"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}
+              >
+                <M3LoadingIndicator contained size="42px" decorative />
+                <span>Carregando módulo...</span>
+              </div>
+            </section>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/perfil" element={<ProfilePage />} />
+            <Route path="/sobre" element={<AboutSpacesPage />} />
+            <Route path="/espacos" element={<AboutSpacesPage />} />
+            <Route path="/medfurb" element={<MedfurbPage />} />
+            <Route path="/medfurb/instituicoes" element={<InstituicoesPage />} />
+            <Route path="/instituicoes" element={<Navigate to="/medfurb/instituicoes" replace />} />
+            <Route path="/ligas" element={<LigasPage />} />
+            <Route path="/gestoes" element={<GestoesPage />} />
+            <Route path="/manual-do-calouro" element={<ManualCalouroPage />} />
+            <Route path="/eventos" element={<EventsPage />} />
+            <Route path="/eventos/:slug" element={<EventDetailPage />} />
+            <Route path="/meus-ingressos" element={<MyTicketsPage />} />
+            <Route path="/meus-ingressos/historico" element={<MyTicketsHistoryPage />} />
+            <Route path="/meus-pedidos" element={<MyShopOrdersPage />} />
+            <Route path="/historico/ingressos" element={<Navigate to="/meus-ingressos/historico" replace />} />
+            <Route path="/historico/lojinha" element={<Navigate to="/meus-pedidos" replace />} />
+            <Route path="/certificados" element={<CertificatesPage />} />
+            <Route path="/certificados/validar" element={<CertificatesPage />} />
+            <Route path="/certificados/validar/:codigo" element={<CertificatesPage />} />
+            <Route path="/secimed" element={<SecimedPage />} />
+            <Route path="/secimed/anais-secimed" element={<AnaisSecimedPage />} />
+            <Route path="/lojinha" element={<ShopPage />} />
+            <Route path="/lojinha/:slug" element={<ProductDetailPage />} />
+            <Route path="/clube" element={<ClubPage />} />
+            <Route path="/clube/promocao/:promoId" element={<ClubPromotionPage />} />
+            <Route path="/clube/cartao" element={<MemberCardPage />} />
+            <Route path="/clube/cartao/validar" element={<MemberCardValidationPage />} />
+            <Route path="/clube/cartao/validar/:uid" element={<MemberCardValidationPage />} />
+            <Route path="/transparencia" element={<TransparencyPage />} />
+            <Route path="/calendario" element={<CalendarPage />} />
+            <Route path="/editais" element={<EditaisPage />} />
+            <Route path="/demandas" element={<DemandsPage />} />
+            <Route path="/demandas/:protocolo" element={<DemandsPage />} />
+            <Route path="/diario-oficial" element={<OfficialDiaryPage />} />
+            <Route path="/camblu-mulher" element={<CambluMulherPage />} />
+            <Route path="/privacidade" element={<PrivacyPolicyPage />} />
+            <Route path="/politica-de-privacidade" element={<Navigate to="/privacidade" replace />} />
+            <Route path="/back/*" element={<AdminBackPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </Layout>
+    </ErrorBoundary>
+  );
+}
+
 export function App() {
   return (
     <I18nProvider>
@@ -123,71 +193,8 @@ export function App() {
           <AppDataProvider>
             <ShopCartProvider>
               <BrowserRouter>
-                <ScrollToTop />
-                <RouteSeoManager />
-                <Layout userSlot={<AccountMenuButton />}>
-                <ProfileIncompleteBanner />
-                <ErrorBoundary>
-                <Suspense
-                  fallback={
-                    <section className="page-section container">
-                      <div
-                        className="m3-card"
-                        aria-busy="true"
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}
-                      >
-                        <M3LoadingIndicator contained size="42px" decorative />
-                        <span>Carregando módulo...</span>
-                      </div>
-                    </section>
-                  }
-                >
-                  <Routes>
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/perfil" element={<ProfilePage />} />
-                    <Route path="/sobre" element={<AboutSpacesPage />} />
-                    <Route path="/espacos" element={<AboutSpacesPage />} />
-                    <Route path="/medfurb" element={<MedfurbPage />} />
-                    <Route path="/medfurb/instituicoes" element={<InstituicoesPage />} />
-                    <Route path="/instituicoes" element={<Navigate to="/medfurb/instituicoes" replace />} />
-                    <Route path="/ligas" element={<LigasPage />} />
-                    <Route path="/gestoes" element={<GestoesPage />} />
-                    <Route path="/manual-do-calouro" element={<ManualCalouroPage />} />
-                    <Route path="/eventos" element={<EventsPage />} />
-                    <Route path="/eventos/:slug" element={<EventDetailPage />} />
-                    <Route path="/meus-ingressos" element={<MyTicketsPage />} />
-                    <Route path="/meus-ingressos/historico" element={<MyTicketsHistoryPage />} />
-                    <Route path="/meus-pedidos" element={<MyShopOrdersPage />} />
-                    <Route path="/historico/ingressos" element={<Navigate to="/meus-ingressos/historico" replace />} />
-                    <Route path="/historico/lojinha" element={<Navigate to="/meus-pedidos" replace />} />
-                    <Route path="/certificados" element={<CertificatesPage />} />
-                    <Route path="/certificados/validar" element={<CertificatesPage />} />
-                    <Route path="/certificados/validar/:codigo" element={<CertificatesPage />} />
-                    <Route path="/secimed" element={<SecimedPage />} />
-                    <Route path="/secimed/anais-secimed" element={<AnaisSecimedPage />} />
-                    <Route path="/lojinha" element={<ShopPage />} />
-                    <Route path="/lojinha/:slug" element={<ProductDetailPage />} />
-                    <Route path="/clube" element={<ClubPage />} />
-                    <Route path="/clube/promocao/:promoId" element={<ClubPromotionPage />} />
-                    <Route path="/clube/cartao" element={<MemberCardPage />} />
-                    <Route path="/clube/cartao/validar" element={<MemberCardValidationPage />} />
-                    <Route path="/clube/cartao/validar/:uid" element={<MemberCardValidationPage />} />
-                    <Route path="/transparencia" element={<TransparencyPage />} />
-                    <Route path="/calendario" element={<CalendarPage />} />
-                    <Route path="/editais" element={<EditaisPage />} />
-                    <Route path="/demandas" element={<DemandsPage />} />
-                    <Route path="/demandas/:protocolo" element={<DemandsPage />} />
-                    <Route path="/diario-oficial" element={<OfficialDiaryPage />} />
-                    <Route path="/camblu-mulher" element={<CambluMulherPage />} />
-                    <Route path="/privacidade" element={<PrivacyPolicyPage />} />
-                    <Route path="/politica-de-privacidade" element={<Navigate to="/privacidade" replace />} />
-                    <Route path="/back/*" element={<AdminBackPage />} />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </Suspense>
-                </ErrorBoundary>
-              </Layout>
-            </BrowserRouter>
+                <AppShellWithErrorBoundary />
+              </BrowserRouter>
             </ShopCartProvider>
           </AppDataProvider>
         </AuthProvider>

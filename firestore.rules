@@ -1,29 +1,29 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (CAMBLU - Medicina FURB)
+// Modelo de Dados (CAMBLU — Medicina FURB)
 // ===============================================================
 //
-// Collection: users/{uid} (CONTAINS PII: cpf, email, phone)
-//   - Owner read only + Admin read/write. Non-admins cannot escalate role or membership fields.
-// Collection: events/{eventId} (Public catalog, admin write)
-// Collection: tickets/{ticketId} (Owner or Admin read; Admin/Cloud Function write only)
-// Collection: certificates/{certId} (Owner by uid or verified ownerEmail, or Admin read; Admin/Cloud Function write only)
-// Collection: gestaoPrivateMeta/{gestaoId} (Admin-only PII emails, signature paths & hours-per-meeting config — separated from public gestoes)
-// Collection: meetingMinutes/{minuteId} (Admin-only meeting drafts, autosaved raw notes & attendance roll-call)
-// Collection: publicAtas/{ataId} (Publicly readable published ABNT minutes on /transparencia — zero PII/raw notes; Admin write/delete)
-// Collection: products/{productId} (Public catalog, admin write)
-// Collection: orders/{orderId} (Buyer or Admin read; Admin/Cloud Function write only)
-// Collection: transparencyEntries/{entryId} (Public read, admin write; no account balance stored)
-// Collection: transparencyMeta/{docId} ('public' readable for Drive minutes URL, 'config' admin-only for current balance)
-// Collection: editais/{id}, anais/{id}, gestoes/{id}, ligas/{id} (Public read, admin write)
-// Collection: demands/{demandId} (eProc — Owner read for account-linked demands, Admin read/write;
-//   anonymous demands accessed strictly via Cloud Functions after protocol+accessKey verification;
-//   all non-admin mutations enforced server-side via Cloud Functions)
-// Collection: confidentialDemands/{demandId} (CAMBLU Mulher — Server/Admin SDK ONLY after director + PIN verification)
-// Collection: boardDirectors/{emailLower} (Permissions managed by primary admin via Cloud Functions)
-// Collection: cpfIndex/{cpf} (Atomic CPF uniqueness reservation — Admin SDK ONLY)
-// Collection: systemCounters/{counterId} (Internal atomic sequence counters — Admin SDK only)
+// Coleção: users/{uid} (CONTÉM PII: cpf, email, phone)
+//   - Leitura pelo titular ou admin; escrita admin. Não-admins não podem escalar role ou assinatura.
+// Coleção: events/{eventId} (Catálogo público, escrita admin)
+// Coleção: tickets/{ticketId} (Leitura pelo titular ou admin; escrita apenas admin/Cloud Function)
+// Coleção: certificates/{certId} (Leitura pelo titular via uid ou ownerEmail verificado, ou admin; escrita apenas admin/Cloud Function)
+// Coleção: gestaoPrivateMeta/{gestaoId} (PII restrito à diretoria: e-mails, caminhos de assinatura e horas/reunião — separado de gestoes)
+// Coleção: meetingMinutes/{minuteId} (Rascunhos internos de atas, anotações brutas e lista de chamada — somente diretoria)
+// Coleção: publicAtas/{ataId} (Atas ABNT publicadas em /transparencia — sem PII/anotações internas; escrita/exclusão admin)
+// Coleção: products/{productId} (Catálogo público, escrita admin)
+// Coleção: orders/{orderId} (Leitura pelo comprador ou admin; escrita apenas admin/Cloud Function)
+// Coleção: transparencyEntries/{entryId} (Leitura pública, escrita admin; sem saldo bancário armazenado)
+// Coleção: transparencyMeta/{docId} ('public' legível para link do Drive/planilha, 'config' somente admin para saldos)
+// Coleção: editais/{id}, anais/{id}, gestoes/{id}, ligas/{id} (Leitura pública, escrita admin)
+// Coleção: demands/{demandId} (Ouvidoria — Leitura pelo titular em processos vinculados à conta ou admin;
+//   processos anônimos acessados estritamente via Cloud Functions após verificação de protocolo+chave;
+//   todas as mutações de não-admins aplicadas no servidor via Cloud Functions)
+// Coleção: confidentialDemands/{demandId} (CAMBLU Mulher — Somente servidor/Admin SDK após verificação de diretora + PIN)
+// Coleção: boardDirectors/{emailLower} (Permissões gerenciadas pela conta principal via Cloud Functions)
+// Coleção: cpfIndex/{cpf} (Reserva atômica de unicidade de CPF — Somente Admin SDK)
+// Coleção: systemCounters/{counterId} (Contadores atômicos internos de sequência — Somente Admin SDK)
 // ===============================================================
 
 service cloud.firestore {
@@ -208,6 +208,7 @@ service cloud.firestore {
                      (isAuthenticated() &&
                       request.auth.token.email != null &&
                       request.auth.token.email_verified == true &&
+                      'ownerEmail' in resource.data &&
                       resource.data.ownerEmail == request.auth.token.email.lower());
       allow write: if isAdmin();
     }
@@ -258,7 +259,12 @@ service cloud.firestore {
     }
 
     match /demands/{demandId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      // Processos unificados (`mergedProtocols`) são lidos pelos participantes estritamente via Cloud Functions
+      // para garantir aplicação de [REDACTED] em nomes e identificações de terceiros.
+      allow read: if isAdmin() ||
+                     (isAuthenticated() &&
+                      resource.data.ownerUid == request.auth.uid &&
+                      (!('mergedProtocols' in resource.data) || resource.data.mergedProtocols.size() == 0));
       allow write: if isAdmin();
     }
 
@@ -410,7 +416,7 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Default deny for everything else
+    // Bloqueio padrão para qualquer outra coleção não declarada explicitamente
     match /{document=**} {
       allow read, write: if false;
     }

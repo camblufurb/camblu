@@ -142,7 +142,7 @@ export const ALLOWED_DEMAND_ATTACHMENT_TYPES = [
 ] as const;
 
 export const MAX_DEMAND_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_DEMO_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB in localStorage demo fallback
+export const MAX_DEMO_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB no fallback localStorage do modo demo
 export const MAX_ATTACHMENTS_PER_EVENT = 3;
 export const MAX_TOTAL_ATTACHMENTS_PER_DEMAND = 15;
 
@@ -195,7 +195,7 @@ export async function hashAccessKeyClient(protocolNumber: string, accessKey: str
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic FNV-1a hex (only if WebCrypto unavailable in older test envs)
+  // Fallback determinístico FNV-1a em hexadecimal (apenas se WebCrypto não estiver disponível em ambientes antigos)
   let h1 = 0x811c9dc5;
   for (let i = 0; i < payload.length; i += 1) {
     h1 ^= payload.charCodeAt(i);
@@ -214,7 +214,7 @@ export function coerceIsoTimestamp(value: unknown, fallback?: string): string {
       try {
         return candidate.toDate().toISOString();
       } catch {
-        // ignore
+        // Ignora erro ao converter data
       }
     }
     const secs = typeof candidate.seconds === 'number' ? candidate.seconds : candidate._seconds;
@@ -378,6 +378,20 @@ export function normalizeDemand(raw: Partial<DemandSubmission> & { id: string })
         : events.filter((ev) => ev.type === 'revisao').length,
     evaluation,
     dispatchedEmail: Boolean(raw.dispatchedEmail),
+    ...(Array.isArray(raw.participantUids) && raw.participantUids.length > 0
+      ? { participantUids: raw.participantUids.map((u) => String(u)).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.mergedProtocols) && raw.mergedProtocols.length > 0
+      ? { mergedProtocols: raw.mergedProtocols.map((p) => String(p)).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.mergedSourceIds) && raw.mergedSourceIds.length > 0
+      ? { mergedSourceIds: raw.mergedSourceIds.map((s) => String(s)).filter(Boolean) }
+      : {}),
+    ...(typeof raw.mergedIntoId === 'string' && raw.mergedIntoId ? { mergedIntoId: raw.mergedIntoId } : {}),
+    ...(typeof raw.mergedIntoProtocol === 'string' && raw.mergedIntoProtocol
+      ? { mergedIntoProtocol: raw.mergedIntoProtocol }
+      : {}),
+    ...(raw.sharedWithViewer ? { sharedWithViewer: true } : {}),
     createdAt,
     updatedAt,
     closedAt: raw.closedAt ? coerceIsoTimestamp(raw.closedAt) : status === 'finalizada' ? updatedAt : null,

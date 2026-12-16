@@ -30,8 +30,8 @@ export interface M3MultiBrowseCarouselProps {
 }
 
 /**
- * Responsive infinite Material Design 3 Multi-Browse carousel for both mobile and desktop.
- * Displays simultaneous Large, Medium, and Small cards that grow, shrink, and fade out smoothly on scroll.
+ * Carrossel Material Design 3 Multi-Browse infinito e responsivo para mobile e desktop.
+ * Exibe simultaneamente cartões grandes, médios e pequenos que crescem, encolhem e desaparecem suavemente na rolagem.
  */
 export function M3MultiBrowseCarousel({
   label,

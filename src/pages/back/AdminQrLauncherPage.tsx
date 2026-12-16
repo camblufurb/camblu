@@ -6,8 +6,8 @@ import { useAppData } from '../../context/AppDataContext';
 import type { CambluEvent } from '../../types/domain';
 
 /**
- * Dedicated QR Scanner launcher sorted by proximity to today's date,
- * allowing admins to jump straight into check-in and manually hide completed events.
+ * Lançador dedicado do leitor de QR Code ordenado por proximidade da data atual,
+ * permitindo acesso direto ao check-in e ocultação manual de eventos concluídos.
  */
 export function AdminQrLauncherPage() {
   const { events, saveEvent } = useAppData();

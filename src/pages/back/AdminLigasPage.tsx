@@ -8,7 +8,7 @@ import { uploadPublicImageFile } from '../../lib/storageUpload';
 import type { LigaAcademica } from '../../types/domain';
 
 /**
- * Admin management for FURB Medicine academic leagues including custom logo upload.
+ * Gestão administrativa das ligas acadêmicas de Medicina FURB, incluindo envio de logotipo personalizado.
  */
 export function AdminLigasPage() {
   const { ligas, saveLiga } = useAppData();

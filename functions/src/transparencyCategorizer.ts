@@ -38,7 +38,7 @@ function foldKey(value: string): string {
 }
 
 /**
- * Sanitizes a category label returned by the LLM or user input into a concise single-line title.
+ * Sanitiza um rótulo de categoria retornado pela IA ou informado manualmente em um título curto de linha única.
  */
 export function normalizeCategoryLabel(raw: unknown): string {
   const cleaned = String(raw ?? '')
@@ -153,8 +153,8 @@ function parseGeminiJsonPayload(text: string): GeminiStructuredPayload {
 }
 
 /**
- * Categorizes transparency inflows and outflows using Gemini (`gemini-flash-lite-latest`)
- * into the smallest cohesive set of categories suitable for site and poster charts.
+ * Categoriza entradas e saídas da Transparência via serviço de IA no menor conjunto coeso de categorias
+ * adequado para os gráficos do portal e para as lâminas mensais.
  */
 export async function categorizeTransparencyEntriesWithGemini(
   entries: CategorizableTransparencyEntry[],

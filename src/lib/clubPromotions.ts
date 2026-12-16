@@ -56,7 +56,7 @@ export function getMemberSubscriptionStartDate(member: UserProfile): Date | null
 
 function parsePromotionStartBoundary(startDate: string): Date | null {
   if (!startDate) return null;
-  // Support YYYY-MM-DD as local/UTC start of day (00:00:00)
+  // Aceita YYYY-MM-DD como início do dia local/UTC (00:00:00)
   const normalized = /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())
     ? `${startDate.trim()}T00:00:00`
     : startDate;
@@ -117,7 +117,7 @@ export function computePromotionProgress(
     };
   });
 
-  // Leaderboard order: highest count first, then numeric/alpha turma
+  // Ordenação do ranking: maior quantidade primeiro e, depois, ordem numérica/alfabética da turma
   return results.sort((a, b) => {
     if (b.count !== a.count) return b.count - a.count;
     return a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true });

@@ -4,6 +4,7 @@ import { LIGAS_CREATE_DRIVE_URL } from '../data/ligas';
 import { ExpressiveShapeFrame } from '../components/ExpressiveShapeFrame';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import { safeExternalUrl } from '../lib/validators';
 
 export function LigasPage() {
   const { ligas } = useAppData();
@@ -131,9 +132,9 @@ export function LigasPage() {
             </div>
 
             <a
-              href={liga.instagramUrl}
+              href={safeExternalUrl(liga.instagramUrl)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="m3-btn m3-btn--tonal liga-card__btn"
             >
               <Icon name="open_in_new" size={16} />

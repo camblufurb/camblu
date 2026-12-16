@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
-import { formatBrlFromCents } from '../../lib/validators';
+import { formatBrlFromCents, safeExternalUrl } from '../../lib/validators';
 
 export const TRANSPARENCY_SHEETS = [
   'Dezembro',
@@ -119,7 +119,7 @@ export function AdminTransparencyFinancePage() {
                   );
                 } else if (res.warning) {
                   notify(
-                    `Planilha sincronizada (${res.count} itens), porém Gemini falhou: ${res.warning}`,
+                    `Planilha sincronizada (${res.count} itens), porém a categorização por IA falhou: ${res.warning}`,
                     'info',
                   );
                 } else {
@@ -136,7 +136,7 @@ export function AdminTransparencyFinancePage() {
             <span>{syncingSheet ? 'Sincronizando...' : 'Sincronizar'}</span>
           </button>
           {sheetUrl && (
-            <a href={sheetUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--outlined">
+            <a href={safeExternalUrl(sheetUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--outlined">
               <Icon name="open_in_new" size={17} />
               <span>Abrir planilha</span>
             </a>

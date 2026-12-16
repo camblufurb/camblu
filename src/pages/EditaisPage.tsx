@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import { safeExternalUrl } from '../lib/validators';
 import type { EditalItem } from '../types/domain';
 
 const SECTION_CONFIG: { status: EditalItem['status']; heading: string; badgeClass: string; badgeLabel: string }[] = [
@@ -11,7 +12,7 @@ const SECTION_CONFIG: { status: EditalItem['status']; heading: string; badgeClas
 ];
 
 /**
- * Displays official CAMBLU funding and election notices grouped into open, upcoming, and closed sections.
+ * Exibe os editais oficiais de fomento e eleições do CAMBLU agrupados em abertos, previstos e encerrados.
  */
 export function EditaisPage() {
   const { editais } = useAppData();
@@ -91,7 +92,7 @@ export function EditaisPage() {
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
-                      <a href={ed.pdfUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--outlined">
+                      <a href={safeExternalUrl(ed.pdfUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--outlined">
                         <Icon name="picture_as_pdf" size={18} />
                         <span>Abrir Edital (PDF)</span>
                       </a>

@@ -7,5 +7,4 @@ Disallow: /meus-ingressos
 Disallow: /meus-pedidos
 Disallow: /clube/cartao
 
-Sitemap: https://camblu.web.app/sitemap.xml
-Sitemap: https://www.camblu.org/sitemap.xml
+Sitemap: https://camblu.org/sitemap.xml

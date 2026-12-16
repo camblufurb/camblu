@@ -1,5 +1,5 @@
 /**
- * Recursively removes `undefined` fields so Firestore `setDoc` writes never reject optional properties.
+ * Remove recursivamente campos `undefined` para que gravações `setDoc` no Firestore nunca rejeitem propriedades opcionais.
  */
 export function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {

@@ -6,7 +6,7 @@ import type {
   CertificateTemplateConfig,
   UserProfile,
 } from '../types/domain';
-import { digitsOnly, formatCpf } from './validators';
+import { digitsOnly, formatCpf, getCanonicalSiteOrigin } from './validators';
 
 export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
   templateImageUrl: '',
@@ -37,8 +37,8 @@ const MONTHS_UPPER_PT_BR = [
 ];
 
 /**
- * Strictly determines whether a certificate belongs to the logged-in profile,
- * preventing cross-user leaks in both demo mode and Firestore mode.
+ * Determina estritamente se um certificado pertence ao perfil autenticado,
+ * evitando vazamento entre usuários tanto no modo demo quanto no Firestore.
  */
 export function doesCertificateBelongToProfile(
   cert: Pick<CertificateRecord, 'ownerUid' | 'ownerCpf' | 'ownerEmail' | 'certificateKind'>,
@@ -191,7 +191,7 @@ function drawFurbVectorEmblem(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.save();
   ctx.translate(x, y);
 
-  // Blue book / sun rays motif inspired by FURB institutional footer
+  // Motivo de livro azul e raios solares inspirado no rodapé institucional da FURB
   const blue = '#144e8c';
   const gold = '#cf941c';
 
@@ -208,7 +208,7 @@ function drawFurbVectorEmblem(ctx: CanvasRenderingContext2D, x: number, y: numbe
     ctx.fill();
   }
 
-  // Stylized open book wings in blue & gold
+  // Asas estilizadas de livro aberto em azul e dourado
   ctx.strokeStyle = gold;
   ctx.lineWidth = 7;
   ctx.lineCap = 'round';
@@ -281,7 +281,7 @@ async function drawOfficialCamblu25Layout(
   const nameInk = '#484f56';
   const mutedInk = '#4b5563';
 
-  // Pure white institutional sheet
+  // Folha institucional em branco puro
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
@@ -291,7 +291,7 @@ async function drawOfficialCamblu25Layout(
     tryLoadPublicImage('/logo-medfurb-seal.png'),
   ]);
 
-  // Subtle right-hand Medicina FURB seal watermark (clipped inside frame)
+  // Marca d'água sutil do brasão da Medicina FURB à direita (recortada na moldura)
   const watermarkImg = medfurbSealImg || crestImg;
   ctx.save();
   ctx.beginPath();
@@ -307,12 +307,12 @@ async function drawOfficialCamblu25Layout(
   }
   ctx.restore();
 
-  // Outer sage-green rectangular frame matching Certificado CAMBLU 25.pdf
+  // Moldura retangular externa verde-sálvia no padrão do Certificado CAMBLU 25.pdf
   ctx.strokeStyle = borderSage;
   ctx.lineWidth = 14;
   ctx.strokeRect(33, 33, width - 66, height - 66);
 
-  // Top-left CAMBLU color crest
+  // Brasão colorido do CAMBLU no canto superior esquerdo
   if (crestImg) {
     ctx.drawImage(crestImg, 108, 76, 212, 212);
   } else {
@@ -327,7 +327,7 @@ async function drawOfficialCamblu25Layout(
     ctx.fillText('CAMBLU', 214, 182);
   }
 
-  // Header left-aligned lines next to crest
+  // Linhas de cabeçalho alinhadas à esquerda ao lado do brasão
   ctx.fillStyle = darkInk;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -341,7 +341,7 @@ async function drawOfficialCamblu25Layout(
   ctx.font = '400 72px "Roboto Flex", system-ui, sans-serif';
   drawSpacedText(ctx, 'CERTIFICADO', 362, 248, 22, 'left');
 
-  // Centered green subtitle banner line
+  // Faixa verde centralizada com subtítulo
   ctx.fillStyle = accentGreen;
   ctx.font = '600 27px "Roboto Flex", system-ui, sans-serif';
   drawSpacedText(
@@ -353,12 +353,12 @@ async function drawOfficialCamblu25Layout(
     'center',
   );
 
-  // Centered body lead-in
+  // Introdução centralizada do corpo do certificado
   ctx.fillStyle = darkInk;
   ctx.font = '500 27px "Roboto Flex", system-ui, sans-serif';
   drawSpacedText(ctx, 'CERTIFICAMOS QUE', width / 2, 466, 3.5, 'center');
 
-  // Recipient Name (bold tracked uppercase)
+  // Nome do participante (caixa alta em negrito com espaçamento entre letras)
   ctx.fillStyle = nameInk;
   ctx.font = '700 48px "Roboto Flex", system-ui, sans-serif';
   drawSpacedText(
@@ -370,7 +370,7 @@ async function drawOfficialCamblu25Layout(
     'center',
   );
 
-  // Descriptive statement paragraph with bold semantic highlights
+  // Parágrafo descritivo com destaques semânticos em negrito
   const isGestaoCert = cert.certificateKind === 'gestao' || Boolean(cert.memberCargo);
   const cleanCpfDigits = digitsOnly(cert.ownerCpf);
   const hasCpf = cleanCpfDigits.length === 11;
@@ -427,7 +427,7 @@ async function drawOfficialCamblu25Layout(
     darkInk,
   );
 
-  // City & Issued Date
+  // Cidade e data de emissão
   const dateY = Math.max(888, Math.min(935, afterStatementY + 34));
   ctx.fillStyle = darkInk;
   ctx.font = '500 25px "Roboto Flex", system-ui, sans-serif';
@@ -440,7 +440,7 @@ async function drawOfficialCamblu25Layout(
     'center',
   );
 
-  // Bottom-left official FURB logo (with vector fallback if image unavailable)
+  // Logo oficial da FURB no canto inferior esquerdo (com fallback vetorial se a imagem falhar)
   if (furbLogoImg) {
     const drawW = 290;
     const drawH = Math.round(drawW * (furbLogoImg.naturalHeight / Math.max(1, furbLogoImg.naturalWidth)));
@@ -449,7 +449,7 @@ async function drawOfficialCamblu25Layout(
     drawFurbVectorEmblem(ctx, 232, 998);
   }
 
-  // Two institutional signature blocks in the lower center
+  // Dois blocos institucionais de assinatura na parte inferior central
   const sigY = 1072;
   const sigColumns = [
     {
@@ -488,7 +488,7 @@ async function drawOfficialCamblu25Layout(
     ctx.fillText(col.subtitle2, col.centerX, sigY + 70);
   }
 
-  // Bottom-right Verification QR + Code
+  // QR Code e código de verificação no canto inferior direito
   const qrSide = 128;
   const qrX = width - 196;
   const qrY = 994;
@@ -536,7 +536,7 @@ export async function renderCertificateToCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.');
 
-  const verifyUrl = `${window.location.origin}/certificados/validar/${encodeURIComponent(cert.code)}`;
+  const verifyUrl = `${getCanonicalSiteOrigin()}/certificados/validar/${encodeURIComponent(cert.code)}`;
   const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
     margin: 1,
     width: 240,
@@ -544,7 +544,7 @@ export async function renderCertificateToCanvas(
   });
   const qrImg = await loadImage(qrDataUrl);
 
-  // If a custom Canva artwork URL is configured on the event, preserve exact WYSIWYG overlay coordinates
+  // Se houver arte personalizada configurada no evento, preserva as coordenadas exatas do editor visual
   if (tpl.templateImageUrl) {
     try {
       const bg = await loadImage(tpl.templateImageUrl);
@@ -572,7 +572,7 @@ export async function renderCertificateToCanvas(
 
       return canvas;
     } catch {
-      // Fall through to official CAMBLU 25 certificate layout if background image failed to load
+      // Usa o layout oficial do certificado CAMBLU 25 caso a imagem de fundo não carregue
     }
   }
 
@@ -606,7 +606,7 @@ export async function exportCertificatePdf(
   pdfDoc.setAuthor('CAMBLU — Centro Acadêmico de Medicina de Blumenau');
   const embedded = await pdfDoc.embedPng(pngBytes);
 
-  // A4 Landscape in points (841.89 x 595.28)
+  // A4 paisagem em pontos (841,89 x 595,28)
   const page = pdfDoc.addPage([841.89, 595.28]);
   page.drawImage(embedded, {
     x: 0,

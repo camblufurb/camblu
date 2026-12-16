@@ -22,8 +22,8 @@ function jumpInstantlyWithoutSnap(track: HTMLDivElement, left: number) {
 }
 
 /**
- * Expressive Material 3 carousel supporting infinite seamless looping, single-step arrow navigation,
- * unobstructed bottom controls inside container bounds, and exact active slide detection.
+ * Carrossel Material 3 Expressive com loop infinito contínuo, navegação por setas passo a passo,
+ * controles inferiores desobstruídos dentro do contêiner e detecção exata do slide ativo.
  */
 export function M3Carousel({
   label,
@@ -119,7 +119,7 @@ export function M3Carousel({
     [cloneCount, computeScrollLeftForDomIndex, isLoopingEnabled, items.length],
   );
 
-  // Synchronously position onto real slide 0 on initial mount
+  // Posiciona sincronamente no slide real 0 na montagem inicial
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (!track || items.length === 0) return;

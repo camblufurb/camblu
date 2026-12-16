@@ -293,7 +293,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
         </div>
       </header>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Gaveta de navegação mobile */}
       <div
         className="m3-drawer-backdrop"
         data-open={drawerOpen}

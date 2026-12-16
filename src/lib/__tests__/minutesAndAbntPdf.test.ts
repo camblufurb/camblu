@@ -121,6 +121,8 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
     expect(requestedUrls[0]).toContain('gemini-3.5-flash-lite:generateContent');
     expect(requestedBodies[0]).toContain('linguagem simples, direta e objetiva');
     expect(requestedBodies[0]).toContain('sem uso excessivo da norma culta');
+    expect(requestedBodies[0]).toContain('CONTEXTO ESTRUTURAL DO DOCUMENTO');
+    expect(requestedBodies[0]).toContain('PROIBIDO repetir abertura');
     expect(batchRes.usedAi).toBe(true);
     expect(batchRes.items).toHaveLength(2);
     expect(batchRes.items[0].formattedText).toContain('XXIII SECIMED');

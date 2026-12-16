@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || vars.ENABLE_FIREBASE_AUTO_DEPLOY == 'true' }}
@@ -23,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci && npm --prefix functions ci
 
+      - name: Typecheck & Unit Tests
+        run: npm run typecheck && npm --prefix functions run typecheck && npm test
+
       - name: Build frontend
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -39,10 +45,22 @@ jobs:
       - name: Build Cloud Functions
         run: npm --prefix functions run build
 
-      - name: Deploy to Firebase
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CAMBLU }}
-          projectId: camblu
-          channelId: live
+      - name: Deploy Hosting, Functions, Rules & Indexes to Firebase
+        env:
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CAMBLU }}
+        run: |
+          if [ -z "$FIREBASE_SA_JSON" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT_CAMBLU secret is missing." >&2
+            exit 1
+          fi
+          SA_FILE="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SA_JSON" > "$SA_FILE"
+          chmod 600 "$SA_FILE"
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx --yes firebase-tools@latest deploy \
+            --project camblu \
+            --only hosting,functions,firestore:rules,firestore:indexes,storage \
+            --non-interactive
+
+      - name: Clean up temporary service account credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         el.hidePopover();
       }
     } catch {
-      // Ignore if browser does not support popover-open state
+      // Ignora caso o navegador não suporte o estado popover-open
     }
   }, [toasts]);
 

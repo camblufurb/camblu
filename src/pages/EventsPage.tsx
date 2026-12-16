@@ -22,7 +22,7 @@ function getModeLabel(mode: CambluEvent['mode']): string {
 }
 
 /**
- * Public catalog of CAMBLU academic events separating active sales from archived past events.
+ * Catálogo público de eventos acadêmicos do CAMBLU separando vendas ativas do arquivo de eventos passados.
  */
 export function EventsPage() {
   const { events } = useAppData();

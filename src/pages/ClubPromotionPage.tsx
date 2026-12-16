@@ -24,27 +24,37 @@ export function ClubPromotionPage() {
   const [loading, setLoading] = useState(isFirebaseConfigured);
   const [error, setError] = useState<string | null>(null);
 
-  const loadFromApi = useCallback(async () => {
-    if (!isFirebaseConfigured || !promoId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`${API_BASE_URL}/clube/promocao/${encodeURIComponent(promoId)}`);
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error || 'Promoção não encontrada.');
+  const loadFromApi = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!isFirebaseConfigured || !promoId) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`${API_BASE_URL}/clube/promocao/${encodeURIComponent(promoId)}`, {
+          signal,
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(body.error || 'Promoção não encontrada.');
+        }
+        const data = (await res.json()) as PromotionApiResponse;
+        setApiData(data);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setError((err as Error).message || 'Não foi possível carregar o progresso.');
+      } finally {
+        setLoading(false);
       }
-      const data = (await res.json()) as PromotionApiResponse;
-      setApiData(data);
-    } catch (err) {
-      setError((err as Error).message || 'Não foi possível carregar o progresso.');
-    } finally {
-      setLoading(false);
-    }
-  }, [promoId]);
+    },
+    [promoId],
+  );
 
   useEffect(() => {
-    void loadFromApi();
+    const controller = new AbortController();
+    void loadFromApi(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadFromApi]);
 
   const demoFallback = useMemo<PromotionApiResponse | null>(() => {

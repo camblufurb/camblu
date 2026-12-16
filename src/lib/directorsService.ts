@@ -25,7 +25,7 @@ function writeDemoDirectors(list: BoardDirector[]): void {
   try {
     localStorage.setItem(DEMO_DIRECTORS_STORAGE, JSON.stringify(list));
   } catch {
-    // ignore storage errors
+    // Ignora erros de armazenamento
   }
 }
 

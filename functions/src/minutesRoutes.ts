@@ -9,7 +9,7 @@ import {
   formatAgendasWithFlashLite,
   type AgendaFormatItemInput,
 } from './minutesFormatter.js';
-import { digitsOnlyServer, isValidEmailStrict } from './securityHelpers.js';
+import { digitsOnlyServer, installAsyncErrorWrapper, isValidEmailStrict } from './securityHelpers.js';
 
 function sanitizeLine(raw: unknown, maxLen: number): string {
   return String(raw ?? '')
@@ -64,9 +64,9 @@ export function createMinutesRouter(deps: {
     resolveSiteOrigin,
   } = deps;
 
-  const router = Router();
+  const router = installAsyncErrorWrapper(Router());
 
-  // Transforms one or all meeting agenda items ("Arrumar todas") into formal institutional ata prose
+  // Converte uma ou todas as pautas da reunião ("Arrumar todas") em texto corrido claro de ata
   router.post('/minutes/format', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -123,12 +123,18 @@ export function createMinutesRouter(deps: {
     }
   });
 
-  // Issues end-of-term management certificates based on meeting attendance and linked member emails
+  // Emite certificados de fim de gestão com base na frequência em reuniões e e-mails vinculados
   router.post('/minutes/issue-certificates', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
     if (!access.isAdmin) {
       res.status(403).json({ error: 'Apenas a diretoria autorizada pode emitir certificados da gestão.' });
+      return;
+    }
+
+    const allowed = await enforceRateLimit(`issueGestaoCerts_${decoded?.uid || 'admin'}`, 12, 10 * 60 * 1000);
+    if (!allowed) {
+      res.status(429).json({ error: 'Limite temporário de emissões em lote atingido. Aguarde alguns instantes.' });
       return;
     }
 
@@ -164,12 +170,15 @@ export function createMinutesRouter(deps: {
     }
 
     const nowIso = new Date().toISOString();
-    const siteOrigin = resolveSiteOrigin ? resolveSiteOrigin(req) : 'https://camblu.web.app';
+    const siteOrigin = resolveSiteOrigin ? resolveSiteOrigin(req) : 'https://camblu.org';
     const issuedCertificates: Array<Record<string, unknown>> = [];
+    const emailPayloads: Array<{ to: string; subject: string; text: string }> = [];
     const skipped: Array<{ name: string; reason: string }> = [];
     let emailsDispatched = 0;
 
     try {
+      const pendingCertWrites: Array<{ certId: string; certDoc: Record<string, unknown> }> = [];
+
       for (const rec of rawRecipients) {
         const memberId = sanitizeLine(rec.memberId, 80).replace(/[^a-zA-Z0-9_-]/g, '');
         const cleanName = sanitizeLine(rec.name, 140);
@@ -193,7 +202,7 @@ export function createMinutesRouter(deps: {
           continue;
         }
 
-        // Match existing platform user by email (Firestore `users` + Firebase Auth fallback)
+        // Associa ao usuário existente na plataforma pelo e-mail (Firestore `users` + fallback no Firebase Auth)
         let resolvedUid = `pending-email:${emailLower}`;
         let resolvedCpf = '';
 
@@ -218,7 +227,7 @@ export function createMinutesRouter(deps: {
               }
             }
           } catch {
-            // User has not logged in yet; `ownerEmail` ensures immediate delivery once they sign in with Google
+            // O integrante ainda não fez login; `ownerEmail` garante entrega imediata assim que entrar com Google
           }
         }
 
@@ -249,11 +258,11 @@ export function createMinutesRouter(deps: {
           issuedAt: nowIso,
         };
 
-        await db.collection('certificates').doc(certId).set(certDoc, { merge: true });
+        pendingCertWrites.push({ certId, certDoc });
         issuedCertificates.push(certDoc);
 
         if (body.notifyByEmail !== false && sendNotificationEmail) {
-          const sent = await sendNotificationEmail({
+          emailPayloads.push({
             to: emailLower,
             subject: `Certificado de Gestão CAMBLU disponível (${totalHours}h) — ${gestaoName}`,
             text: [
@@ -276,7 +285,26 @@ export function createMinutesRouter(deps: {
               'Centro Acadêmico de Medicina de Blumenau — CAMBLU (FURB)',
             ].join('\n'),
           });
-          if (sent) emailsDispatched += 1;
+        }
+      }
+
+      // Persiste certificados em lotes atômicos de até 400 operações
+      for (let i = 0; i < pendingCertWrites.length; i += 400) {
+        const chunk = pendingCertWrites.slice(i, i + 400);
+        const batch = db.batch();
+        for (const entry of chunk) {
+          batch.set(db.collection('certificates').doc(entry.certId), entry.certDoc, { merge: true });
+        }
+        await batch.commit();
+      }
+
+      // Envia notificações por e-mail em lotes concorrentes de até 5 envios para evitar timeout de requisição
+      if (emailPayloads.length > 0 && sendNotificationEmail) {
+        const EMAIL_CHUNK_SIZE = 5;
+        for (let i = 0; i < emailPayloads.length; i += EMAIL_CHUNK_SIZE) {
+          const batchEmails = emailPayloads.slice(i, i + EMAIL_CHUNK_SIZE);
+          const results = await Promise.all(batchEmails.map((mail) => sendNotificationEmail(mail).catch(() => false)));
+          emailsDispatched += results.filter(Boolean).length;
         }
       }
 

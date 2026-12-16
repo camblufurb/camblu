@@ -43,8 +43,8 @@ function collectSegmentSubjects(segment: TimelineBarSegment): { phase: number; s
 }
 
 /**
- * Interactive horizontal 12-semester curriculum timeline sourced from
- * FURB Medicina Matrix 2025.1.022-0 (Parecer 037/2024).
+ * Linha do tempo curricular horizontal e interativa de 12 semestres baseada na
+ * Matriz de Medicina FURB 2025.1.022-0 (Parecer 037/2024).
  */
 export function CurriculumTimelineSection() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);

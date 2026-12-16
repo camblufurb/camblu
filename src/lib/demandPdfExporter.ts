@@ -9,7 +9,7 @@ import {
 import { fetchDemandAttachmentBlob, type AnonymousCredentials } from './demandsService';
 import type { DemandAttachment, DemandSubmission } from '../types/domain';
 
-const PAGE_W = 595.28; // A4 portrait
+const PAGE_W = 595.28; // A4 retrato
 const PAGE_H = 841.89;
 const MARGIN = 44;
 const CONTENT_W = PAGE_W - MARGIN * 2;
@@ -30,7 +30,7 @@ function toWinAnsiSafe(raw: string): string {
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
     .replace(/…/g, '...')
-    // Strip characters outside Latin-1/WinAnsi range that StandardFonts cannot encode
+    // Remove caracteres fora do intervalo Latin-1/WinAnsi incompatíveis com StandardFonts
     .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
@@ -52,7 +52,7 @@ function wrapTextLines(text: string, font: PDFFont, size: number, maxWidth: numb
         current = candidate;
       } else {
         if (current) lines.push(current);
-        // Break overly long single tokens
+        // Quebra tokens individuais excessivamente longos
         if (font.widthOfTextAtSize(word, size) > maxWidth) {
           let chunk = '';
           for (const ch of word) {
@@ -136,7 +136,7 @@ export async function exportDemandProcessPdf(params: {
     }
   };
 
-  // Header Banner
+  // Faixa de cabeçalho
   page.drawRectangle({
     x: MARGIN,
     y: y - 62,
@@ -167,7 +167,7 @@ export async function exportDemandProcessPdf(params: {
   });
   y -= 78;
 
-  // Metadata Box
+  // Quadro de metadados
   const statusMeta = DEMAND_STATUS_META[demand.status];
   const requesterLabel = demand.anonymous
     ? 'Identidade protegida (Anonimo)'
@@ -197,7 +197,7 @@ export async function exportDemandProcessPdf(params: {
   });
   y -= 18;
 
-  // Timeline heading
+  // Título da linha do tempo
   drawTextLines(['HISTORICO DE MOVIMENTACOES (LINHA DO TEMPO)'], {
     font: fontBold,
     size: 11.5,
@@ -279,7 +279,7 @@ export async function exportDemandProcessPdf(params: {
     }
   }
 
-  // Embed all attachments (Images & PDFs)
+  // Incorpora todos os anexos (imagens e PDFs)
   let attachedCount = 0;
   const failedAttachments: string[] = [];
 
@@ -298,7 +298,7 @@ export async function exportDemandProcessPdf(params: {
         const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
         const copiedPages = await pdfDoc.copyPages(srcDoc, srcDoc.getPageIndices());
 
-        // Divider header page for PDF attachment
+        // Página divisória de cabeçalho para anexo em PDF
         const sepPage = pdfDoc.addPage([PAGE_W, PAGE_H]);
         sepPage.drawText(toWinAnsiSafe(`ANEXO DO EVENTO #${item.eventSeq}: ${item.eventTitle}`), {
           x: MARGIN,

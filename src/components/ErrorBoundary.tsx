@@ -8,8 +8,8 @@ interface ErrorBoundaryState {
 }
 
 /**
- * Top-level React ErrorBoundary preventing single-route exceptions or stale lazy-chunk
- * loads after deploy from crashing the entire SPA to a blank white screen.
+ * ErrorBoundary React de nível superior que evita tela branca em toda a SPA
+ * diante de exceções de rota ou falhas ao carregar chunks antigos após deploy.
  */
 export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },

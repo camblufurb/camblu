@@ -39,8 +39,8 @@ type DragState =
     };
 
 /**
- * Interactive WYSIWYG certificate designer with live demo data, drag positioning,
- * and corner resize handles on top of uploaded Canva artwork (event/date remain on artwork).
+ * Editor visual WYSIWYG interativo de certificados com dados simulados ao vivo,
+ * arraste de posicionamento e alças de redimensionamento sobre a arte enviada (evento e data permanecem na arte).
  */
 export function AdminEventCertificatesPage() {
   const event = useAdminEvent();
@@ -212,7 +212,7 @@ export function AdminEventCertificatesPage() {
           </div>
         </div>
 
-        {/* Fine numeric controls for active selected element */}
+        {/* Controles numéricos finos para o elemento selecionado */}
         {activeField !== 'qr' ? (
           <div className="grid-cards" style={{ padding: '0.75rem', borderRadius: 'var(--md-sys-shape-corner-md)', background: 'var(--md-sys-color-surface-container-low)' }}>
             <div className="m3-field">
@@ -340,7 +340,7 @@ export function AdminEventCertificatesPage() {
             );
           })}
 
-          {/* QR Code draggable + resizable preview */}
+          {/* Prévia arrastável e redimensionável do QR Code */}
           <div
             className="cert-field-box"
             onPointerDown={(e) => {

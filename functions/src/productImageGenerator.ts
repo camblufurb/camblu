@@ -6,7 +6,7 @@ const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 export interface InlineImagePayload {
   mimeType: string;
-  data: string; // base64 without data: prefix
+  data: string; // base64 sem prefixo data:
 }
 
 export interface ProductAiShotRequest {
@@ -43,8 +43,8 @@ function assertValidImage(img: InlineImagePayload, label: string): InlineImagePa
 }
 
 /**
- * Generates final e-commerce/editorial images for a product using `gemini-nano-banana-3`,
- * conditioning on the raw product photo(s) and an optional randomly picked FURB campus reference image.
+ * Gera imagens editoriais/comerciais finais para um produto da Lojinha via serviço de IA,
+ * condicionadas às fotos base do produto e a uma foto opcional de referência do campus FURB.
  */
 export async function generateSingleProductShotWithNanoBanana(params: {
   productImages: InlineImagePayload[];

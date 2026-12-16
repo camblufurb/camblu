@@ -1,5 +1,5 @@
 import { getMembershipTierCode, MEMBERSHIP_TIER_NAME_MAP, type MembershipTierCode } from './clubPricing';
-import { digitsOnly } from './validators';
+import { digitsOnly, getCanonicalSiteOrigin } from './validators';
 import type { MembershipTier, UserAffiliation, UserProfile } from '../types/domain';
 
 export interface CardTilt {
@@ -53,7 +53,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Resolves the color palette for a member's digital card according to active membership status and tier.
+ * Resolve a paleta de cores da carteirinha digital conforme o status ativo e o nível da assinatura.
  */
 export function getMemberCardAppearance(
   tier: MembershipTier | undefined,
@@ -66,8 +66,8 @@ export function getMemberCardAppearance(
 }
 
 /**
- * Computes clamped tilt coordinates from device gyroscope orientation angles.
- * Returns null when orientation axes are unavailable (e.g. desktop browsers without sensors).
+ * Calcula coordenadas limitadas de inclinação a partir dos ângulos do giroscópio do dispositivo.
+ * Retorna null quando os eixos de orientação não estão disponíveis (ex.: navegadores desktop sem sensores).
  */
 export function tiltFromDeviceOrientation(
   gamma: number | null | undefined,
@@ -86,7 +86,7 @@ export function tiltFromDeviceOrientation(
 }
 
 /**
- * Computes normalized pointer tilt coordinates relative to the card bounding box.
+ * Calcula coordenadas normalizadas de inclinação do ponteiro em relação à caixa do cartão.
  */
 export function tiltFromPointer(
   clientX: number,
@@ -105,7 +105,7 @@ export function tiltFromPointer(
 }
 
 /**
- * Returns a trimmed Google account photo URL when present, or undefined if blank.
+ * Retorna a URL da foto da conta Google sem espaços extras quando presente, ou undefined se vazia.
  */
 export function resolveMemberPhotoUrl(profile: Pick<UserProfile, 'photoURL'> | null | undefined): string | undefined {
   const url = profile?.photoURL?.trim();
@@ -145,8 +145,8 @@ export interface SemesterWindow {
 }
 
 /**
- * Computes the current Brazilian academic semester (1 or 2) in UTC-3
- * and the end-of-day ISO timestamp for the last day of the last month of that semester.
+ * Calcula o semestre acadêmico brasileiro atual (1 ou 2) em UTC-3
+ * e o timestamp ISO de fim do último dia do último mês desse semestre.
  */
 export function resolveSemesterWindow(nowMs = Date.now()): SemesterWindow {
   const brtOffsetMs = -3 * 60 * 60 * 1000;
@@ -167,8 +167,8 @@ export function resolveSemesterWindow(nowMs = Date.now()): SemesterWindow {
 }
 
 /**
- * Returns true only when a FURB Medicina student has an uploaded enrollment summary
- * verified for the current semester (until the last day of the last month of the semester).
+ * Retorna true somente quando o estudante de Medicina FURB possui resumo de matrícula enviado
+ * e verificado para o semestre atual (válido até o último dia do último mês do semestre).
  */
 export function isEnrollmentVerifiedActive(
   user:
@@ -189,8 +189,8 @@ export function isEnrollmentVerifiedActive(
 }
 
 /**
- * Returns true when a FURB student's previously released semester verification has expired
- * and they must be prompted to submit a new enrollment summary.
+ * Retorna true quando a verificação semestral anterior de um estudante da FURB expirou
+ * e é necessário solicitar um novo resumo de matrícula.
  */
 export function isEnrollmentRenewalNeeded(
   user:
@@ -209,7 +209,7 @@ export function isEnrollmentRenewalNeeded(
 }
 
 /**
- * Builds the canonical URL encoded into the student's digital ID QR Code.
+ * Monta a URL canônica codificada no QR Code da carteirinha estudantil digital.
  */
 export function buildMemberCardValidationUrl(uid: string, origin?: string): string {
   const normalizedUid = uid.trim();
@@ -217,7 +217,7 @@ export function buildMemberCardValidationUrl(uid: string, origin?: string): stri
     origin !== undefined
       ? origin.replace(/\/+$/, '')
       : typeof window !== 'undefined'
-        ? window.location.origin
+        ? getCanonicalSiteOrigin()
         : '';
   const path = normalizedUid
     ? `/clube/cartao/validar/${encodeURIComponent(normalizedUid)}`
@@ -226,7 +226,7 @@ export function buildMemberCardValidationUrl(uid: string, origin?: string): stri
 }
 
 /**
- * Resolves institutional and course labels from a user's affiliation.
+ * Resolve os rótulos de instituição e curso a partir do vínculo do usuário.
  */
 export function resolveStudentAcademicMetadata(affiliation: UserAffiliation | string | undefined): {
   affiliation: UserAffiliation;
@@ -263,7 +263,7 @@ function resolveSafeEnrollmentSummaryUrl(raw: string | undefined): string | unde
 }
 
 /**
- * Builds a deterministic student-card validation payload from a local/demo UserProfile.
+ * Monta um payload determinístico de validação da carteirinha a partir de um UserProfile local/demo.
  */
 export function buildMemberCardVerificationFromProfile(
   user: UserProfile | null | undefined,

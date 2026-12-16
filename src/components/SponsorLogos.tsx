@@ -38,7 +38,7 @@ export function CambluCrest({
 }
 
 /**
- * Displays institutional partner and sponsor badges reliably across light and dark footers.
+ * Exibe os selos institucionais de parceiros e patrocinadores com contraste consistente em rodapés claros e escuros.
  */
 export function SponsorsStrip({ variant = 'surface', compact = false }: SponsorsStripProps) {
   const { t } = useI18n();

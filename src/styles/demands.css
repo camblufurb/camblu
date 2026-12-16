@@ -1,5 +1,5 @@
 @layer components {
-  /* Demandas mobile layout */
+  /* Layout mobile de Demandas */
   .demand-topics-grid {
     display: grid;
     grid-template-columns: 1fr;
@@ -49,7 +49,7 @@
 
 
   /* ======================================================================
-     Sistema eProc — Central Unificada de Demandas & CAMBLU Mulher
+     Ouvidoria — Central Unificada de Demandas e CAMBLU Mulher
      ====================================================================== */
   .eproc-tabs-shell {
     display: flex;
@@ -170,7 +170,7 @@
     color: var(--md-sys-color-success);
   }
 
-  /* CAMBLU Mulher Protective Warm Accent (sem roxo) */
+  /* Destaque acolhedor do canal CAMBLU Mulher (sem roxo) */
   .eproc-badge--mulher {
     background: #ffe4e6;
     color: #881337;
@@ -208,7 +208,7 @@
     flex-shrink: 0;
   }
 
-  /* Upload & Attachment Chips */
+  /* Chips de upload e anexos */
   .eproc-upload-zone {
     display: grid;
     gap: 0.65rem;
@@ -293,7 +293,7 @@
     color: var(--md-sys-color-on-surface-variant);
   }
 
-  /* Tracking Layout & Lists */
+  /* Layout e listas de acompanhamento */
   .eproc-track-layout {
     display: grid;
     grid-template-columns: 1fr;
@@ -426,7 +426,7 @@
     color: var(--camblu-action-blue);
   }
 
-  /* Autos do Processo (Dossier) */
+  /* Autos do processo (dossiê) */
   .eproc-dossier {
     display: grid;
     gap: 1.25rem;
@@ -514,7 +514,7 @@
     border: 1px solid color-mix(in srgb, var(--md-sys-color-error) 35%, transparent);
   }
 
-  /* Timeline eProc */
+  /* Linha do tempo da Ouvidoria */
   .eproc-timeline {
     list-style: none;
     margin: 0;
@@ -671,7 +671,7 @@
     color: var(--camblu-gold-900);
   }
 
-  /* Reply, Evaluation & Revision */
+  /* Resposta, avaliação e pedido de revisão */
   .eproc-reply-card,
   .eproc-finalized-card {
     display: grid;
@@ -749,7 +749,7 @@
     border-block-start: 1px solid var(--md-sys-color-outline-variant);
   }
 
-  /* Comprovante Dialog */
+  /* Diálogo de comprovante de protocolo */
   .eproc-receipt-box {
     display: grid;
     gap: 0.85rem;
@@ -804,7 +804,7 @@
     font-size: 0.85rem;
   }
 
-  /* Admin eProc Master-Detail Workspace (/back/demandas) */
+  /* Área mestre-detalhe administrativa da Ouvidoria (/back/demandas) */
   .admin-eproc-kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
@@ -922,7 +922,7 @@
     cursor: wait;
   }
 
-  /* Diário Oficial & [REDACTED] pill */
+  /* Diário Oficial e marcador [REDACTED] */
   .eproc-redacted-tag {
     display: inline-block;
     padding: 0.04rem 0.42rem;

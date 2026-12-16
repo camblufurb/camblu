@@ -105,8 +105,8 @@ export interface CategorySlice {
 }
 
 /**
- * Aggregates transparency entries of a single flow direction (`receita` or `despesa`)
- * strictly by their categorized label, sorted by total value descending.
+ * Agrega lançamentos de transparência de um único tipo de fluxo (`receita` ou `despesa`)
+ * estritamente pelo rótulo de categoria, ordenados pelo valor total decrescente.
  */
 export function aggregateDirectionCategories(
   entries: TransparencyEntry[],
@@ -221,8 +221,8 @@ function paintPieAndLegend(
 }
 
 /**
- * Generates the 3 monthly transparency carousel cards (1080x1350 PNG):
- * 1) Cover with Monthly Net Result; 2) Incomes Pie Chart; 3) Saídas e Investimentos Pie Chart.
+ * Gera os 3 cards do carrossel mensal de transparência (PNG 1080x1350):
+ * 1) Capa com resultado líquido do mês; 2) Gráfico de pizza de entradas; 3) Gráfico de pizza de saídas e investimentos.
  */
 export function generateTransparencyPostSlides(
   monthLabel: string,

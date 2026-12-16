@@ -13,9 +13,9 @@ import { CAMBLU_CLEAN_CREST_URL, getProductSlug, selectHeroMosaicProducts } from
 import { formatBrlFromCents } from '../lib/validators';
 
 /**
- * Official CAMBLU merchandise shop featuring a Fivebucks-inspired outlet hero,
- * asymmetric Material You Expressive showcase, photographic divider band,
- * and full clickable catalog cards.
+ * Lojinha oficial do CAMBLU com destaque principal em mosaico de produtos,
+ * vitrine assimétrica Material You Expressive, faixa fotográfica divisória
+ * e catálogo completo com cartões clicáveis.
  */
 export function ShopPage() {
   const { products, orders } = useAppData();
@@ -42,11 +42,11 @@ export function ShopPage() {
 
   useEffect(() => {
     if (!isFirebaseConfigured) return;
-    let active = true;
-    fetch(`${API_BASE_URL}/shop/hero-ranking`)
+    const controller = new AbortController();
+    fetch(`${API_BASE_URL}/shop/hero-ranking`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { productIds?: string[] } | null) => {
-        if (active && Array.isArray(data?.productIds) && data.productIds.length > 0) {
+        if (!controller.signal.aborted && Array.isArray(data?.productIds) && data.productIds.length > 0) {
           setRankedHeroIds(data.productIds);
         }
       })
@@ -54,7 +54,7 @@ export function ShopPage() {
         // Silencioso: fallback usa ordenação local
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -86,7 +86,7 @@ export function ShopPage() {
       className="page-section container m3-reveal"
       style={{ display: 'grid', gap: '2.25rem', paddingBlockEnd: totalItemsCount > 0 ? '5.5rem' : undefined }}
     >
-      {/* Hero estilo Fivebucks Outlet: LOJINHA à esquerda + 4 produtos à direita */}
+      {/* Destaque principal da Lojinha: título à esquerda + mosaico com 4 produtos à direita */}
       <div className="shop-fivebucks-hero page-hero-card">
         <div className="page-hero-inner">
           <AnimatedClimateTitle scale="split" tone="light" accessibleHeading="Lojinha CAMBLU">

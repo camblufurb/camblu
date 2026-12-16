@@ -20,9 +20,9 @@ function weightForWindowOffset(offset: number): number {
 }
 
 /**
- * Computes continuous Material 3 Multi-Browse frame dimensions (`Large`, `Medium`, `Small`, and vanishing)
- * across horizontal scroll progress `progress ∈ [0, count - 1]`.
- * Every visible slot sums seamlessly to `containerWidthPx` with zero layout jitter.
+ * Calcula continuamente as dimensões dos quadros do carrossel Material 3 Multi-Browse
+ * (`Large`, `Medium`, `Small` e oculto) conforme o progresso horizontal `progress ∈ [0, count - 1]`.
+ * Os itens visíveis somam exatamente `containerWidthPx` sem trepidação de layout.
  */
 export function computeM3MultiBrowseMetrics(
   count: number,
@@ -72,7 +72,7 @@ export function computeM3MultiBrowseMetrics(
     ];
   }
 
-  // count >= 3: sliding 3-item window [L=56, M=28, S=16] that shifts focus seamlessly at the tail [S, M, L]
+  // count >= 3: janela deslizante de 3 itens [L=56, M=28, S=16] que desloca o foco suavemente no final [S, M, L]
   const maxSlideAnchor = count - 3;
   const k = Math.min(maxSlideAnchor, clampedP);
   const endShift = Math.max(0, clampedP - maxSlideAnchor);
@@ -162,8 +162,8 @@ function finalizeMetricsFromWeights(
 }
 
 /**
- * Computes Material 3 Multi-Browse frame dimensions for an infinite looped DOM track
- * (typically 3× duplicated slides) so Large -> Medium -> Small -> Gone wraps seamlessly.
+ * Calcula as dimensões dos quadros do carrossel Material 3 Multi-Browse para uma trilha DOM
+ * em loop infinito (tipicamente slides duplicados 3x), garantindo transição contínua entre os estados.
  */
 export function computeInfiniteMultiBrowseMetrics(
   totalDomItems: number,

@@ -17,7 +17,7 @@
     }
   }
 
-  /* Skip Link */
+  /* Link de salto para o conteúdo principal */
   .skip-link {
     position: fixed;
     inset-block-start: 0.75rem;
@@ -32,7 +32,7 @@
     box-shadow: var(--elevation-3);
   }
 
-  /* Header & Navigation — Google Store Architecture (Integrado no topo -> Pill opaca ao rolar) */
+  /* Cabeçalho e navegação (integrado no topo -> cápsula pill opaca ao rolar) */
   .site-header {
     position: sticky;
     inset-block-start: 0;
@@ -421,7 +421,7 @@
     }
   }
 
-  /* Dropdown wrapper */
+  /* Contêiner de menu suspenso */
   .nav-dropdown {
     position: relative;
   }
@@ -475,7 +475,7 @@
   }
 
 
-  /* Native <dialog> M3 Shell */
+  /* Estrutura M3 do elemento nativo <dialog> */
   dialog.m3-dialog {
     margin: auto;
     padding: 0;
@@ -514,7 +514,7 @@
     overscroll-behavior: contain;
   }
 
-  /* Mobile Navigation Drawer */
+  /* Gaveta de navegação mobile */
   .m3-drawer-backdrop {
     position: fixed;
     inset: 0;
@@ -563,7 +563,7 @@
     color: var(--md-sys-color-on-surface-variant);
   }
 
-  /* Toast region */
+  /* Região flutuante de notificações (toasts) */
   .m3-toast-viewport {
     position: fixed;
     inset: auto 1.25rem 1.25rem auto;
@@ -608,7 +608,7 @@
     border-color: rgb(237 209 110 / 0.45);
   }
 
-  /* Footer & Sponsors */
+  /* Rodapé e patrocinadores institucionais */
   .site-footer {
     background: var(--camblu-forest-950);
     color: #e6efe9;
@@ -686,7 +686,7 @@
     border-color: rgb(237 209 110 / 0.22);
   }
 
-  /* Grids */
+  /* Grades utilitárias */
   .grid-cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));

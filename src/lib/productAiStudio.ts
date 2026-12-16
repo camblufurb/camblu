@@ -112,8 +112,8 @@ function formatReferenceLabel(filePath: string): string {
 }
 
 /**
- * Fetches private campus reference assets stored in Firebase Storage (`admin/ai-ref/`)
- * via the authenticated admin backend API (never bundled into public client assets).
+ * Busca fotos de referência privadas do campus armazenadas no Firebase Storage (`admin/ai-ref/`)
+ * via API administrativa autenticada (nunca incluídas no bundle público do cliente).
  */
 export async function fetchAvailableFurbReferences(): Promise<FurbReferenceAsset[]> {
   if (!isFirebaseConfigured) return [];
@@ -131,7 +131,7 @@ export async function fetchAvailableFurbReferences(): Promise<FurbReferenceAsset
 }
 
 /**
- * Compresses and uploads FURB campus reference photos directly to `admin/ai-ref/` in private Firebase Storage.
+ * Comprime e envia fotos de referência do campus da FURB diretamente para `admin/ai-ref/` no Firebase Storage privado.
  */
 export async function uploadFurbReferenceFilesToStorage(
   files: FileList | File[],
@@ -152,7 +152,7 @@ export async function uploadFurbReferenceFilesToStorage(
 }
 
 /**
- * Randomly draws `count` FURB campus references, avoiding duplicates whenever enough files exist.
+ * Sorteia aleatoriamente `count` referências do campus da FURB, evitando repetições sempre que houver arquivos suficientes.
  */
 export function pickRandomFurbReferences(
   refs: readonly FurbReferenceAsset[],
@@ -217,8 +217,8 @@ const STUDIO_ANGLES = [
 ];
 
 /**
- * Builds dynamic, randomized Gemini Nano Banana 3 prompts for FURB individual/group photos
- * and clean high-contrast studio gradient product shots.
+ * Monta prompts dinâmicos e randomizados para o serviço de IA gerar fotos individuais/em grupo na FURB
+ * e imagens limpas de produto em estúdio com gradiente de alto contraste.
  */
 export function buildDynamicProductShotPlans(params: {
   productName: string;
@@ -359,8 +359,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 /**
- * Compresses an uploaded File or local asset URL to a clean JPEG base64 payload (`<= maxEdge`),
- * also measuring central brightness luminance (`0..1`) for automatic contrast background pairing.
+ * Comprime um File enviado ou URL de ativo local para base64 JPEG (`<= maxEdge`),
+ * medindo também a luminância central (`0..1`) para combinar automaticamente o contraste do fundo.
  */
 export async function compressImageToInlinePayload(
   source: File | string,
@@ -383,7 +383,7 @@ export async function compressImageToInlinePayload(
   ctx.fillRect(0, 0, targetW, targetH);
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
-  // Sample central 50% patch to estimate product luminance reliably
+  // Amostra a região central de 50% para estimar a luminância do produto com confiabilidade
   const sx = Math.floor(targetW * 0.25);
   const sy = Math.floor(targetH * 0.25);
   const sw = Math.max(1, Math.floor(targetW * 0.5));
@@ -413,8 +413,8 @@ export async function compressImageToInlinePayload(
 }
 
 /**
- * Calls the admin-authenticated backend endpoint using `gemini-nano-banana-3`
- * to synthesize product photography conditioned on product photos + drawn FURB campus references.
+ * Chama o endpoint administrativo autenticado do serviço de IA de imagens
+ * para sintetizar fotos de catálogo a partir das imagens do produto e das referências sorteadas da FURB.
  */
 export async function requestNanoBananaProductImages(params: {
   productImages?: InlineImagePayload[];
@@ -473,8 +473,8 @@ export async function requestNanoBananaProductImages(params: {
 }
 
 /**
- * Generates an engaging PT-BR catalog description for a CAMBLU shop item
- * using the backend AI endpoint.
+ * Gera uma descrição em PT-BR atrativa para um item da Lojinha CAMBLU
+ * utilizando o endpoint de IA no backend.
  */
 export async function requestProductDescriptionWithGemini(params: {
   name: string;
@@ -501,8 +501,8 @@ export async function requestProductDescriptionWithGemini(params: {
 }
 
 /**
- * Persists a `data:` gallery image into Firebase Storage (`public/products/<productId>/...`)
- * when Firebase is configured, keeping Firestore documents fast and small.
+ * Persiste uma imagem de galeria em formato `data:` no Firebase Storage (`public/products/<productId>/...`)
+ * quando o Firebase está configurado, mantendo os documentos do Firestore rápidos e leves.
  */
 export async function persistProductGalleryImage(
   urlOrDataUrl: string,

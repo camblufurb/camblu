@@ -55,9 +55,8 @@ async function getDefaultVertexAccessToken(): Promise<string> {
 }
 
 /**
- * Maps generic Gemini model aliases to their canonical Vertex AI publisher model candidates,
- * prioritizing active Gemini 3.x models (enabled on newly provisioned Vertex AI projects)
- * followed by Gemini 2.5 / alias IDs.
+ * Mapeia aliases de modelos Gemini para seus candidatos canônicos no Vertex AI,
+ * priorizando modelos ativos habilitados no projeto GCP seguido por fallbacks estáveis.
  */
 export function resolveVertexModelCandidates(requestedModel: string): string[] {
   if (requestedModel === 'gemini-3.5-flash-lite') {
@@ -116,9 +115,9 @@ export function buildVertexEndpointUrl(
 }
 
 /**
- * Shared Gemini `generateContent` transport supporting:
- * - Vertex AI OAuth/ADC (uses Google Cloud Postpaid billing & credits natively in Cloud Functions)
- * - API-key transport (`generativelanguage.googleapis.com`, preserved for explicit keys & unit tests)
+ * Transporte compartilhado para `generateContent` suportando:
+ * - Vertex AI OAuth/ADC (faturamento e créditos nativos do Google Cloud nas Cloud Functions);
+ * - Transporte por chave de API (mantido para testes unitários e chamadas explícitas).
  */
 export async function callGeminiGenerateContent(params: {
   model: string;
@@ -221,8 +220,8 @@ export async function callGeminiGenerateContent(params: {
     const msg = `Vertex AI (${pair.candidateModel} @ ${pair.location}/${pair.apiVersion}) HTTP ${response.status}: ${errText.slice(0, 180)}`;
     attemptErrors.push(msg);
 
-    // Try next location/model only when model ID or regional availability returned 404;
-    // surface permission/quota/invalid-argument errors immediately without redundant retries.
+    // Tenta a próxima região/modelo apenas quando o endpoint retornou 404 (indisponibilidade regional);
+    // propaga imediatamente erros de permissão, cota ou argumento inválido sem retentativas redundantes.
     if (response.status !== 404) {
       if (useEndpointCache) {
         resolvedEndpointCache.delete(cacheKey);

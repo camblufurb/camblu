@@ -2,7 +2,7 @@
 
 Portal oficial do **Centro Acadêmico de Medicina de Blumenau (CAMBLU)**, fundado em 1990 para representar os acadêmicos do curso de Medicina da Universidade Regional de Blumenau (FURB).
 
-Construído com **Material Design 3 / Material You Expressive**, tipografia **Roboto Flex**, arquitetura **100% Firebase** (Hosting, Auth Google, Cloud Firestore, Cloud Storage e Cloud Functions v2) e pagamentos digitais integrados.
+Construído com **Material Design 3 / Material You Expressive**, tipografia **Roboto Flex**, arquitetura **100% Firebase** (Hosting, Auth Google, Cloud Firestore, Cloud Storage e Cloud Functions v2), pagamentos digitais **Stripe** e recursos de automação inteligente via **Vertex AI (ADC)**.
 
 ---
 
@@ -21,17 +21,26 @@ Construído com **Material Design 3 / Material You Expressive**, tipografia **Ro
 
 ## Funcionalidades
 
-- **Autenticação Google & Perfil Acadêmico:** login via conta Google com cadastro de dados estudantis (Nome, CPF validado, e-mail, WhatsApp, vínculo FURB/turma ou Externo, e tamanho de camiseta para calouros).
+- **Autenticação Google & Perfil Acadêmico:** login via conta Google com cadastro validado (Nome, CPF com reserva atômica de unicidade, e-mail, WhatsApp, vínculo FURB/turma ou Externo, camiseta para calouros e envio do **Resumo de Matrícula FURB em PDF** com verificação semestral automatizada).
 - **Eventos, Ingressos, QR Codes & Certificados:**
-  - Páginas individuais com meta tags dinâmicas (*OpenGraph*) para compartilhamento.
-  - Múltiplos lotes com `N` QR Codes por ingresso (data/hora e carga horária de certificado individuais) e suporte a eventos virtuais com link reservado aos inscritos.
-  - Transferência de ingressos entre contas cadastradas via **CPF**.
-  - Validação por leitor de QR Code no `/back` e exportação automática de **certificados em PDF e PNG** sobre template personalizado do Canva.
-- **Lojinha Oficial:** catálogo com páginas individuais por produto (`/lojinha/:slug`), galeria multi-imagens, estoque por tamanho, aplicação de descontos do Clube CAMBLU, sacola compartilhada com checkout online, lançamentos manuais e checklist de entrega.
-- **Clube CAMBLU:** planos **Comum**, **Raro**, **Épico** e **Lendário** (com efeito *shimmer*), cartão digital do membro reativo ao giroscópio e benefícios em parceiros.
-- **Transparência Financeira:** gráficos mensais, distribuição por categorias, mapa de calor anual (*heatmap*), listagem auditável (com saldo restrito à gestão no `/back`), atas de reunião e exportação de lâminas mensais em **1080×1350 px** no `/back`.
-- **Calendário, Editais & Ouvidoria:** agenda integrada (`camblufurb@gmail.com`) com exportação `.ics`, repositório de editais com PDF + formulários e envio direto de demandas / CAMBLU Mulher.
-- **Vida Estudantil & Pesquisa:** história do CAMBLU e espaços no Edifício Cristina, guia completo da MEDFURB, páginas dedicadas das **Instituições Estudantis** (`CAMBLU`, `DCE FURB`, `AAARIH`, `IFMSA Brazil FURB`), catálogo das **35 Ligas Acadêmicas**, **SECIMED** / **Anais (ISSN 3086-612X)**, **Gestões** e **Manual do Calouro**.
+  - Páginas individuais (`/eventos/:slug`) com paleta personalizável e meta tags dinâmicas (*OpenGraph* e JSON-LD).
+  - Múltiplos lotes com `N` QR Codes de alta entropia por ingresso (data/hora e carga horária individuais) e eventos presenciais, mistos ou virtuais.
+  - Transferência atômica de ingressos entre contas cadastradas via **CPF** e histórico pessoal (`/meus-ingressos/historico`).
+  - Credenciamento via leitor de QR Code e busca por CPF no `/back`, com emissão automática de **certificados em PDF e PNG** sobre template personalizado e validação pública em `/certificados/validar/:codigo`.
+- **Lojinha Oficial:** catálogo com páginas individuais (`/lojinha/:slug`), galeria por blocos com lightbox, cores/tamanhos com controle de estoque, adicional opcional (*Entrega Rápida* ou personalizado), desconto automático de 10% do Clube CAMBLU, sacola compartilhada com checkout Stripe (PIX e Cartão), histórico de pedidos (`/meus-pedidos`), estúdio assistido por IA para descrições/fotos e checklist de entrega no `/back`.
+- **Clube CAMBLU & Carteirinha Digital:**
+  - Planos **Comum**, **Raro**, **Épico** e **Lendário** (ciclos mensal e semestral, com cancelamento pelo perfil).
+  - **Carteirinha de Estudante Digital** reativa ao giroscópio sob a **Lei Federal nº 12.933/2013**, condicionada à assinatura ativa e matrícula FURB verificada no semestre, com validação pública em `/clube/cartao/validar/:uid`.
+  - **Promoções por Turma** com página pública de progresso (`/clube/promocao/:promoId`) e exportação de participantes em `.txt` no `/back`.
+  - API pública de status para parceiros (`GET /api/clube/status`).
+- **Transparência Financeira & Atas ABNT:**
+  - Sincronização com Google Sheets preservando histórico multi-planilha, gráficos mensais (separando SECIMED), categorias padronizadas com auditoria assistida por IA, mapa de calor anual (*heatmap*) e exportação de lâminas **1080×1350 px** no `/back`.
+  - **Sistema completo de Atas de Reunião (`/back/atas`):** editor com salvamento automático, controle de presença/chamada (presente, abonada, justificado, ausente), importação de demandas abertas, revisão de texto para linguagem clara e objetiva, assinaturas dos membros da gestão, geração de **PDF no padrão ABNT**, catálogo público de atas em `/transparencia` e emissão em lote de **certificados de fim de gestão**.
+- **Ouvidoria, Diário Oficial & CAMBLU Mulher:**
+  - Central de demandas com acompanhamento autenticado (Conta Google) ou anônimo (protocolo + chave de acesso), anexos privados validados por *magic bytes*, linha do tempo de movimentações, pedido de revisão, avaliação e exportação em PDF.
+  - **Diário Oficial (`/diario-oficial`):** publicação seletiva de resoluções autorizadas pelo solicitante com anonimização (`[REDACTED]`).
+  - **CAMBLU Mulher (`/camblu-mulher`):** canal sigiloso isolado em coleção exclusiva (`confidentialDemands`), acessível apenas às diretoras autorizadas no `/back` mediante PIN de 6 dígitos (`scrypt`) e token HMAC de sessão.
+- **Governança & Vida Estudantil:** RBAC dinâmico de diretoria (`/back/gestoes`) com revogação automática na troca de gestão e atualização em massa de integrantes, Calendário Acadêmico com `.ics`, Editais em PDF, **35 Ligas Acadêmicas**, **SECIMED / Anais (ISSN 3086-612X)**, **Instituições Estudantis** (`CAMBLU`, `DCE FURB`, `AAARIH`, `IFMSA Brazil FURB`), **Sobre & Espaços**, **Manual do Calouro** e **Política de Privacidade (LGPD)**.
 
 ---
 
@@ -39,57 +48,93 @@ Construído com **Material Design 3 / Material You Expressive**, tipografia **Ro
 
 ```mermaid
 flowchart LR
-    U["Usuário / Estudante"] --> H["Firebase Hosting (CDN + SSL)"]
-    H --> SPA["SPA React + Vite + TypeScript (M3 Expressive)"]
-    H -->|"Bot /eventos/:slug"| OG["Cloud Function: eventSocialPreview"]
-    SPA -->|"Google Sign-In"| Auth["Firebase Authentication"]
-    SPA -->|"Leitura/Escrita com Rules"| FS["Cloud Firestore"]
-    SPA -->|"Uploads/Downloads"| ST["Firebase Storage"]
-    SPA -->|"/api/*"| API["Cloud Functions v2 (Express/HTTP)"]
-    API -->|"Secret Manager"| Stripe["Pagamentos (PIX / Cartão / Apple & Google Pay)"]
+    U["Usuário / Estudante"] --> H["Firebase Hosting (CDN + SSL + CSP)"]
+    H --> SPA["SPA React 19 + Vite + TypeScript (M3 Expressive)"]
+    H -->|"/eventos/:slug"| OG1["Cloud Function: eventSocialPreview"]
+    H -->|"/lojinha/:slug"| OG2["Cloud Function: socialPreview"]
+    H -->|"/api/* e /sitemap.xml"| API["Cloud Functions v2 (Express / Node 22)"]
+    SPA -->|"Google Sign-In"| Auth["Firebase Authentication + Custom Claims"]
+    SPA -->|"Leitura/Escrita com Rules"| FS["Cloud Firestore (Standard)"]
+    SPA -->|"Uploads/Downloads com Rules"| ST["Firebase Storage"]
+    API -->|"Admin SDK"| FS
+    API -->|"Admin SDK"| ST
+    API -->|"Vertex AI (ADC)"| VAI["Google Cloud Vertex AI"]
+    API -->|"Secret Manager"| Stripe["Stripe Checkout (PIX / Cartão)"]
     Stripe -->|"Webhook Assinado"| API
     API -->|"SMTP / Nodemailer"| Mail["camblufurb@gmail.com"]
 ```
 
-- **Frontend:** Vite + React 19 + TypeScript + React Router 7
-- **Design System:** Material Design 3 / Material You Expressive (`Roboto Flex` + `Material Symbols Rounded`), tema claro exclusivo em Português (`pt-BR`) e suporte a `prefers-reduced-motion`
-- **Backend & Infra:** Firebase Hosting, Firebase Authentication (Google), Cloud Firestore (Standard), Firebase Storage, Cloud Functions v2 (Node.js/TypeScript)
+- **Frontend:** Vite 6 + React 19 + TypeScript (`strict: true`) + React Router 7
+- **Design System:** Material Design 3 / Material You Expressive (`Roboto Flex`, `Climate Crisis` e `Material Symbols`), tema claro em Português (`pt-BR`) com suporte a `prefers-reduced-motion`
+- **Backend & Infra:** Firebase Hosting, Authentication (Google), Cloud Firestore (Standard), Cloud Storage, Cloud Functions v2 (Node 22 + Express + TypeScript) e Google Cloud Vertex AI (ADC)
 - **Documentos & QR:** `pdf-lib`, `qrcode`, `html5-qrcode`
 
 ---
 
 ## Rotas da Plataforma
 
+### Páginas Públicas e do Estudante
+
 | Rota | Descrição | Acesso |
 | :--- | :--- | :--- |
-| `/` | Visão geral resumida com direcionamento para todas as áreas | Público |
-| `/sobre` & `/espacos` | História do CAMBLU e Espaços no Edifício Cristina | Público |
-| `/medfurb` | Sobre o curso, SAEME, diretoria, auxílios, estágios e TCC | Público |
+| `/` | Visão geral e direcionamento para todas as frentes do portal | Público |
+| `/sobre` e `/espacos` | História do CAMBLU e espaços no Edifício Cristina | Público |
+| `/medfurb` | Sobre o curso, matriz curricular, SAEME, auxílios, estágios e TCC | Público |
 | `/medfurb/instituicoes` | Instituições estudantis (`CAMBLU`, `DCE FURB`, `AAARIH`, `IFMSA`) | Público |
-| `/eventos` & `/eventos/:slug` | Catálogo e página do evento (com OpenGraph dinâmico) | Público |
-| `/meus-ingressos` | QR Codes dos ingressos e transferência por CPF | Autenticado |
-| `/certificados` & `/certificados/validar/:codigo` | Emissão (PDF/PNG) e validação pública | Autenticado / Público |
-| `/lojinha` & `/lojinha/:slug` | Catálogo, páginas de produto e sacola | Público / Autenticado |
-| `/clube` & `/clube/cartao` | Assinaturas do Clube CAMBLU e cartão digital | Público / Autenticado |
-| `/transparencia` | Gráficos, heatmap, movimentações e atas | Público |
-| `/calendario` | Calendário integrado (CAMBLU, ligas e editais) | Público |
+| `/eventos` e `/eventos/:slug` | Catálogo e página do evento (com OpenGraph/JSON-LD dinâmico) | Público |
+| `/meus-ingressos` e `/meus-ingressos/historico` | QR Codes dos ingressos, transferência por CPF e histórico | Autenticado |
+| `/meus-pedidos` | Histórico de pedidos e entregas da Lojinha | Autenticado |
+| `/certificados` e `/certificados/validar/:codigo` | Emissão (PDF/PNG) e validação pública mascarada | Autenticado / Público |
+| `/lojinha` e `/lojinha/:slug` | Catálogo, páginas de produto (com OpenGraph dinâmico) e sacola | Público / Autenticado |
+| `/clube` e `/clube/cartao` | Assinaturas do Clube CAMBLU e Carteirinha de Estudante digital | Público / Autenticado |
+| `/clube/cartao/validar/:uid` | Validação pública em tempo real da Carteirinha (Lei 12.933/2013) | Público |
+| `/clube/promocao/:promoId` | Ranking público em tempo real da Promoção por Turma | Público |
+| `/transparencia` | Gráficos financeiros, heatmap, movimentações e catálogo público de atas | Público |
+| `/calendario` | Calendário integrado (CAMBLU, ligas e editais) com exportação `.ics` | Público |
 | `/editais` | Editais em PDF e links de inscrição | Público |
-| `/demandas` & `/camblu-mulher` | Envio de demandas por assunto e acolhimento CAMBLU Mulher | Público |
-| `/gestoes` | Histórico de gestões com molduras M3 | Público |
+| `/demandas` e `/demandas/:protocolo` | Abertura e acompanhamento de demandas (conta Google ou anônimo) | Público / Autenticado |
+| `/diario-oficial` | Resoluções públicas anonimizadas da ouvidoria | Público |
+| `/camblu-mulher` | Página institucional de acolhimento sigiloso | Público |
+| `/gestoes` | Histórico de gestões desde 1990 com molduras M3 | Público |
 | `/ligas` | Catálogo das 35 ligas acadêmicas com logos oficiais | Público |
-| `/secimed` & `/secimed/anais-secimed` | Informações da SECIMED e repositório de Anais | Público |
+| `/secimed` e `/secimed/anais-secimed` | Informações da SECIMED e repositório de Anais (ISSN 3086-612X) | Público |
 | `/manual-do-calouro` | Manual interativo do calouro MEDFURB | Público |
-| `/perfil` | Cadastro e edição de perfil acadêmico | Autenticado |
-| `/back` | Painel administrativo da gestão | Restrito à diretoria |
+| `/perfil` | Cadastro acadêmico, CPF, verificação de matrícula e assinatura do Clube | Autenticado |
+| `/privacidade` | Política de Privacidade e conformidade LGPD | Público |
+
+### Painel Administrativo (`/back` — Restrito à Diretoria Autorizada)
+
+| Rota | Módulo |
+| :--- | :--- |
+| `/back` | Dashboard geral da Lojinha e do Clube |
+| `/back/lojinha`, `/estoque`, `/produtos`, `/entregas`, `/historico` | Gestão completa da Lojinha, estoque, estúdio de IA e entregas |
+| `/back/clube` | Sócios ativos, métricas por turma e Promoções por Turma |
+| `/back/eventos`, `/novo`, `/historico`, `/qr` e `/back/eventos/:eventId/*` | Gestão de eventos, lotes, participantes, certificados e leitor de QR |
+| `/back/transparencia` e `/back/transparencia/posts` | Financeiro, sincronização Google Sheets, auditoria IA e lâminas 1080×1350 |
+| `/back/atas` | Editor de atas ABNT, chamadas, publicação e certificados de gestão |
+| `/back/gestoes` | Gestão de chapas, integrantes, assinaturas, importação em massa e permissões RBAC |
+| `/back/editais`, `/anais`, `/ligas`, `/demandas` | Secretaria, ouvidoria, Diário Oficial e cofre CAMBLU Mulher (PIN) |
 
 ---
 
 ## Desenvolvimento Local
 
+### 1. Frontend (Modo Demonstração ou Firebase real)
+
+O frontend funciona imediatamente em **modo demonstração local** (dados de exemplo em `localStorage`) caso `.env.local` não tenha as credenciais Firebase preenchidas. Para conectar ao projeto Firebase real, preencha `.env.local` com base em [.env.example](.env.example):
+
 ```bash
 npm install
 cp .env.example .env.local
 npm run dev
+```
+
+### 2. Cloud Functions (`functions/`)
+
+```bash
+npm --prefix functions ci
+npm --prefix functions run typecheck
+npm --prefix functions run build
 ```
 
 ---
@@ -99,24 +144,32 @@ npm run dev
 | Comando | Ação |
 | :--- | :--- |
 | `npm run dev` | Servidor de desenvolvimento Vite em `http://localhost:5173` |
-| `npm run typecheck` | Verificação de tipos TypeScript (`tsc --noEmit`) |
-| `npm run test` | Execução da suíte de testes unitários (`vitest`) |
-| `npm run build` | Compilação de produção (`tsc -b && vite build`) |
+| `npm run typecheck` | Verificação de tipos TypeScript do frontend e testes (`tsc --noEmit`) |
+| `npm run test` | Execução única da suíte de testes unitários (`vitest run`) |
+| `npm run test:watch` | Execução contínua dos testes em modo observação (`vitest`) |
+| `npm run build` | Compilação de produção do frontend (`tsc -b tsconfig.build.json && vite build`) |
 | `npm run preview` | Pré-visualização local do bundle gerado em `dist/` |
+| `npm run upload:ai-refs` | Envia fotos de referência do campus (`assets/ai-ref/`) para `admin/ai-ref/` no Storage |
+| `npm --prefix functions run typecheck` | Verificação de tipos TypeScript das Cloud Functions |
+| `npm --prefix functions run build` | Compilação das Cloud Functions em `functions/lib/` |
 
 ---
 
 ## Documentação Técnica
 
 - **API Pública do Clube CAMBLU (`GET /api/clube/status`):** [docs/CLUBE_API.md](docs/CLUBE_API.md)
-- **Arquitetura de Dados & Cloud Functions:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **Referência de Infraestrutura Firebase:** [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)
+- **Arquitetura de Dados, Regras & Cloud Functions:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Referência de Infraestrutura Firebase, Stripe & Vertex AI:** [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)
+- **Referências Visuais e Documentais (ex-`dev_guidelines/`):** [docs/references/README.md](docs/references/README.md)
+- **Guia de Contribuição e Padrões de Código:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Histórico de Alterações:** [CHANGELOG.md](CHANGELOG.md)
+- **Código de Conduta:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ---
 
 ## Segurança e Privacidade
 
-Consulte [SECURITY.md](SECURITY.md) para detalhes sobre guarda de segredos, regras de segurança do Firestore/Storage, proteção contra escalação de privilégios e conformidade LGPD.
+Consulte [SECURITY.md](SECURITY.md) para detalhes sobre guarda de segredos, RBAC dinâmico da diretoria, isolamento do canal CAMBLU Mulher, regras do Firestore/Storage e conformidade LGPD.
 
 ---
 

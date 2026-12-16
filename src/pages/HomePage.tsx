@@ -376,7 +376,7 @@ export function HomePage() {
 
   return (
     <div>
-      {/* 1. Hero Editorial — Apresentação Geral do Portal (Estilo Google for Education) */}
+      {/* 1. Destaque editorial — Apresentação geral do portal */}
       <section className="page-section container m3-motion-hero">
         <div
           className="m3-card m3-card--forest page-hero-card page-hero-card--split"
@@ -408,7 +408,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 2. Os 4 Pilares Principais do Portal (como "Educação para hoje e para o futuro") */}
+      {/* 2. Os 4 pilares principais do portal */}
       <section className="page-section container" style={{ paddingBlockStart: '1rem', display: 'grid', gap: '1.75rem' }}>
         <div className="m3-motion-from-start" style={{ maxInlineSize: '46rem', display: 'grid', gap: '0.45rem' }}>
           <h2>Tudo o que o portal oferece para a sua jornada na Medicina FURB</h2>
@@ -504,7 +504,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 4. Carrossel M3 Hero Showcase ("Em um pacote seguro e flexível") */}
+      {/* 4. Carrossel M3 em destaque */}
       <section className="page-section" style={{ background: 'var(--md-sys-color-surface-container-low)' }}>
         <div className="container" style={{ display: 'grid', gap: '1.5rem' }}>
           <div className="m3-motion-from-end" style={{ maxInlineSize: '46rem', display: 'grid', gap: '0.4rem' }}>
@@ -517,7 +517,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 4. Navegação por Perfil e Momento Acadêmico (Inspirada nas abas do Google for Education) */}
+      {/* 5. Navegação por perfil e momento acadêmico */}
       <section className="page-section container" style={{ display: 'grid', gap: '1.75rem' }}>
         <div className="m3-motion-from-start" style={{ display: 'grid', gap: '0.5rem', textAlign: 'center', justifyItems: 'center' }}>
           <h2>Uma estrutura pensada para cada necessidade do estudante</h2>
@@ -582,7 +582,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. Multi-browse Carousel: Tour rápido por todas as páginas */}
+      {/* 6. Carrossel multi-browse: tour rápido por todas as páginas */}
       <section className="page-section container" style={{ paddingBlockStart: '0.5rem', display: 'grid', gap: '1.35rem' }}>
         <div className="m3-motion-from-end" style={{ maxInlineSize: '44rem', display: 'grid', gap: '0.35rem' }}>
           <h2>Acesse qualquer canto do portal</h2>
@@ -593,7 +593,7 @@ export function HomePage() {
         <M3Carousel label="Tour pelas áreas do site" variant="multi-browse" items={multiBrowseItems} />
       </section>
 
-      {/* 6. Dúvidas? Nós temos as respostas (Acordeões finais com links diretos) */}
+      {/* 7. Dúvidas frequentes (acordeões finais com links diretos) */}
       <section className="page-section" style={{ background: 'var(--md-sys-color-surface-container-low)' }}>
         <div className="container" style={{ display: 'grid', gap: '1.5rem', maxInlineSize: '56rem' }}>
           <div style={{ display: 'grid', gap: '0.4rem' }}>

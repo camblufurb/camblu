@@ -3,6 +3,7 @@ import { Icon } from './Icon';
 import { triggerBlobDownload } from '../lib/certificateRenderer';
 import { formatShortDatePtBr } from '../lib/abntAtaPdfExporter';
 import { MEETING_TYPE_LABELS } from '../lib/minutesService';
+import { safeExternalUrl } from '../lib/validators';
 import type { PublicMeetingMinute } from '../types/domain';
 
 interface PublicAtasSectionProps {
@@ -10,22 +11,29 @@ interface PublicAtasSectionProps {
   driveMinutesUrl?: string;
 }
 
-function dataUrlPdfToBlob(dataUrl: string): Blob {
-  const base64 = dataUrl.split(',')[1] || '';
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
+function dataUrlPdfToBlob(dataUrl: string): Blob | null {
+  try {
+    const base64 = dataUrl.split(',')[1] || '';
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: 'application/pdf' });
+  } catch {
+    return null;
   }
-  return new Blob([bytes], { type: 'application/pdf' });
 }
 
 function openDataUrlPdfInNewTab(dataUrl: string, fallbackFileName: string) {
   const blob = dataUrlPdfToBlob(dataUrl);
+  if (!blob) return;
   const blobUrl = URL.createObjectURL(blob);
-  const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
-  if (!opened) {
-    // Fallback if browser blocks pop-up
+  const opened = window.open(blobUrl, '_blank');
+  if (opened) {
+    opened.opener = null;
+  } else {
+    // Fallback caso o navegador bloqueie a abertura de pop-up
     triggerBlobDownload(blob, fallbackFileName);
   }
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 120_000);
@@ -91,7 +99,7 @@ export function PublicAtasSection({ atas, driveMinutesUrl }: PublicAtasSectionPr
 
           {driveMinutesUrl && (
             <a
-              href={driveMinutesUrl}
+              href={safeExternalUrl(driveMinutesUrl)}
               target="_blank"
               rel="noopener noreferrer"
               className="m3-btn m3-btn--outlined"
@@ -121,7 +129,7 @@ export function PublicAtasSection({ atas, driveMinutesUrl }: PublicAtasSectionPr
           </span>
           {driveMinutesUrl && (
             <a
-              href={driveMinutesUrl}
+              href={safeExternalUrl(driveMinutesUrl)}
               target="_blank"
               rel="noopener noreferrer"
               className="minutes-btn-blue-25d"
@@ -202,7 +210,7 @@ export function PublicAtasSection({ atas, driveMinutesUrl }: PublicAtasSectionPr
                       </button>
                     ) : (
                       <a
-                        href={ata.pdfUrl}
+                        href={safeExternalUrl(ata.pdfUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="minutes-btn-blue-25d"

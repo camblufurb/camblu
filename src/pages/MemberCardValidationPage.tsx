@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { Icon } from '../components/Icon';
@@ -40,6 +40,7 @@ export function MemberCardValidationPage() {
   const [result, setResult] = useState<MemberCardVerificationResult | null>(null);
   const [photoError, setPhotoError] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const activeVerifyControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setSearchInput(normalizedRouteUid);
@@ -48,6 +49,7 @@ export function MemberCardValidationPage() {
 
   const verifyUid = useCallback(
     async (targetUid: string) => {
+      activeVerifyControllerRef.current?.abort();
       const cleanUid = targetUid.trim();
       if (!cleanUid) {
         setResult(null);
@@ -71,13 +73,16 @@ export function MemberCardValidationPage() {
         return;
       }
 
+      const controller = new AbortController();
+      activeVerifyControllerRef.current = controller;
+
       try {
         logInfo('Carteirinha', 'Consultando autenticidade da carteirinha via /api/clube/cartao/verify', {
           uid: cleanUid,
         });
         const res = await fetch(
           `${API_BASE_URL}/clube/cartao/verify?uid=${encodeURIComponent(cleanUid)}`,
-          { cache: 'no-store' },
+          { cache: 'no-store', signal: controller.signal },
         );
         const contentType = res.headers.get('content-type') || '';
         const isJsonResponse = contentType.includes('application/json');
@@ -122,6 +127,7 @@ export function MemberCardValidationPage() {
         });
         setResult(data);
       } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
         const isLocalhostHost =
           typeof window !== 'undefined' &&
           (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
@@ -151,7 +157,10 @@ export function MemberCardValidationPage() {
   );
 
   useEffect(() => {
-    verifyUid(normalizedRouteUid);
+    void verifyUid(normalizedRouteUid);
+    return () => {
+      activeVerifyControllerRef.current?.abort();
+    };
   }, [normalizedRouteUid, verifyUid]);
 
   const handleLookupSubmit = (e: FormEvent) => {
@@ -376,7 +385,7 @@ export function MemberCardValidationPage() {
               </div>
               <div>
                 <dt>CPF</dt>
-                <dd>{result.cpf ? formatCpf(result.cpf) : 'Não informado'}</dd>
+                <dd>{result.cpf ? (result.cpf.includes('*') ? result.cpf : formatCpf(result.cpf)) : 'Não informado'}</dd>
               </div>
               <div>
                 <dt>Instituição</dt>

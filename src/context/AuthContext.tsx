@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth';
 import { deleteField, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
@@ -192,7 +192,7 @@ function writeRegistry(users: UserProfile[]) {
   try {
     localStorage.setItem(DEMO_REGISTRY_STORAGE, JSON.stringify(users));
   } catch {
-    // ignore quota issues
+    // Ignora erros de cota de armazenamento
   }
 }
 
@@ -229,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isPrimaryAdmin: boolean;
     canAccessCambluMulher: boolean;
   }>({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
+  const [authEmailVerified, setAuthEmailVerified] = useState(false);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -279,7 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             try {
               sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
             } catch {
-              // ignore
+              // Ignora erros de armazenamento
             }
           }
         }
@@ -297,11 +298,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!fbUser) {
         logInfo('Auth', 'Usuário desconectado (onAuthStateChanged: null)');
         setProfile(null);
+        setAuthEmailVerified(false);
         setDirectorPerms({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
         setLoading(false);
         return;
       }
 
+      setAuthEmailVerified(Boolean(fbUser.emailVerified));
       const emailLower = (fbUser.email || '').trim().toLowerCase();
       const isPrimary = Boolean(emailLower === ADMIN_EMAIL && fbUser.emailVerified);
       if (isPrimary) {
@@ -327,7 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               try {
                 sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
               } catch {
-                // ignore
+                // Ignora erros de armazenamento
               }
             }
           },
@@ -458,8 +461,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     persistDemoProfile(adminUser);
   };
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     clearMulherUnlockToken();
+    try {
+      sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
+    } catch {
+      // Ignora erros de armazenamento
+    }
+    setAuthEmailVerified(false);
+    setDirectorPerms({ isAdmin: false, isPrimaryAdmin: false, canAccessCambluMulher: false });
     if (isFirebaseConfigured && auth) {
       await fbSignOut(auth);
       setProfile(null);
@@ -467,7 +477,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     localStorage.removeItem(DEMO_USER_STORAGE);
     setProfile(null);
-  };
+  }, []);
 
   const saveProfile = async (input: ProfileInput) => {
     if (!profile) return;
@@ -907,12 +917,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [profile?.email, profile?.updatedAt]);
 
   const isPrimaryAdmin = isFirebaseConfigured
-    ? directorPerms.isPrimaryAdmin
+    ? Boolean(profile && authEmailVerified && directorPerms.isPrimaryAdmin)
     : Boolean(profile && profile.email.toLowerCase() === ADMIN_EMAIL);
 
   const isAdmin = isFirebaseConfigured
     ? Boolean(
         profile &&
+          authEmailVerified &&
           (directorPerms.isAdmin || profile.email.toLowerCase() === ADMIN_EMAIL),
       )
     : Boolean(
@@ -926,30 +937,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ? Boolean(isPrimaryAdmin || (isAdmin && directorPerms.canAccessCambluMulher))
     : Boolean(isPrimaryAdmin || (isAdmin && (demoDirectorMatch?.cambluMulherAccess ?? profile?.role === 'admin')));
 
-  return (
-    <AuthContext.Provider
-      value={{
-        profile,
-        loading,
-        isAdmin,
-        isPrimaryAdmin,
-        canAccessCambluMulher,
-        isDemoMode: !isFirebaseConfigured,
-        signInWithGoogle,
-        signOut,
-        saveProfile,
-        uploadEnrollmentSummaryPdf,
-        verifyEnrollmentSummary,
-        removeEnrollmentSummaryPdf,
-        updateMembershipLocal,
-        cancelClubMembership,
-        findDemoUserByCpf,
-        allDemoUsers: registry,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const latestActionsRef = useRef({
+    signInWithGoogle,
+    saveProfile,
+    uploadEnrollmentSummaryPdf,
+    verifyEnrollmentSummary,
+    removeEnrollmentSummaryPdf,
+    updateMembershipLocal,
+    cancelClubMembership,
+    findDemoUserByCpf,
+  });
+  latestActionsRef.current = {
+    signInWithGoogle,
+    saveProfile,
+    uploadEnrollmentSummaryPdf,
+    verifyEnrollmentSummary,
+    removeEnrollmentSummaryPdf,
+    updateMembershipLocal,
+    cancelClubMembership,
+    findDemoUserByCpf,
+  };
+
+  const stableSignIn = useCallback(
+    (demoRole?: 'student' | 'admin') => latestActionsRef.current.signInWithGoogle(demoRole),
+    [],
   );
+  const stableSaveProfile = useCallback(
+    (input: ProfileInput) => latestActionsRef.current.saveProfile(input),
+    [],
+  );
+  const stableUploadPdf = useCallback(
+    (file: File) => latestActionsRef.current.uploadEnrollmentSummaryPdf(file),
+    [],
+  );
+  const stableVerifyPdf = useCallback(
+    () => latestActionsRef.current.verifyEnrollmentSummary(),
+    [],
+  );
+  const stableRemovePdf = useCallback(
+    () => latestActionsRef.current.removeEnrollmentSummaryPdf(),
+    [],
+  );
+  const stableUpdateMembership = useCallback(
+    (tier: MembershipTier, cycle: MembershipCycle) => latestActionsRef.current.updateMembershipLocal(tier, cycle),
+    [],
+  );
+  const stableCancelMembership = useCallback(
+    () => latestActionsRef.current.cancelClubMembership(),
+    [],
+  );
+  const stableFindDemoUserByCpf = useCallback(
+    (cpf: string) => latestActionsRef.current.findDemoUserByCpf(cpf),
+    [],
+  );
+
+  const authValue = useMemo<AuthContextValue>(
+    () => ({
+      profile,
+      loading,
+      isAdmin,
+      isPrimaryAdmin,
+      canAccessCambluMulher,
+      isDemoMode: !isFirebaseConfigured,
+      signInWithGoogle: stableSignIn,
+      signOut,
+      saveProfile: stableSaveProfile,
+      uploadEnrollmentSummaryPdf: stableUploadPdf,
+      verifyEnrollmentSummary: stableVerifyPdf,
+      removeEnrollmentSummaryPdf: stableRemovePdf,
+      updateMembershipLocal: stableUpdateMembership,
+      cancelClubMembership: stableCancelMembership,
+      findDemoUserByCpf: stableFindDemoUserByCpf,
+      allDemoUsers: registry,
+    }),
+    [
+      profile,
+      loading,
+      isAdmin,
+      isPrimaryAdmin,
+      canAccessCambluMulher,
+      stableSignIn,
+      signOut,
+      stableSaveProfile,
+      stableUploadPdf,
+      stableVerifyPdf,
+      stableRemovePdf,
+      stableUpdateMembership,
+      stableCancelMembership,
+      stableFindDemoUserByCpf,
+      registry,
+    ],
+  );
+
+  return <AuthContext.Provider value={authValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

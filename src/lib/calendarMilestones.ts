@@ -43,8 +43,8 @@ export function formatRelativeDayLabel(daysFromToday: number): string {
 }
 
 /**
- * Builds portal calendar milestones sorted from closest to today to farthest,
- * hiding items that passed `maxPastDays` (default 3) or more days ago.
+ * Monta os marcos do calendário do portal ordenados do mais próximo de hoje ao mais distante,
+ * ocultando itens que já passaram há `maxPastDays` (padrão 3) ou mais dias.
  */
 export function buildCalendarMilestones(
   events: ReadonlyArray<Pick<CambluEvent, 'id' | 'slug' | 'title' | 'startAt' | 'published'>>,
@@ -91,7 +91,7 @@ export function buildCalendarMilestones(
   return filtered.sort((a, b) => {
     const distDiff = Math.abs(a.daysFromToday) - Math.abs(b.daysFromToday);
     if (distDiff !== 0) return distDiff;
-    // Prefer today/upcoming before past on equal distance
+    // Prioriza hoje e datas futuras antes de datas passadas em caso de empate de distância
     if (a.daysFromToday !== b.daysFromToday) return b.daysFromToday - a.daysFromToday;
     return a.title.localeCompare(b.title, 'pt-BR');
   });

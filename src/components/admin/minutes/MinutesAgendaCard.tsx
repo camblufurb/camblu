@@ -45,7 +45,7 @@ export function MinutesAgendaCard({
         borderColor: isGenerating ? 'rgba(139, 92, 246, 0.55)' : undefined,
       }}
     >
-      {/* Top Row: Sequence Badge + Pauta Title + Reorder/Delete */}
+      {/* Linha superior: selo de ordem + título da pauta + reordenar/excluir */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.65rem' }}>
         <span
           className="m3-badge"
@@ -114,7 +114,7 @@ export function MinutesAgendaCard({
         </div>
       </div>
 
-      {/* Toolbar: Sliding Segmented Pill Tabs (Anotações | Texto Final) + Magic Pen Button */}
+      {/* Barra de ferramentas: abas segmentadas (Anotações | Texto Final) + botão Caneta Mágica */}
       <div
         style={{
           display: 'flex',
@@ -168,7 +168,7 @@ export function MinutesAgendaCard({
         </button>
       </div>
 
-      {/* Textbox OR Light-Blue & Purple AI Shimmer Skeleton while generating */}
+      {/* Caixa de texto ou skeleton de IA em azul-claro e roxo durante a geração */}
       {isGenerating ? (
         <div
           className="minutes-ai-skeleton-box"

@@ -200,7 +200,7 @@ export function ManualCalouroPage() {
 
   return (
     <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '2.25rem' }}>
-      {/* Hero Editorial estilo Google Careers / Build Your Future */}
+      {/* Destaque editorial do Manual do Calouro */}
       <div className="calouro-hero m3-motion-hero">
         <div className="m3-hero-copy" style={{ display: 'grid', gap: '1.15rem' }}>
           <span className="m3-label-large" style={{ color: 'var(--camblu-action-blue)' }}>
@@ -269,7 +269,7 @@ export function ManualCalouroPage() {
         </div>
       </article>
 
-      {/* Onboarding Progress Tracker */}
+      {/* Indicador de progresso do guia de integração */}
       <article id="checklist-calouro" className="m3-card m3-card--tonal" style={{ display: 'grid', gap: '1rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
           <div style={{ display: 'grid', gap: '0.25rem' }}>
@@ -346,7 +346,7 @@ export function ManualCalouroPage() {
         </nav>
       </div>
 
-      {/* Capítulos em Layout Editorial Assimétrico (estilo Google Build Your Future) */}
+      {/* Capítulos em layout editorial assimétrico */}
       <div style={{ display: 'grid', gap: '1.35rem' }}>
         {filteredChapters.length === 0 ? (
           <div className="m3-card m3-card--tonal" style={{ display: 'grid', gap: '0.75rem', justifyItems: 'start' }}>

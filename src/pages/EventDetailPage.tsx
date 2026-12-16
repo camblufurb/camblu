@@ -6,7 +6,7 @@ import { useToast } from '../components/ToastProvider';
 import { Icon } from '../components/Icon';
 import { calculateEventTicketPrice } from '../lib/clubPricing';
 import { getReadableTextColor, resolveEventPalette } from '../lib/colorHarmony';
-import { formatBrlFromCents } from '../lib/validators';
+import { formatBrlFromCents, getCanonicalSiteOrigin, isSafeCheckoutRedirectUrl, safeExternalUrl } from '../lib/validators';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import type { EventLot, Ticket } from '../types/domain';
@@ -58,7 +58,7 @@ export function EventDetailPage() {
     profile && tickets.some((t) => t.eventId === event.id && t.ownerUid === profile.uid),
   );
 
-  const shareUrl = `${window.location.origin}/eventos/${event.slug}`;
+  const shareUrl = `${getCanonicalSiteOrigin()}/eventos/${event.slug}`;
 
   const handleCopyShareLink = async () => {
     if (navigator.share) {
@@ -115,6 +115,9 @@ export function EventDetailPage() {
         }
         const data = (await res.json()) as { checkoutUrl?: string; freeIssued?: boolean };
         if (data.checkoutUrl) {
+          if (!isSafeCheckoutRedirectUrl(data.checkoutUrl)) {
+            throw new Error('URL de pagamento inválida recebida do servidor.');
+          }
           logInfo('Eventos', 'Sessão Stripe Evento criada; redirecionando');
           window.location.href = data.checkoutUrl;
           return;
@@ -125,6 +128,7 @@ export function EventDetailPage() {
           navigate('/meus-ingressos');
           return;
         }
+        throw new Error('Sessão de pagamento não retornada pelo servidor.');
       }
 
       // Emissão gratuita (Clube Raro/Épico/Lendário) ou emissão simulada em modo pré-deploy
@@ -301,7 +305,7 @@ export function EventDetailPage() {
                 <span>{event.locationShort}</span>
               </div>
               {event.mapsUrl && (
-                <a href={event.mapsUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--text" style={{ justifySelf: 'start', paddingInline: 0 }}>
+                <a href={safeExternalUrl(event.mapsUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--text" style={{ justifySelf: 'start', paddingInline: 0 }}>
                   <Icon name="map" size={18} />
                   <span>Abrir localização no Google Maps</span>
                 </a>
@@ -329,7 +333,7 @@ export function EventDetailPage() {
                   Acesso à Sala Virtual
                 </h2>
                 {revealVirtualLink ? (
-                  <a href={event.virtualAccessUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--blue">
+                  <a href={safeExternalUrl(event.virtualAccessUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--blue">
                     <Icon name="videocam" size={18} />
                     <span>Entrar na transmissão agora</span>
                   </a>

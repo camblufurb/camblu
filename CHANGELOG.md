@@ -2,6 +2,51 @@
 
 Todas as alterações relevantes do portal oficial do CAMBLU serão documentadas neste arquivo.
 
+## [0.11.0] - 2026-12-16
+### Adicionado
+- **Sistema Completo de Atas ABNT (`/back/atas` e `/transparencia`):**
+  - Editor de atas com salvamento automático, controle de presença/chamada (`presente`, `abonada`, `justificado`, `ausente`), importação de demandas em aberto, pautas ordenáveis e revisão assistida para linguagem simples, direta e objetiva (`POST /api/minutes/format`).
+  - Cadastro de assinaturas dos integrantes da gestão (`gestaoPrivateMeta` + `SignatureInputField`), exportação oficial em **PDF no padrão ABNT** (`abntAtaPdfExporter.ts`) com brasão monocromático e catálogo público de atas (`publicAtas` + `PublicAtasSection.tsx`) na página de Transparência.
+  - Emissão em lote de **Certificados de Fim de Gestão** com cálculo por frequência/carga horária (`POST /api/minutes/issue-certificates`), vinculação por UID/e-mail e relatório de presença em CSV (`gestaoAttendanceReportExporter.ts`).
+- **Organização de Referências e Documentação:**
+  - Pasta `dev_guidelines/` movida e documentada em `docs/references/`, com sincronização integral de `README.md`, `docs/ARCHITECTURE.md`, `docs/FIREBASE_SETUP.md`, `docs/CLUBE_API.md`, `SECURITY.md`, `CONTRIBUTING.md` e padronização de comentários/JSDoc em `pt-BR`.
+
+### Alterado
+- **Reorganização do Painel Administrativo (`/back`):** consolidação e redistribuição dos menus laterais no `AdminShell` (unificando gestão de chapas, integrantes e permissões RBAC em `/back/gestoes` e separando Atas em `/back/atas`).
+- **Lojinha — Estúdio de Fotos por IA:** atualização do gerador de imagens editoriais de produtos e endurecimento de validação de URLs/uploads e limites de taxa (*rate limiting*) nas rotas administrativas.
+
+## [0.10.0] - 2026-12-02
+### Adicionado
+- **Central de Ouvidoria, Diário Oficial & CAMBLU Mulher (`/demandas`, `/diario-oficial`, `/camblu-mulher`, `/back/demandas`):**
+  - Tramitação completa por protocolo (Conta Google ou anônimo com chave de acesso em hash SHA-256), anexos privados via Cloud Functions com validação de *magic bytes*, linha do tempo de eventos, pedido de revisão, avaliação de atendimento e exportação do processo em PDF (`demandPdfExporter.ts`).
+  - **Diário Oficial (`/diario-oficial`):** publicação seletiva de resoluções autorizadas pelo solicitante com anonimização automática (`[REDACTED]`) assistida por IA (`POST /api/demands/redact-ai`).
+  - **CAMBLU Mulher:** página dedicada no menu Acadêmico, coleção sigilosa isolada (`confidentialDemands`), proteção por **PIN de 6 dígitos** (`scrypt`, bloqueio por tentativas e recuperação por e-mail) com token HMAC de sessão.
+- **RBAC Dinâmico de Diretoria & Índice Atômico de CPF (`functions/src/governance.ts`, `functions/src/profileRoutes.ts`):**
+  - Gestão de diretoras/diretores em `boardDirectors/{emailLower}` pela conta institucional principal, sincronização de *custom claims* (`POST /api/auth/sync-claims`), revogação automática de gestão anterior e atualização em massa de integrantes validada no backend.
+  - Reserva atômica de unicidade de CPF em `cpfIndex/{cpf}` via transação em `POST /api/profile/save` e endpoint administrativo de backfill.
+  - Migração das referências fotográficas do campus para Storage privado (`admin/ai-ref/`) com script `npm run upload:ai-refs`.
+
+### Alterado
+- **Transparência Financeira:** preservação de histórico entre múltiplas planilhas do Google Sheets, priorização de saldo atual, separação da SECIMED nos últimos 12 meses e mapa de calor anual com escala vermelha para despesas e azul para quantidade de lançamentos.
+- **Limpeza Editorial:** remoção de referências internas de nomenclatura (`eProc`) da interface pública, SEO, PDFs e assuntos de e-mail; botão **Enviar Demanda** promovido à navegação principal.
+
+## [0.9.0] - 2026-11-28
+### Adicionado
+- **Carteirinha de Estudante Digital & Verificação de Matrícula FURB:**
+  - Envio opcional de PDF do Resumo de Matrícula em `/perfil` com verificação semestral automatizada no servidor (`POST /api/profile/verify-enrollment`), liberando o QR Code da carteirinha sob a **Lei Federal nº 12.933/2013**.
+  - Página de validação pública em tempo real (`/clube/cartao/validar/:uid` + `GET /api/clube/cartao/verify`), selo de nível no avatar do cabeçalho e chip animado do Clube (`ClubTierWaveChip`).
+  - Cancelamento de assinatura do Clube diretamente no perfil (`POST /api/club/cancel`) e campo `tierCode` (`0..4`) na API `/api/clube/status`.
+- **Promoções por Turma (`/back/clube` e `/clube/promocao/:promoId`):** filtro de sócios por turma, criação de campanhas com meta/prêmio, link público de acompanhamento (`GET /api/clube/promocao/:id`) e exportação de lista em `.txt`.
+- **Lojinha Oficial — Estúdio IA & Opção de Entrega Rápida:**
+  - Galeria estruturada por blocos, geração de descrições e amostras fotográficas por IA com pré-visualização ampliada, categorias pré-definidas, opção adicional *Entrega Rápida* (com ícone `FullDeliveryIcon`) e ranking dinâmico do hero (`GET /api/shop/hero-ranking`).
+- **Infraestrutura Vertex AI, SEO, Privacidade & CI:**
+  - Roteamento unificado de chamadas Gemini no servidor via **Google Cloud Vertex AI (ADC)** (`functions/src/geminiClient.ts`), categorização e auditoria financeira mensal em duas etapas (`transparencyCategorizer.ts`, `transparencyAuditor.ts`).
+  - SEO e OpenGraph dinâmicos para `/lojinha/:slug` (`socialPreview`), `/sitemap.xml` dinâmico, página `/privacidade` (LGPD), seletor de paleta por roda de cores em eventos (`EventColorWheelPicker`) e carrossel infinito M3 Multi-Browse (`M3MultiBrowseCarousel`).
+  - Workflows de análise **CodeQL** (`codeql.yml`) e publicação automática de **GitHub Releases** por tag (`release.yml`).
+
+### Alterado
+- **Identidade Visual & UX:** aplicação da paleta oficial duotone verde e dourado (`#166547`), botões táteis 2.5D, seletor segmentado de ciclo no Clube, agrupamento de seções no drawer mobile, melhoria no cortador 1:1 de Gestões e logs estruturados com origem de erro (`src/lib/logger.ts`).
+
 ## [0.8.2] - 2026-11-17
 ### Alterado
 - **Página MEDFURB (`/medfurb` — `src/pages/MedfurbPage.tsx`):** todo o conteúdo agora é renderizado de forma contínua na página (SAEME, Diretoria & Colegiado, Infraestrutura, Auxílio Estudantil, Estágios Optativos e TCC) com layout editorial em blocos alternados e faixa de marcos numéricos inspirados em `workspace.google.com/intl/pt-BR/industries/retail/`, enquanto as pills atuam como navegação por âncoras até cada seção (com `scroll-margin-top` global em `src/styles/base.css`).

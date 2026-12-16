@@ -1,5 +1,5 @@
 @layer components {
-  /* M3 Expressive Buttons */
+  /* Botões M3 Expressive */
   .m3-btn {
     display: inline-flex;
     align-items: center;
@@ -105,7 +105,7 @@
     text-decoration: none;
   }
 
-  /* 2.5D Tactile Skeuomorphic Primary CTA (M3 Expressive + 2.5D) */
+  /* Botão primário tátil 2.5D (M3 Expressive + relevo sutil) */
   .btn-primary-25d {
     background-image: linear-gradient(
       180deg,
@@ -278,7 +278,7 @@
     transform: scale(0.95);
   }
 
-  /* M3 Cards */
+  /* Cartões M3 */
   .m3-card {
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -333,7 +333,7 @@
     }
   }
 
-  /* Chips & Badges */
+  /* Chips e selos */
   .m3-chip {
     display: inline-flex;
     align-items: center;
@@ -395,7 +395,7 @@
     color: var(--md-sys-color-on-error-container);
   }
 
-  /* Form Controls (M3 Outlined + accessible :user-invalid) */
+  /* Controles de formulário (M3 Outlined + validação acessível :user-invalid) */
   .m3-field {
     display: grid;
     gap: 0.4rem;
@@ -610,7 +610,7 @@
     outline-offset: 1px;
   }
 
-  /* M3 Infinite Multi-Browse Carousel (Home showcase — mobile & desktop) */
+  /* Carrossel M3 Multi-Browse infinito (vitrine da Home — mobile e desktop) */
   .m3-mb-carousel {
     display: grid;
     gap: 0.9rem;
@@ -787,7 +787,7 @@
   }
 
 
-  /* Expandable Disclosure Accordions (Sem headings em summary) */
+  /* Acordeões expansíveis (sem títulos dentro de summary) */
   .product-accordion {
     display: grid;
     gap: 0.75rem;
@@ -846,7 +846,7 @@
     font-size: 0.9375rem;
   }
 
-  /* Floating Sacola Pill (baseado no guideline M3 Expressive) */
+  /* Pílula flutuante da sacola (M3 Expressive) */
   .m3-floating-bag-wrap {
     position: fixed;
     inset-block-end: 1.25rem;
@@ -933,7 +933,7 @@
   }
 
 
-  /* Sliding Segmented Pill Tabs (M3 Expressive) */
+  /* Abas segmentadas com pílula deslizante (M3 Expressive) */
   .m3-segmented-track {
     position: relative;
     display: inline-grid;
@@ -1000,7 +1000,7 @@
     }
   }
 
-  /* Promotion Progress Bars */
+  /* Barras de progresso das promoções por turma */
   .promo-progress-track {
     position: relative;
     block-size: 12px;
@@ -1026,7 +1026,7 @@
     background: linear-gradient(90deg, #16a34a, #22c55e);
   }
 
-  /* Material Design 3 Switch (https://m3.material.io/components/switch/) */
+  /* Interruptor Material Design 3 (Switch) */
   .m3-switch {
     position: relative;
     display: inline-flex;

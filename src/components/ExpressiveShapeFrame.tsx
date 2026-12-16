@@ -1,5 +1,5 @@
 import React from 'react';
-import { M3_SHAPES } from '../lib/m3Shapes';
+import { M3_SHAPES, scaleSvgPathToUnitBox } from '../lib/m3Shapes';
 import type { M3ShapeVariant } from '../types/domain';
 
 const CLIP_SHAPE_MAP: Record<Exclude<M3ShapeVariant, 'circle'>, string> = {
@@ -28,9 +28,25 @@ const CLIP_SHAPE_MAP: Record<Exclude<M3ShapeVariant, 'circle'>, string> = {
   pentagon: 'pentagon',
 };
 
+const UNIT_CLIP_PATHS: Array<{ variant: Exclude<M3ShapeVariant, 'circle'>; unitPath: string }> = (
+  Object.entries(CLIP_SHAPE_MAP) as [Exclude<M3ShapeVariant, 'circle'>, string][]
+).map(([variant, shapeId]) => ({
+  variant,
+  unitPath: scaleSvgPathToUnitBox(M3_SHAPES[shapeId].path),
+}));
+
+export function resolveSafeM3Shape(shape: unknown): M3ShapeVariant {
+  if (shape === 'circle') return 'circle';
+  if (typeof shape === 'string' && shape in CLIP_SHAPE_MAP) {
+    return shape as M3ShapeVariant;
+  }
+  return 'circle';
+}
+
 /**
- * Global SVG clipPath definitions for Material Design 3 Expressive Shapes (AOSP paths).
- * Mounted once at the root of the application.
+ * Definições globais de clipPath SVG para as formas Material Design 3 Expressive (caminhos AOSP).
+ * Pré-escaladas para coordenadas [0, 1] para que `clipPathUnits="objectBoundingBox"` funcione igualmente
+ * em Chromium, Firefox e WebKit/Safari sem inconsistências de `<path transform>`.
  */
 export function M3ShapeDefs() {
   return (
@@ -42,13 +58,11 @@ export function M3ShapeDefs() {
       style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}
     >
       <defs>
-        {(Object.entries(CLIP_SHAPE_MAP) as [Exclude<M3ShapeVariant, 'circle'>, string][]).map(
-          ([variant, shapeId]) => (
-            <clipPath key={variant} id={`m3-clip-${variant}`} clipPathUnits="objectBoundingBox">
-              <path d={M3_SHAPES[shapeId].path} transform="scale(0.01)" />
-            </clipPath>
-          ),
-        )}
+        {UNIT_CLIP_PATHS.map(({ variant, unitPath }) => (
+          <clipPath key={variant} id={`m3-clip-${variant}`} clipPathUnits="objectBoundingBox">
+            <path d={unitPath} />
+          </clipPath>
+        ))}
       </defs>
     </svg>
   );
@@ -69,9 +83,10 @@ export function ExpressiveShapeFrame({
   fit = 'photo',
   children,
 }: ExpressiveShapeFrameProps) {
+  const safeShape = resolveSafeM3Shape(shape);
   return (
     <div
-      className={`m3-shape-frame m3-shape--${shape} ${fit === 'logo' ? 'm3-shape-frame--logo' : ''}`}
+      className={`m3-shape-frame m3-shape--${safeShape} ${fit === 'logo' ? 'm3-shape-frame--logo' : ''}`}
       style={
         {
           maxInlineSize: maxWidth,

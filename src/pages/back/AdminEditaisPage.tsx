@@ -28,7 +28,7 @@ export function AdminEditaisPage() {
       program: resolvedProgram,
       status: edStatus,
       deadline: edDeadline,
-      pdfUrl: edPdfUrl.trim() || 'https://www.camblu.org/editais',
+      pdfUrl: edPdfUrl.trim() || 'https://camblu.org/editais',
       formsUrl: edFormsUrl.trim() || 'https://docs.google.com/forms/',
       summary: edSummary.trim() || 'Confira o edital oficial publicado pelo CAMBLU.',
       publishedAt: new Date().toISOString().slice(0, 10),

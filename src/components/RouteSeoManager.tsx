@@ -4,10 +4,11 @@ import { useAppData } from '../context/AppDataContext';
 import { PRODUCTS_SEED } from '../data/catalogSeeds';
 import { isFirebaseConfigured } from '../lib/firebase';
 import { applyDocumentSeo, resolveRouteSeo } from '../lib/seo';
+import { getCanonicalSiteOrigin } from '../lib/validators';
 
 /**
- * Synchronizes `<head>` metadata (title, description, canonical, OpenGraph, Twitter Cards,
- * robots, and Schema.org JSON-LD) on every client-side navigation.
+ * Sincroniza os metadados de `<head>` (título, descrição, canonical, OpenGraph, Twitter Cards,
+ * robots e JSON-LD Schema.org) a cada navegação no cliente, centralizando o domínio oficial `camblu.org`.
  */
 export function RouteSeoManager() {
   const { pathname } = useLocation();
@@ -26,8 +27,7 @@ export function RouteSeoManager() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const origin = window.location.origin;
-    const seoMeta = resolveRouteSeo(pathname, origin, {
+    const seoMeta = resolveRouteSeo(pathname, getCanonicalSiteOrigin(), {
       events,
       products: mergedProducts,
     });

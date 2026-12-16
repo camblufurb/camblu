@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { SPACES_DATA } from '../data/institutional';
 import { buildMarqueeRowItems, getMemberInitials, sortGestaoTermsDesc } from '../lib/gestoes';
+import { buildSafeInstagramUrl } from '../lib/validators';
 import type { GestaoMember } from '../types/domain';
 
 const CAMBLU_PILLARS = [
@@ -82,8 +83,8 @@ function MarqueeMemberButton({
 }
 
 /**
- * Displays CAMBLU's institutional mission, current leadership rolling portrait gallery,
- * statutory structure, and Edifício Cristina student spaces.
+ * Apresenta a missão institucional do CAMBLU, a galeria em movimento da gestão atual,
+ * a estrutura estatutária e os espaços estudantis do Edifício Cristina.
  */
 export function AboutSpacesPage() {
   const { gestoes } = useAppData();
@@ -238,7 +239,7 @@ export function AboutSpacesPage() {
         </div>
       </div>
 
-      {/* Gestão Atual — Roll de fotos circulares em 3 fileiras */}
+      {/* Gestão Atual — Galeria de fotos circulares em 3 fileiras */}
       {currentTerm && currentTerm.members.length > 0 && (
         <article className="m3-card" style={{ display: 'grid', gap: '1.25rem', overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
@@ -449,13 +450,9 @@ export function AboutSpacesPage() {
             </div>
             {selectedMember.instagram && (
               <a
-                href={
-                  selectedMember.instagram.startsWith('http')
-                    ? selectedMember.instagram
-                    : `https://www.instagram.com/${selectedMember.instagram.replace('@', '')}/`
-                }
+                href={buildSafeInstagramUrl(selectedMember.instagram)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="m3-btn m3-btn--outlined"
               >
                 <Icon name="open_in_new" size={17} />

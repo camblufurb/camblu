@@ -112,7 +112,7 @@
     align-content: start;
   }
 
-  /* Semantic Breadcrumbs (modern-web-guidance) */
+  /* Trilha de navegação semântica (breadcrumbs) */
   .admin-breadcrumb > ol {
     display: flex;
     flex-wrap: wrap;
@@ -260,7 +260,7 @@
     transition: inline-size 320ms var(--m3-spring-spatial-default);
   }
 
-  /* Responsive accessible table (modern-web-guidance) */
+  /* Tabela responsiva e acessível */
   .table-wrapper {
     overflow: auto;
     max-inline-size: 100%;
@@ -308,7 +308,7 @@
   }
 
 
-  /* Certificate WYSIWYG Draggable + Resizable Box */
+  /* Caixa arrastável e redimensionável do editor visual de certificados */
   .cert-field-box {
     position: absolute;
     transform: translate(-50%, -50%);
@@ -339,7 +339,7 @@
   }
 
 
-  /* Adobe Color Wheel Event Palette Studio */
+  /* Estúdio de paleta cromática por roda de cores de eventos */
   .color-wheel-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -498,7 +498,7 @@
   }
 
 
-  /* Diretoria & Permissões (/back/diretoria) */
+  /* Diretoria & Permissões (/back/gestoes) */
   .admin-director-row {
     padding: 0.95rem 1.1rem;
     display: flex;

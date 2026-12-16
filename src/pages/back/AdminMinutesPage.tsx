@@ -12,6 +12,7 @@ import { useAuth } from '../../context/AuthContext';
 import { generateAbntAtaPdfBytes } from '../../lib/abntAtaPdfExporter';
 import { triggerBlobDownload } from '../../lib/certificateRenderer';
 import { sortGestaoTermsDesc } from '../../lib/gestoes';
+import { safeExternalUrl } from '../../lib/validators';
 import {
   buildAgendaItemsFromDemands,
   buildPublicMeetingMinute,
@@ -80,7 +81,7 @@ export function AdminMinutesPage() {
     setDriveUrl(transparencyMeta.driveMinutesUrl || '');
   }, [transparencyMeta.driveMinutesUrl]);
 
-  // Flush any pending debounced autosave immediately
+  // Grava imediatamente qualquer salvamento automático pendente
   const flushPendingAutosave = useCallback(async () => {
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
@@ -162,7 +163,10 @@ export function AdminMinutesPage() {
     }
   };
 
-  // Flush pending autosave on pagehide/unmount so edits are never lost before the 5s window completes
+  const saveMeetingMinuteRef = useRef(saveMeetingMinute);
+  saveMeetingMinuteRef.current = saveMeetingMinute;
+
+  // Grava o salvamento automático pendente ao sair/desmontar usando referência estável para evitar disparos em cascata
   useEffect(() => {
     const handlePageHide = () => {
       if (debounceTimerRef.current !== null) {
@@ -172,7 +176,7 @@ export function AdminMinutesPage() {
       if (latestPendingRef.current) {
         const pending = latestPendingRef.current;
         latestPendingRef.current = null;
-        void saveMeetingMinute(pending).catch(() => undefined);
+        void saveMeetingMinuteRef.current(pending).catch(() => undefined);
       }
     };
     window.addEventListener('pagehide', handlePageHide);
@@ -180,9 +184,9 @@ export function AdminMinutesPage() {
       window.removeEventListener('pagehide', handlePageHide);
       handlePageHide();
     };
-  }, [saveMeetingMinute]);
+  }, []);
 
-  // Select first existing minute on load, or stay ready to create one
+  // Seleciona a primeira ata existente ao carregar ou permanece pronto para criar uma nova
   useEffect(() => {
     if (initializedRef.current) return;
     if (meetingMinutes.length > 0) {
@@ -342,7 +346,7 @@ export function AdminMinutesPage() {
     scheduleAutosave({ ...draft, agendas: filtered });
   };
 
-  // Format a single pauta using AI
+  // Formata uma única pauta utilizando IA
   const handleFormatSingleAgenda = async (agendaId: string) => {
     if (!draft) return;
     const target = draft.agendas.find((a) => a.id === agendaId);
@@ -391,7 +395,7 @@ export function AdminMinutesPage() {
     }
   };
 
-  // "Arrumar todas" — transforms all pautas with notes simultaneously
+  // "Arrumar todas" — transforma simultaneamente todas as pautas com anotações
   const handleFormatAllAgendas = async () => {
     if (!draft) return;
     const eligible = draft.agendas.filter((ag) => Boolean(ag.notes.trim() || ag.title.trim()));
@@ -539,7 +543,7 @@ export function AdminMinutesPage() {
         }),
       );
 
-      // Trigger automatic download of the official ABNT PDF copy as well
+      // Dispara também o download automático da cópia oficial em PDF ABNT
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
       triggerBlobDownload(blob, `${fileSlug}.pdf`);
 
@@ -733,7 +737,7 @@ export function AdminMinutesPage() {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                 {draft.publishedPdfUrl && (
                   <a
-                    href={draft.publishedPdfUrl}
+                    href={safeExternalUrl(draft.publishedPdfUrl)}
                     target="_blank"
                     rel="noreferrer"
                     download={`ata-${draft.ataNumber}-${draft.meetingDate}.pdf`}

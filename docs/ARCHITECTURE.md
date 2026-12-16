@@ -2,35 +2,79 @@
 
 ## Visão Geral
 
-O portal utiliza uma arquitetura **100% Firebase** (Opção A), unificando entrega de estáticos via CDN, autenticação, banco NoSQL em tempo real, armazenamento de arquivos e backend serverless seguro:
+O portal utiliza uma arquitetura **100% Firebase** integrada ao **Google Cloud Vertex AI** e **Stripe**, unificando hospedagem estática via CDN, autenticação Google, banco NoSQL em tempo real, armazenamento privado/público e backend HTTP serverless:
 
-1. **Firebase Hosting:** serve o bundle otimizado gerado em `dist/` com cache inteligente e HTTPS automático para `camblu.org`.
-   - Rotas `/eventos/:slug` passam pela Cloud Function `eventSocialPreview` para injetar meta tags OpenGraph (`og:title`, `og:description`, `og:image`) específicas de cada evento antes de entregar a SPA.
-   - Rotas `/api/**` são encaminhadas para a Cloud Function HTTP `api`.
-   - Demais rotas retornam `/index.html` (Client-Side Routing).
-2. **Firebase Authentication:** login exclusivo via provedor **Google**. Contas com e-mail `camblufurb@gmail.com` recebem acesso administrativo ao painel `/back`.
-3. **Cloud Firestore (Edição Standard):**
-   - `users/{uid}` — cadastro acadêmico (Nome, CPF, e-mail, celular, vínculo FURB/turma ou Externo, calouro + tamanho camiseta) e metadados do Clube.
-   - `events/{eventId}` — eventos, capacidade, modo presencial/virtual, localização Maps, lotes e configuração dos QR Codes (data/hora e horas de certificado) + mapeamento do template PNG de certificado.
-   - `tickets/{ticketId}` — ingressos comprados/concedidos, lista de QR Codes individuais, marcações de presença (`checkedInAt`) e histórico de transferência via CPF.
-   - `certificates/{certId}` — certificados emitidos após validação de presença, com código público verificável.
-   - `products/{productId}` — produtos da Lojinha (fotos, preço, descrição, estoque por tamanho).
-   - `orders/{orderId}` — pedidos da Lojinha (Stripe ou vendas externas/doações), status de pagamento e checklist de entrega.
-   - `memberships/{uid}` — assinaturas do Clube CAMBLU (`comum`, `raro`, `epico`, `lendario`, ciclo `mensal`/`semestral`, status e `validUntil`).
-   - `transparencyEntries/{entryId}` & `transparencyMeta/config` — movimentações financeiras mensais/SECIMED, investimentos (somente cálculo de saldo no `/back`) e link das Atas de Reunião.
-   - `editais/{editalId}`, `anais/{anaisId}`, `gestoes/{gestaoId}`, `ligas/{ligaId}`, `demands/{demandId}`, `settings/public` — coleções institucionais.
-4. **Firebase Storage:** armazena capas de eventos, imagens de produtos, templates PNG de certificados, PDFs de editais e anais da SECIMED e fotos 1:1 recortadas dos membros da gestão.
-5. **Cloud Functions v2 (Node 22 + TypeScript):**
-   - Criação segura de sessões **Stripe Checkout** (Cartão, PIX, Google Pay, Apple Pay) aplicando descontos/isenções do Clube no servidor e mantendo as taxas absorvidas pelo CAMBLU.
-   - Processamento de **Webhooks Stripe** para confirmação atômica de ingressos, baixa de estoque e ativação/renovação de assinaturas.
-   - **API aberta do Clube CAMBLU (`GET /api/clube/status`)** com resposta mínima `{ active, tier, validUntil }`.
-   - Envio transacional de e-mails de demandas/CAMBLU Mulher para `camblufurb@gmail.com`.
-   - Transferência atômica de ingressos por CPF e check-in de QR Codes.
+1. **Firebase Hosting ([firebase.json](../firebase.json)):** serve o bundle compilado em `dist/` com cabeçalhos de segurança (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), cache imutável em `/assets/**` e HTTPS automático para `camblu.org` e `camblu.web.app`:
+   - `/eventos/*` → encaminhado à Cloud Function `eventSocialPreview` para injeção de OpenGraph e JSON-LD (`Event`) antes de entregar a SPA.
+   - `/lojinha/*` → encaminhado à Cloud Function `socialPreview` para injeção de OpenGraph e JSON-LD (`Product`).
+   - `/api/**` e `/sitemap.xml` → encaminhados à Cloud Function HTTP `api` (`southamerica-east1`).
+   - Demais rotas (`**`) → retornam `/index.html` (roteamento client-side React Router 7).
 
-## Renderização de Certificados (PDF e PNG)
+2. **Firebase Authentication & RBAC Dinâmico (`functions/src/governance.ts`):**
+   - Login exclusivo via provedor **Google** (`email_verified == true` obrigatório para operações privilegiadas).
+   - **Conta institucional principal (`camblufurb@gmail.com`):** acesso administrativo integral permanente e autoridade exclusiva para gerenciar diretoras/diretores.
+   - **Diretoria dinâmica (`boardDirectors/{emailLower}`):** contas autorizadas pela conta principal recebem acesso ao painel `/back` e, opcionalmente, permissão individual `cambluMulherAccess`.
+   - O endpoint `POST /api/auth/sync-claims` sincroniza *custom claims* (`cambluAdmin`, `cambluPrimaryAdmin`, `cambluMulherAccess`) para alinhamento com as regras de Storage, e a revogação de acesso limpa claims e revoga *refresh tokens*.
 
-No `/back`, a diretoria faz upload do **template PNG** exportado do Canva (recomendado A4 paisagem `3508×2480 px`) e posiciona visualmente os campos (`nome`, `cpf`, `evento`, `horas`, `data`, `codigo`, `qr`).
+---
 
-Na área do estudante (`/certificados`), o navegador combina o PNG base com as fontes e o QR de validação em Canvas de alta resolução para:
-- Exportar em **PNG** de alta definição diretamente do Canvas;
-- Exportar em **PDF** nativo via **`pdf-lib`**, pronto para validação de AACCs na FURB.
+## Modelo de Dados — Cloud Firestore (Standard)
+
+As políticas de leitura e escrita são aplicadas em [firestore.rules](../firestore.rules) (com bloqueio *default-deny* para qualquer coleção não listada) e os índices compostos em [firestore.indexes.json](../firestore.indexes.json).
+
+### Coleções de Usuários, Eventos, Lojinha e Clube
+- `users/{uid}` — perfil acadêmico (nome, CPF normalizado, e-mail, celular, vínculo FURB/turma ou externo, calouro/camiseta, resumo de matrícula + status de verificação semestral) e metadados da assinatura do Clube (`membershipTier`, `membershipCycle`, `membershipActive`, `membershipValidUntil`, `stripeCustomerId`, `stripeSubscriptionId`). Leitura pelo titular ou admin; alterações de CPF passam atomicamente por `/api/profile/save` e campos de assinatura/verificação são controlados exclusivamente pelo servidor.
+- `events/{eventId}` — catálogo de eventos (presencial/virtual/misto, capacidade, lotes, definições de QR Code, paleta visual e mapeamento do template de certificado). Leitura pública apenas para `published == true`.
+- `tickets/{ticketId}` — ingressos emitidos (gratuidade Clube ou Stripe), instâncias de QR Code (`qrInstances` e array indexado `qrCodes`), marcações de check-in e histórico de transferência por CPF. Leitura restrita ao titular (`ownerUid`) ou admin; escrita apenas via Admin SDK/admin.
+- `certificates/{certId}` — certificados de eventos e certificados de fim de gestão (`certificateKind: 'event' | 'gestao'`), acessíveis pelo titular (`ownerUid` ou `ownerEmail` verificado) ou admin, com validação pública mascarada via `GET /api/certificates/verify`.
+- `products/{productId}` — catálogo da Lojinha (slug, galeria/blocos de imagem, tamanhos com estoque, cores, opção adicional de entrega/serviço). Leitura pública apenas para `active == true`.
+- `orders/{orderId}` — pedidos da Lojinha (Stripe PIX/Cartão ou lançamentos externos/doações), itens, descontos e status de entrega. Leitura restrita ao comprador (`buyerUid`) ou admin.
+- `clubPromotions/{promoId}` — campanhas de Promoção por Turma (meta, data inicial, prêmio e turmas elegíveis). Leitura pública; ranking agregado calculado no servidor em `GET /api/clube/promocao/:id` sem expor PII.
+
+### Transparência, Atas ABNT e Conteúdo Institucional
+- `transparencyEntries/{entryId}` — lançamentos financeiros públicos (`receita`, `despesa`, `ativo`, `passivo`), sem armazenamento de saldo em conta.
+- `transparencyMeta/public` — metadados públicos (link do Drive, URL da planilha, categorias padronizadas e carimbo de sincronização).
+- `transparencyMeta/config` — configurações administrativas restritas ao `/back` (saldos atual/projetado/investido).
+- `gestoes/{gestaoId}` — histórico público das gestões e integrantes (foto 1:1, cargo, moldura M3).
+- `gestaoPrivateMeta/{gestaoId}` — metadados restritos à diretoria (e-mails, CPFs, caminhos de assinaturas no Storage e carga horária por reunião), segregados da coleção pública `gestoes`.
+- `meetingMinutes/{minuteId}` — rascunhos internos de atas, anotações brutas e lista de chamada (acesso restrito à diretoria).
+- `publicAtas/{ataId}` — atas publicadas na Transparência (resumo público e link do PDF ABNT, sem anotações internas nem PII).
+- `editais/{id}`, `anais/{id}`, `ligas/{id}` — coleções institucionais públicas com escrita administrativa.
+
+### Ouvidoria, Diário Oficial, CAMBLU Mulher e Coleções Internas
+- `demands/{demandId}` — processos regulares de demandas/ouvidoria (conta Google ou anônimo com chave de acesso em hash SHA-256). Leitura pelo titular autenticado ou admin; consultas anônimas e todas as mutações de solicitantes passam pelas Cloud Functions.
+- `confidentialDemands/{demandId}` — relatos sigilosos do canal **CAMBLU Mulher**. Bloqueada integralmente no client (`allow read, write: if false`); acesso exclusivo via Cloud Functions após verificação de diretora autorizada + PIN de 6 dígitos (token HMAC).
+- `publicDiary/{diaryId}` — publicações anonimizadas (`[REDACTED]`) autorizadas pelo solicitante para o Diário Oficial.
+- `boardDirectors/{emailLower}` — registro de diretoras/diretores autorizados (escrita bloqueada no client; gerenciada pela conta principal via `/api/admin/directors`).
+- `cpfIndex/{cpf}`, `systemCounters/{id}`, `systemSecrets/{id}`, `rateLimits/{id}`, `checkoutDrafts/{id}`, `fulfillmentAlerts/{id}` — coleções estritamente internas (Admin SDK apenas).
+
+---
+
+## Armazenamento — Firebase Storage ([storage.rules](../storage.rules))
+
+- `public/**` — leitura pública; escrita admin restrita a imagens raster seguras (`jpeg`, `png`, `webp`, `gif`, `avif`, bloqueando SVG) e `application/pdf` até 25 MB (capas, fotos da Lojinha, templates de certificado, editais, anais, fotos de gestão e PDFs de atas publicadas em `public/atas/`).
+- `admin/**` — leitura e escrita exclusivas de administradores (`admin/ai-ref/` para fotos de referência do campus FURB, assinaturas de gestão e exportações internas).
+- `enrollment-summaries/{uid}/{fileName}` — PDF de resumo de matrícula FURB (máx. 10 MB, apenas `application/pdf`), restrito ao titular (`uid`) e administradores.
+- `demand-attachments/**` — anexos privados de demandas e CAMBLU Mulher (`allow read, write: if false`); upload e download ocorrem exclusivamente via Cloud Functions após verificação de autorização e *magic bytes*.
+
+---
+
+## Backend Serverless — Cloud Functions v2 (`functions/src/`)
+
+A API Express roda em Node 22 na região `southamerica-east1` (timeout de 180s), organizada entre [index.ts](../functions/src/index.ts) e módulos especializados:
+
+- **Pagamentos & Stripe:** `POST /api/checkout/event`, `POST /api/checkout/shop`, `POST /api/checkout/membership`, `POST /api/club/cancel` e `POST /api/stripe/webhook` (com `rawBody` assinado, emissão atômica de ingressos/pedidos e controle de assinaturas).
+- **Clube, Carteirinha & Certificados:** `GET /api/clube/status`, `GET /api/clube/promocao/:id`, `GET /api/clube/cartao/verify`, `GET /api/certificates/verify`, `POST /api/tickets/transfer` e `POST /api/tickets/checkin`.
+- **Perfil & Governança ([profileRoutes.ts](../functions/src/profileRoutes.ts), [governance.ts](../functions/src/governance.ts)):** `POST /api/profile/save` (reserva atômica em `cpfIndex`), `POST /api/profile/verify-enrollment` (auditoria de PDF de matrícula via Vertex AI), `POST /api/auth/sync-claims`, CRUD em `/api/admin/directors`, revogação de gestão anterior (`/api/admin/directors/revoke-previous`), validação em massa de integrantes (`/api/admin/gestoes/validate-bulk-extract`) e backfill de CPF (`/api/admin/backfill-cpf-index`).
+- **Transparência & Lojinha (Vertex AI ADC):** `POST /api/transparency/categorize`, `POST /api/transparency/audit-month`, `GET /api/shop/hero-ranking`, `GET /api/shop/ai-refs`, `POST /api/shop/generate-images` e `POST /api/shop/generate-description` (utilizando [geminiClient.ts](../functions/src/geminiClient.ts) com autenticação ADC da Service Account — sem chave de API de IA no cliente).
+- **Atas ABNT & Certificados de Gestão ([minutesRoutes.ts](../functions/src/minutesRoutes.ts)):** `POST /api/minutes/format` (revisão de pautas para redação clara de ata) e `POST /api/minutes/issue-certificates` (emissão em lote por frequência + notificação por e-mail).
+- **Ouvidoria, Diário Oficial & CAMBLU Mulher:** `/api/demands/send`, `/mine`, `/confidential/list`, `/lookup`, `/:id/attachments` (upload/download), `/:id/respond`, `/:id/evaluate`, `/:id/reopen`, `/:id/admin-action`, `/admin-create`, `/:id/diary`, `/:id/public-consent`, `/redact-ai` e gerenciamento do PIN (`/mulher-pin/status`, `/setup`, `/verify`, `/recover`, `/reset`).
+- **SEO & Previews:** `GET /sitemap.xml`, `eventSocialPreview` e `socialPreview` ([seo.ts](../functions/src/seo.ts)).
+
+---
+
+## Renderização de Documentos no Cliente (`pdf-lib` + Canvas)
+
+- **Certificados (`src/lib/certificateRenderer.ts`):** combina o template PNG enviado no `/back` (referência visual em [docs/references/](./references/README.md)) com nome, CPF, carga horária, código de autenticidade e QR Code de validação, exportando em **PNG** e **PDF** no navegador.
+- **Atas ABNT (`src/lib/abntAtaPdfExporter.ts`):** gera PDF oficial com margens ABNT, brasão monocromático do CAMBLU, lista de presença, pautas formatadas e assinaturas em PNG carregadas do Storage administrativo.
+- **Dossiê de Demandas (`src/lib/demandPdfExporter.ts`)** e **Relatório de Frequência CSV (`src/lib/gestaoAttendanceReportExporter.ts`)** gerados localmente no navegador sem tráfego adicional de arquivos.

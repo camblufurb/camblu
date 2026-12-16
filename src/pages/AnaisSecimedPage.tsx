@@ -4,10 +4,11 @@ import { useAppData } from '../context/AppDataContext';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { SECIMED_INFO } from '../data/institutional';
+import { safeExternalUrl } from '../lib/validators';
 
 /**
- * Displays published SECIMED proceedings (Anais) with cover art and direct edition PDF downloads;
- * global Zenodo repository link appears exclusively in the header hero.
+ * Exibe os anais publicados da SECIMED com capas e downloads diretos em PDF por edição;
+ * o link global do repositório Zenodo aparece exclusivamente no cabeçalho principal.
  */
 export function AnaisSecimedPage() {
   const { anais } = useAppData();
@@ -118,7 +119,7 @@ export function AnaisSecimedPage() {
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-                <a href={ed.pdfUrl} target="_blank" rel="noreferrer" className="m3-btn m3-btn--filled">
+                <a href={safeExternalUrl(ed.pdfUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--filled">
                   <Icon name="picture_as_pdf" size={18} />
                   <span>Abrir PDF da Edição</span>
                 </a>

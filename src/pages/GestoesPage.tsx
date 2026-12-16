@@ -3,6 +3,7 @@ import { useAppData } from '../context/AppDataContext';
 import { ExpressiveShapeFrame } from '../components/ExpressiveShapeFrame';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
+import { buildSafeInstagramUrl } from '../lib/validators';
 import type { GestaoCargo, GestaoMember } from '../types/domain';
 
 const TOP_LEADERSHIP_CARGOS: GestaoCargo[] = ['Presidente', 'Vice-Presidente', 'Tesoureiro(a)'];
@@ -40,13 +41,9 @@ function MemberCard({
         <h3>{member.name}</h3>
         {member.instagram && (
           <a
-            href={
-              member.instagram.startsWith('http')
-                ? member.instagram
-                : `https://www.instagram.com/${member.instagram.replace('@', '')}/`
-            }
+            href={buildSafeInstagramUrl(member.instagram)}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             style={{ fontSize: '0.84rem', fontWeight: 600 }}
           >
             {member.instagram.startsWith('@') ? member.instagram : `@${member.instagram}`}

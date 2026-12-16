@@ -239,7 +239,7 @@ export function ProductDetailPage() {
         await navigator.share({ title: product.name, url: shareUrl });
         return;
       } catch {
-        // fallback to clipboard
+        // Fallback para a área de transferência
       }
     }
     try {
@@ -273,7 +273,7 @@ export function ProductDetailPage() {
       className="page-section container m3-reveal"
       style={{ display: 'grid', gap: '2rem', paddingBlockEnd: totalItemsCount > 0 ? '5.5rem' : undefined }}
     >
-      {/* Cabeçalho compacto Mobile (<58rem) igual à referência Material 3 Expressive */}
+      {/* Cabeçalho compacto mobile (<58rem) no padrão Material 3 Expressive */}
       <div className="product-mobile-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <button
@@ -470,7 +470,7 @@ export function ProductDetailPage() {
             <p className="text-muted">{product.description}</p>
           </div>
 
-          {/* Seletor de Tamanho (Chips estilizados conforme guideline) */}
+          {/* Seletor de tamanho (chips estilizados conforme o guia visual) */}
           <div style={{ display: 'grid', gap: '0.45rem' }}>
             <div className="product-option-row">
               <span className="product-option-label">Tamanho</span>
@@ -498,7 +498,7 @@ export function ProductDetailPage() {
             </span>
           </div>
 
-          {/* Seletor de Cor / Edição (Squircle swatches como no guideline) */}
+          {/* Seletor de cor / edição (amostras squircle conforme o guia visual) */}
           {product.colors && product.colors.length > 0 && (
             <div className="product-option-row">
               <span className="product-option-label">Cor</span>

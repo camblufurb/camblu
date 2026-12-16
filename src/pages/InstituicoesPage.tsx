@@ -157,7 +157,7 @@ const IFMSA_COMMITTEES = [
 export function InstituicoesPage() {
   return (
     <section className="page-section container" style={{ display: 'grid', gap: '2.5rem' }}>
-      {/* Hero */}
+      {/* Destaque principal */}
       <div className="m3-card m3-card--forest page-hero-card m3-motion-hero">
         <div className="m3-hero-copy page-hero-inner">
           <AnimatedClimateTitle tone="light" accessibleHeading="Movimento Estudantil — Instituições da Medicina FURB">

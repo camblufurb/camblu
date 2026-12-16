@@ -51,6 +51,7 @@ export interface ServerDemandEvent {
   inReplyToEventId?: string;
   resultingStatus?: ServerDemandStatus;
   notifiedByEmail?: boolean;
+  sourceProtocolNumber?: string;
   createdAt: string;
 }
 
@@ -85,6 +86,14 @@ export interface ServerDemandDoc {
   revisionCount: number;
   evaluation?: ServerDemandEvaluation | null;
   dispatchedEmail: boolean;
+  participantUids?: string[];
+  participantEmails?: string[];
+  mergedProtocols?: string[];
+  mergedSourceIds?: string[];
+  mergedAccessCredentials?: Array<{ protocolNumber: string; accessKeyHash: string }>;
+  mergedIntoId?: string | null;
+  mergedIntoProtocol?: string | null;
+  sharedWithViewer?: boolean;
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
@@ -348,15 +357,112 @@ export function normalizeStoredDemand(id: string, raw: Record<string, unknown>):
     revisionCount,
     evaluation,
     dispatchedEmail: Boolean(raw.dispatchedEmail),
+    ...(Array.isArray(raw.participantUids) && raw.participantUids.length > 0
+      ? { participantUids: raw.participantUids.map((u) => String(u)).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.participantEmails) && raw.participantEmails.length > 0
+      ? { participantEmails: raw.participantEmails.map((e) => String(e).trim().toLowerCase()).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.mergedProtocols) && raw.mergedProtocols.length > 0
+      ? { mergedProtocols: raw.mergedProtocols.map((p) => String(p)).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.mergedSourceIds) && raw.mergedSourceIds.length > 0
+      ? { mergedSourceIds: raw.mergedSourceIds.map((idVal) => String(idVal)).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(raw.mergedAccessCredentials) && raw.mergedAccessCredentials.length > 0
+      ? {
+          mergedAccessCredentials: (raw.mergedAccessCredentials as Array<{ protocolNumber?: unknown; accessKeyHash?: unknown }>)
+            .filter((c) => typeof c?.protocolNumber === 'string' && typeof c?.accessKeyHash === 'string')
+            .map((c) => ({
+              protocolNumber: normalizeProtocolNumber(c.protocolNumber),
+              accessKeyHash: String(c.accessKeyHash),
+            })),
+        }
+      : {}),
+    ...(typeof raw.mergedIntoId === 'string' && raw.mergedIntoId ? { mergedIntoId: raw.mergedIntoId } : {}),
+    ...(typeof raw.mergedIntoProtocol === 'string' && raw.mergedIntoProtocol
+      ? { mergedIntoProtocol: raw.mergedIntoProtocol }
+      : {}),
     createdAt,
     updatedAt,
     closedAt: raw.closedAt ? coerceServerIso(raw.closedAt) : status === 'finalizada' ? updatedAt : null,
   };
 }
 
-export function sanitizeDemandForClient(doc: ServerDemandDoc): Omit<ServerDemandDoc, 'accessKeyHash'> {
-  const { accessKeyHash: _hidden, ...publicSafe } = doc;
-  return publicSafe;
+const GENERIC_AUTHOR_LABELS = new Set([
+  'solicitante',
+  'solicitante (anônimo)',
+  'diretoria camblu',
+  'diretoria camblu (registro manual)',
+  'camblu mulher (gestão)',
+  'camblu mulher (registro interno)',
+  '[redacted]',
+]);
+
+export function sanitizeDemandForClient(
+  doc: ServerDemandDoc,
+  viewerRole: 'admin' | 'requester' = 'admin',
+): Omit<ServerDemandDoc, 'accessKeyHash' | 'mergedAccessCredentials'> {
+  const {
+    accessKeyHash: _hidden,
+    mergedAccessCredentials: _hiddenCreds,
+    participantEmails,
+    participantUids,
+    ...rest
+  } = doc;
+
+  if (viewerRole === 'admin') {
+    return {
+      ...rest,
+      ...(participantUids ? { participantUids } : {}),
+      ...(participantEmails ? { participantEmails } : {}),
+    };
+  }
+
+  const isUnified = Boolean(
+    (doc.mergedProtocols && doc.mergedProtocols.length > 0) ||
+      (participantUids && participantUids.length > 1),
+  );
+
+  if (!isUnified) {
+    return rest;
+  }
+
+  // Em processos unificados, usuários veem todo o conteúdo, exceto nomes e identificações ([REDACTED])
+  const knownIdentifiers = Array.from(
+    new Set(
+      [
+        doc.senderName,
+        doc.senderEmail,
+        ...(participantEmails || []),
+        ...doc.events
+          .filter((ev) => ev.authorRole === 'solicitante')
+          .map((ev) => ev.authorLabel)
+          .filter((lbl) => !GENERIC_AUTHOR_LABELS.has(lbl.trim().toLowerCase())),
+      ]
+        .map((v) => String(v || '').trim())
+        .filter((v) => v.length >= 3),
+    ),
+  );
+
+  return {
+    ...rest,
+    ownerUid: null,
+    sharedWithViewer: true,
+    senderName: doc.anonymous ? null : '[REDACTED]',
+    senderEmail: null,
+    subject: doc.subject ? redactServerText(doc.subject, knownIdentifiers) : null,
+    message: redactServerText(doc.message, knownIdentifiers),
+    events: doc.events.map((ev) => ({
+      ...ev,
+      authorLabel:
+        ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+          ? ev.authorLabel
+          : '[REDACTED]',
+      title: redactServerText(ev.title, knownIdentifiers),
+      message: redactServerText(ev.message, knownIdentifiers),
+    })),
+  };
 }
 
 export function countAttachmentsInEvents(events: ServerDemandEvent[]): number {

@@ -62,7 +62,7 @@ export function DemandsPage() {
 
   const [activeTab, setActiveTab] = useState<DemandsTab>(() => resolveInitialTab(searchParams, routeProtocol));
 
-  // New demand form state
+  // Estado do formulário de nova demanda
   const [topic, setTopic] = useState<DemandTopic>(() =>
     searchParams.get('topico') === 'CAMBLU Mulher' ? 'CAMBLU Mulher' : 'Demanda de turma',
   );
@@ -78,14 +78,14 @@ export function DemandsPage() {
   const [initialFiles, setInitialFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
 
-  // Demo login dialog (when not in Firebase mode)
+  // Diálogo de login demo (quando fora do modo Firebase)
   const [demoAuthOpen, setDemoAuthOpen] = useState(false);
 
-  // Post-submission receipt dialog
+  // Diálogo de comprovante pós-envio
   const [receipt, setReceipt] = useState<CreateDemandResult | null>(null);
   const [saveReceiptLocally, setSaveReceiptLocally] = useState(true);
 
-  // Tracking & lookup state
+  // Estado de acompanhamento e consulta
   const [lookupProto, setLookupProto] = useState(() =>
     normalizeProtocolNumber(routeProtocol || searchParams.get('protocolo') || ''),
   );
@@ -94,11 +94,11 @@ export function DemandsPage() {
   const [lookingUp, setLookingUp] = useState(false);
   const [savedProtocols, setSavedProtocols] = useState<SavedAnonymousProtocol[]>(() => readSavedAnonymousProtocols());
 
-  // Opened dossier
+  // Dossiê aberto
   const [activeProcess, setActiveProcess] = useState<DemandSubmission | null>(null);
   const [activeAnonCreds, setActiveAnonCreds] = useState<AnonymousCredentials | undefined>(undefined);
 
-  // Keep tab & preselected topic synced with query string changes
+  // Mantém a aba e o tópico pré-selecionado sincronizados com alterações na query string
   useEffect(() => {
     const nextTab = resolveInitialTab(searchParams, routeProtocol);
     setActiveTab(nextTab);
@@ -113,7 +113,7 @@ export function DemandsPage() {
     }
   }, [searchParams, routeProtocol]);
 
-  // Pre-fill profile fields once user logs in (without overwriting custom edits)
+  // Pré-preenche os dados do perfil após o login (sem sobrescrever edições manuais)
   useEffect(() => {
     if (!profile) return;
     setSenderName((prev) => prev || profile.name || '');
@@ -124,7 +124,7 @@ export function DemandsPage() {
     }
   }, [profile, topic]);
 
-  // Keep currently opened account-linked process live-synced with Firestore/AppDataContext updates
+  // Mantém o protocolo vinculado à conta sincronizado em tempo real com atualizações do Firestore/AppDataContext
   useEffect(() => {
     if (!activeProcess) return;
     const synced =
@@ -135,16 +135,25 @@ export function DemandsPage() {
     }
   }, [myDemands, demands, activeProcess]);
 
-  // Auto-open protocol from URL when user already owns it
+  // Abre automaticamente o protocolo da URL quando já pertence ao usuário autenticado
   useEffect(() => {
     const targetProto = normalizeProtocolNumber(routeProtocol || searchParams.get('protocolo') || '');
     if (!targetProto || activeProcess?.protocolNumber === targetProto) return;
-    const owned = myDemands.find((d) => normalizeProtocolNumber(d.protocolNumber) === targetProto);
+    const owned = myDemands.find(
+      (d) =>
+        normalizeProtocolNumber(d.protocolNumber) === targetProto ||
+        Boolean(d.mergedProtocols?.some((p) => normalizeProtocolNumber(p) === targetProto)),
+    );
     if (owned) {
       setActiveProcess(owned);
       setActiveAnonCreds(undefined);
+      return;
     }
-  }, [routeProtocol, searchParams, myDemands, activeProcess?.protocolNumber]);
+    const saved = savedProtocols.find((s) => normalizeProtocolNumber(s.protocolNumber) === targetProto);
+    if (saved) {
+      setLookupKey(saved.accessKey);
+    }
+  }, [routeProtocol, searchParams, myDemands, savedProtocols, activeProcess?.protocolNumber]);
 
   const userActionCount = useMemo(
     () => myDemands.filter((d) => d.status === 'aguardando_usuario').length,
@@ -399,7 +408,7 @@ export function DemandsPage() {
 
   return (
     <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '1.75rem' }}>
-      {/* Hero Unificado: Ouvidoria eProc + CAMBLU Mulher */}
+      {/* Destaque unificado: Ouvidoria + CAMBLU Mulher */}
       <div className="m3-card m3-card--forest page-hero-card">
         <div className="page-hero-inner">
           <span className="m3-label-large" style={{ color: '#f1de97', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -459,7 +468,7 @@ export function DemandsPage() {
         </div>
       </div>
 
-      {/* M3 Sliding Segmented Pill Tabs */}
+      {/* Abas segmentadas deslizantes M3 */}
       <div className="eproc-tabs-shell">
         <div
           className="m3-segmented-track eproc-segmented-track"
@@ -504,7 +513,7 @@ export function DemandsPage() {
         </div>
       </div>
 
-      {/* TAB 1 — NOVA DEMANDA (AUTUAÇÃO) */}
+      {/* ABA 1 — NOVA DEMANDA (AUTUAÇÃO) */}
       {activeTab === 'nova' && (
         <div role="tabpanel" aria-labelledby="demands-tab-nova" className="m3-motion-panel">
           <form
@@ -850,7 +859,7 @@ export function DemandsPage() {
         </div>
       )}
 
-      {/* TAB 2 — ACOMPANHAR PROCESSO (eProc) */}
+      {/* ABA 2 — ACOMPANHAR PROTOCOLO (OUVIDORIA) */}
       {activeTab === 'acompanhar' && (
         <div role="tabpanel" aria-labelledby="demands-tab-acompanhar" className="m3-motion-panel" style={{ display: 'grid', gap: '1.5rem' }}>
           {activeProcess ? (
@@ -944,7 +953,7 @@ export function DemandsPage() {
                 )}
               </section>
 
-              {/* Coluna 2 — Consulta por Protocolo + Chave (Anônimo / eProc) */}
+              {/* Coluna 2 — Consulta por Protocolo + Chave (Anônimo / Ouvidoria) */}
               <section className="m3-card" aria-labelledby={lookupHeadingId} style={{ display: 'grid', gap: '1rem', alignContent: 'start' }}>
                 <div style={{ display: 'grid', gap: '0.25rem' }}>
                   <h2 id={lookupHeadingId} style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -1048,7 +1057,7 @@ export function DemandsPage() {
         </div>
       )}
 
-      {/* Diálogo Comprovante de Protocolo (eProc Receipt) */}
+      {/* Diálogo de Comprovante de Protocolo */}
       <M3Dialog
         open={Boolean(receipt)}
         onClose={() => setReceipt(null)}

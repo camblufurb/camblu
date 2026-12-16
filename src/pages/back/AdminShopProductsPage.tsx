@@ -135,7 +135,7 @@ export function AdminShopProductsPage() {
   const [generatingDesc, setGeneratingDesc] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
 
-  // Auto-loaded product reference images (up to 4) across generations on this product
+  // Imagens de referência do produto carregadas automaticamente (até 4) entre gerações neste item
   const [aiRefAssets, setAiRefAssets] = useState<CompressedUploadAsset[]>([]);
   const [aiRefUrls, setAiRefUrls] = useState<string[]>([]);
   const [refDialogOpen, setRefDialogOpen] = useState(false);
@@ -548,7 +548,7 @@ export function AdminShopProductsPage() {
         studio_gradient: isolatedUrls,
       };
 
-      // Map old temporary URLs to newly persisted Storage URLs cleanly to keep cover ordering
+      // Mapeia URLs temporárias antigas para as novas URLs persistidas no Storage mantendo a ordem da capa
       const urlUpgradeMap = new Map<string, string>();
       imageBlocks.furb_individual.forEach((orig, i) => {
         if (soloUrls[i]) urlUpgradeMap.set(orig, soloUrls[i]);

@@ -36,7 +36,7 @@ function sanitizePlainProse(raw: string): string {
 }
 
 /**
- * Deterministic simple-prose converter used as a safety fallback if an external LLM call is unavailable.
+ * Conversor determinístico para texto corrido simples usado como fallback caso o serviço de IA esteja indisponível.
  */
 export function buildDeterministicInstitutionalFallback(title: string, notes: string): string {
   const cleanTitle = String(title || '').trim();
@@ -67,17 +67,19 @@ export function buildDeterministicInstitutionalFallback(title: string, notes: st
 }
 
 const MINUTES_SHARED_RULES = [
-  '- Escreva em terceira pessoa com linguagem simples, direta, clara e objetiva, sem uso excessivo da norma culta, sem rebuscamento e sem juridiquês.',
-  '- Prefira construções naturais de ata (ex.: "Discutiu-se sobre...", "Ficou decidido que...", "A diretoria aprovou...", "Ficou combinado que...") em vez de expressões empoladas ou arcaicas (como "acerca de", "restou deliberado", "procedeu-se à", "submetido à apreciação", "anuência").',
-  '- Preserve rigorosamente todos os fatos, valores, datas, responsáveis, prazos e decisões presentes nas anotações.',
+  '- CONTEXTO ESTRUTURAL DO DOCUMENTO: O texto que você vai gerar NÃO é uma ata inteira isolada — ele será inserido como um ou mais parágrafos dentro de um documento maior (a Ata oficial completa), logo abaixo do título desta pauta.',
+  '- O documento maior JÁ POSSUI cabeçalho institucional de abertura com data, nome da reunião, nome da gestão e identificação do CAMBLU — Medicina FURB, além do título desta pauta exibido imediatamente acima do texto.',
+  '- PROIBIDO repetir abertura de ata ou contexto geral: NUNCA comece com expressões como "No dia X, durante a reunião Y da Gestão Z do Centro Acadêmico..." nem com repetições mecânicas como "Discutiu-se sobre [título da pauta]...". Vá direto ao ponto tratado.',
+  '- USE O TÍTULO DA PAUTA COMO CONTEXTO SEMÂNTICO NATURAL: Integre o tema do título da pauta de maneira orgânica no sujeito ou na frase quando fizer sentido. Exemplo prático: se o título da pauta for "Secretaria" e a anotação bruta for "Explicado as funções da diretoria e delegada a função do Camblu mulher. Repassado tarefa de conferir informações do site novo camblu.org e email.", redija algo natural como: "A diretoria de Secretaria foi instruída sobre suas funções e atribuições, recebendo ainda a designação de acompanhar as demandas do CAMBLU Mulher. Também ficou responsável por conferir as informações do novo portal camblu.org e do e-mail institucional."',
+  '- FLUIDEZ E COESÃO (EVITE COLAGEM TELEGRÁFICA): Não se limite a trocar verbos soltos por "Explicou-se... delegou-se... repassou-se...". Reescreva as anotações em prosa natural, fluida e bem estruturada em terceira pessoa, mantendo linguagem simples, direta e objetiva, sem uso excessivo da norma culta e sem juridiquês (evite termos arcaicos como "restou deliberado", "procedeu-se à", "submetido à apreciação", "anuência").',
+  '- Preserve rigorosamente todos os fatos, links, valores, datas, responsáveis, prazos e decisões presentes nas anotações.',
   '- NÃO invente informações, votos, valores ou nomes que não constem nas anotações.',
-  '- NÃO repita o cabeçalho de abertura ou encerramento geral da reunião (escreva apenas o texto referente à pauta).',
   '- NÃO utilize Markdown, asteriscos, negrito, listas com marcadores, títulos numerados, hashtags ou emojis. Retorne apenas texto corrido puro.',
 ];
 
 /**
- * Transforms one or multiple raw meeting agenda notes into clear, direct, objective ata prose
- * (3rd person, simple language without excessive formal norm, zero Markdown or invented facts) using `gemini-3.5-flash-lite`.
+ * Transforma anotações brutas de uma ou várias pautas de reunião em parágrafos coesos para compor a ata
+ * (integrando o título da pauta como contexto, sem repetir cabeçalhos do documento maior, em linguagem simples e direta).
  */
 export async function formatAgendasWithFlashLite(
   input: FormatMinutesBatchInput,
@@ -99,11 +101,12 @@ export async function formatAgendasWithFlashLite(
     const single = validItems[0];
     const promptLines = [
       'Você é o(a) Secretário(a) Geral do CAMBLU (Centro Acadêmico de Medicina de Blumenau — FURB).',
-      'Transforme as anotações brutas da pauta abaixo em um parágrafo (ou parágrafos coesos) para ata de reunião, usando linguagem simples, direta e objetiva, em português claro e sem uso excessivo da norma culta.',
-      input.meetingTitle ? `Reunião: ${input.meetingTitle}` : '',
-      input.gestaoName ? `Gestão: ${input.gestaoName}` : '',
-      input.meetingDate ? `Data: ${input.meetingDate}` : '',
-      single.title ? `Título da Pauta: ${single.title}` : '',
+      'Redija os parágrafos referentes exclusivamente à pauta abaixo para serem incorporados dentro da Ata completa da reunião.',
+      'Use linguagem simples, direta e objetiva em português claro, sem uso excessivo da norma culta.',
+      input.meetingTitle ? `Contexto da reunião (já consta no cabeçalho da Ata, não repita): ${input.meetingTitle}` : '',
+      input.gestaoName ? `Gestão (já consta no cabeçalho da Ata, não repita): ${input.gestaoName}` : '',
+      input.meetingDate ? `Data (já consta no cabeçalho da Ata, não repita): ${input.meetingDate}` : '',
+      single.title ? `Título/Tema desta pauta (use como contexto natural do que está sendo tratado): ${single.title}` : '',
       `Anotações brutas da pauta:\n${single.notes}`,
       '',
       'REGRAS OBRIGATÓRIAS:',
@@ -139,7 +142,7 @@ export async function formatAgendasWithFlashLite(
     };
   }
 
-  // Multi-item batch mode ("Arrumar todas")
+  // Modo em lote para múltiplas pautas ("Arrumar todas")
   const serializedItems = validItems.map((item: AgendaFormatItemInput, idx: number) => ({
     id: item.id,
     ordem: idx + 1,
@@ -149,10 +152,11 @@ export async function formatAgendasWithFlashLite(
 
   const batchPrompt = [
     'Você é o(a) Secretário(a) Geral do CAMBLU (Centro Acadêmico de Medicina de Blumenau — FURB).',
-    'Transforme as anotações brutas de CADA pauta listada abaixo em texto corrido de ata de reunião, usando linguagem simples, direta e objetiva, em português claro e sem uso excessivo da norma culta.',
-    input.meetingTitle ? `Reunião: ${input.meetingTitle}` : '',
-    input.gestaoName ? `Gestão: ${input.gestaoName}` : '',
-    input.meetingDate ? `Data: ${input.meetingDate}` : '',
+    'Transforme as anotações brutas de CADA pauta listada abaixo em parágrafos coesos para serem incorporados como seções dentro de um único documento maior (a Ata oficial da reunião).',
+    'Use linguagem simples, direta e objetiva em português claro, sem uso excessivo da norma culta.',
+    input.meetingTitle ? `Contexto da reunião (já consta no cabeçalho da Ata, não repita nas pautas): ${input.meetingTitle}` : '',
+    input.gestaoName ? `Gestão (já consta no cabeçalho da Ata, não repita nas pautas): ${input.gestaoName}` : '',
+    input.meetingDate ? `Data (já consta no cabeçalho da Ata, não repita nas pautas): ${input.meetingDate}` : '',
     '',
     'REGRAS OBRIGATÓRIAS PARA CADA PAUTA:',
     ...MINUTES_SHARED_RULES,

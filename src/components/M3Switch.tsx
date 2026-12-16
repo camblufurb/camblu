@@ -11,7 +11,7 @@ interface M3SwitchProps {
 }
 
 /**
- * Material Design 3 Switch component (52x32dp track, morphing 16dp->24dp->28dp handle with check icon).
+ * Componente Switch Material Design 3 (trilho 52x32dp e pino expansível de 16dp->24dp->28dp com ícone de confirmação).
  */
 export function M3Switch({
   id,

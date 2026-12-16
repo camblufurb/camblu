@@ -1,13 +1,13 @@
 interface AnimatedClimateTitleProps {
-  /** Visible Climate Crisis display title animated with the YEAR 2050 -> 1979 morph. */
+  /** Título de destaque em Climate Crisis animado com a transição YEAR 2050 -> 1979. */
   children: string;
-  /** Accessible H1 heading text for screen readers; defaults to `children`. */
+  /** Texto acessível do título H1 para leitores de tela; usa `children` por padrão. */
   accessibleHeading?: string;
-  /** Keep 'split' compact desktop sizing when paired with wide side media (e.g., Shop mosaic). */
+  /** Mantém o tamanho desktop compacto em 'split' quando combinado com mídia lateral larga (ex.: mosaico da Lojinha). */
   scale?: 'default' | 'split';
-  /** Visual color role matching dark forest heroes ('light') or light surfaces ('primary'). */
+  /** Papel cromático adequado a banners escuros ('light') ou superfícies claras ('primary'). */
   tone?: 'light' | 'primary';
-  /** Text alignment inside the hero container. */
+  /** Alinhamento do texto dentro do contêiner do destaque principal. */
   align?: 'start' | 'center';
 }
 
@@ -25,8 +25,8 @@ function resolveFitVariant(text: string, scale: 'default' | 'split'): string {
 }
 
 /**
- * Reusable Climate Crisis variable-axis hero heading matching SECIMED's morph animation
- * and standardized to Clube CAMBLU's desktop proportion with bold mobile readability.
+ * Título reutilizável com eixo variável Climate Crisis alinhado à animação da SECIMED
+ * e padronizado na proporção desktop do Clube CAMBLU com alta legibilidade no mobile.
  */
 export function AnimatedClimateTitle({
   children,

@@ -5,7 +5,7 @@
      Tema Azul: #3b82f7 | Roxo reservado estritamente para recursos de IA
      ====================================================================== */
 
-  /* 2.5D Theme Blue (#3b82f7) Button */
+  /* Botão 2.5D azul do tema (#3b82f7) */
   .minutes-btn-blue-25d {
     display: inline-flex;
     align-items: center;
@@ -51,7 +51,7 @@
     box-shadow: none;
   }
 
-  /* 2.5D AI Magic Pen Button (Purple strictly reserved for AI) */
+  /* Botão 2.5D de IA com caneta mágica (roxo reservado exclusivamente para IA) */
   .minutes-btn-ai-25d {
     display: inline-flex;
     align-items: center;
@@ -101,7 +101,7 @@
     padding: 0.45rem 0.85rem;
   }
 
-  /* Sliding Segmented Pill Tabs (Anotações | Texto Final) */
+  /* Abas segmentadas com pílula deslizante (Anotações | Texto Final) */
   .minutes-segmented-tabs {
     position: relative;
     display: grid;
@@ -175,7 +175,7 @@
     color: #ffffff;
   }
 
-  /* Connected Button Group for Attendance Roll-Call (Presente / Abonada / Justificado / Ausente) */
+  /* Grupo conectado de botões para lista de chamada (Presente / Abonada / Justificado / Ausente) */
   .minutes-attendance-group {
     display: inline-flex;
     flex-wrap: wrap;
@@ -273,7 +273,7 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
-  /* Light Blue & Purple AI Shimmer Skeleton (Enquanto gera descrição institucional) */
+  /* Esqueleto shimmer azul claro e roxo (enquanto gera texto de ata via IA) */
   .minutes-ai-skeleton-box {
     position: relative;
     overflow: hidden;
@@ -330,7 +330,7 @@
     }
   }
 
-  /* Autosave One UI Frosted Status Pill */
+  /* Pílula fosca de status de salvamento automático */
   .minutes-autosave-pill {
     display: inline-flex;
     align-items: center;
@@ -371,7 +371,7 @@
     color: #b91c1c;
   }
 
-  /* Agenda Item Panel Shared Axis X Switch */
+  /* Troca de painel de pauta com transição horizontal (Shared Axis X) */
   .minutes-tab-panel {
     animation: minutesTabSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
@@ -387,7 +387,7 @@
     }
   }
 
-  /* Attendance Member Row */
+  /* Linha de integrante na lista de chamada */
   .minutes-member-row {
     display: flex;
     flex-wrap: wrap;
@@ -423,7 +423,7 @@
     background: rgba(254, 242, 242, 0.55);
   }
 
-  /* Signature Pad & ABNT Preview Box (/back/gestoes) */
+  /* Área de assinatura e pré-visualização ABNT (/back/gestoes) */
   .signature-preview-paper {
     background: #ffffff;
     border: 1.5px dashed #cbd5e1;
@@ -455,7 +455,7 @@
     touch-action: none;
   }
 
-  /* Bottom Sticky Action Bar for Minutes Editor */
+  /* Barra inferior fixa de ações do editor de atas */
   .minutes-bottom-bar {
     position: sticky;
     inset-block-end: 0.85rem;

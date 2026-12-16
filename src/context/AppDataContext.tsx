@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where, writeBatch, type Query } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 import { API_BASE_URL, db, getAuthHeaders, isFirebaseConfigured } from '../lib/firebase';
@@ -6,7 +6,7 @@ import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
 import { buildPublicDiaryEntry, normalizeDemand } from '../lib/demands';
-import { LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
+import { clearMulherUnlockToken, LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
 import {
   extractGoogleSheetId,
   fetchGoogleSheetAuditCsvs,
@@ -506,6 +506,9 @@ function loadState(): AppDataState {
 export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const { isAdmin, allDemoUsers, profile } = useAuth();
   const [state, setState] = useState<AppDataState>(loadState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const [metaLoaded, setMetaLoaded] = useState(!isFirebaseConfigured);
   const [fbAdminMembers, setFbAdminMembers] = useState<UserProfile[]>([]);
   const [localDemands, setLocalDemands] = useState<DemandSubmission[]>(() => readLocalDemands());
   const [fbMyDemands, setFbMyDemands] = useState<DemandSubmission[]>([]);
@@ -590,7 +593,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           aiCategorizedAt = aiRes.categorizedAt || synced.lastSyncedAt;
           usedAi = true;
         } catch (err) {
-          warning = err instanceof Error ? err.message : 'Gemini indisponível no momento.';
+          warning = err instanceof Error ? err.message : 'Categorização por IA indisponível no momento.';
           logWarn('Gemini', 'Categorização Gemini falhou durante sync; salvando planilha com categorias padrão', err);
         }
       }
@@ -743,9 +746,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [isAdmin, state.transparencyEntries],
   );
 
-  // Silent background categorization with Gemini when admin has entries without AI pass yet
+  // Categorização silenciosa em segundo plano via serviço de IA quando o admin possui lançamentos ainda não classificados
   useEffect(() => {
-    if (!isFirebaseConfigured || !db || !isAdmin) return;
+    if (!isFirebaseConfigured || !db || !isAdmin || !metaLoaded) return;
     if (backgroundAiAttemptedRef.current) return;
     if (state.transparencyEntries.length === 0) return;
     if (state.transparencyMeta.aiCategorizedAt) return;
@@ -756,6 +759,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   }, [
     categorizeTransparencyWithGemini,
     isAdmin,
+    metaLoaded,
     state.transparencyEntries.length,
     state.transparencyMeta.aiCategorizedAt,
   ]);
@@ -837,26 +841,39 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }));
 
       if (isFirebaseConfigured && db && isAdmin) {
-        const batch = writeBatch(db);
+        const firestoreRef = db;
+        const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
         prevMonthIds.forEach((oldId) => {
           if (!nextMonthIds.has(oldId)) {
-            batch.delete(doc(db!, 'transparencyEntries', oldId));
+            ops.push((batch) => batch.delete(doc(firestoreRef, 'transparencyEntries', oldId)));
           }
         });
         normalizedMonthEntries.forEach((entry) => {
-          batch.set(doc(db!, 'transparencyEntries', entry.id), stripUndefinedDeep(entry), { merge: true });
+          ops.push((batch) =>
+            batch.set(doc(firestoreRef, 'transparencyEntries', entry.id), stripUndefinedDeep(entry), { merge: true }),
+          );
         });
-        batch.set(
-          doc(db, 'transparencyMeta', 'public'),
-          { savedCategories: nextCategories, updatedAt },
-          { merge: true },
+        ops.push((batch) =>
+          batch.set(
+            doc(firestoreRef, 'transparencyMeta', 'public'),
+            { savedCategories: nextCategories, updatedAt },
+            { merge: true },
+          ),
         );
-        batch.set(
-          doc(db, 'transparencyMeta', 'config'),
-          { savedCategories: nextCategories, updatedAt },
-          { merge: true },
+        ops.push((batch) =>
+          batch.set(
+            doc(firestoreRef, 'transparencyMeta', 'config'),
+            { savedCategories: nextCategories, updatedAt },
+            { merge: true },
+          ),
         );
-        await batch.commit();
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = writeBatch(firestoreRef);
+          for (const applyOp of ops.slice(i, i + 400)) {
+            applyOp(batch);
+          }
+          await batch.commit();
+        }
       }
 
       return normalizedMonthEntries;
@@ -949,9 +966,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             },
           }));
         }
+        setMetaLoaded(true);
       },
       (err) => {
         logError('Firestore', 'AppDataContext.onSnapshot(transparencyMeta/public)', err);
+        setMetaLoaded(true);
       },
     );
     unsubs.push(unsubPublicMeta);
@@ -993,8 +1012,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsubs.forEach((u) => u());
   }, []);
 
-  // Only subscribe to published events/active products when NOT signed in as admin
-  // so unfiltered admin listeners do not race against public filtered listeners.
+  // Assina apenas eventos publicados e produtos ativos quando NÃO autenticado como admin,
+  // evitando disputa entre listeners públicos filtrados e listeners administrativos completos.
   useEffect(() => {
     if (!isFirebaseConfigured || !db || isAdmin) return;
     const unsubs: (() => void)[] = [];
@@ -1020,6 +1039,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     if (!isFirebaseConfigured || !db) return;
     if (!isAdmin) {
       setFbAdminMembers([]);
+      clearMulherUnlockToken();
+      try {
+        sessionStorage.removeItem('camblu.eproc.mulherUnlocked');
+      } catch {
+        // Ignora erros de armazenamento
+      }
+      setState((prev) => ({
+        ...prev,
+        demands: [],
+        meetingMinutes: [],
+        gestaoPrivateMeta: {},
+        transparencyMeta: {
+          ...prev.transparencyMeta,
+          currentBalanceCents: 0,
+          projectedBalanceCents: 0,
+        },
+      }));
       return;
     }
     logInfo('Firestore', 'Assinando coleções administrativas em tempo real (/back)');
@@ -1201,14 +1237,22 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(unsubCertsEmail);
     }
 
+    // Apenas demandas simples (não unificadas) são lidas direto via Firestore;
+    // processos unificados vêm exclusivamente pela API (/api/demands/mine) já com [REDACTED].
     const unsubMyDemands = onSnapshot(
       query(collection(db, 'demands'), where('ownerUid', '==', profile.uid)),
       (snap) => {
         logInfo('Firestore', 'Snapshot usuário "demands" recebido', { size: snap.size });
         const list = snap.docs
           .map((d) => normalizeDemand({ id: d.id, ...(d.data() as Partial<DemandSubmission>) }))
+          .filter((d) => !d.mergedIntoId && !(d.mergedProtocols && d.mergedProtocols.length > 0))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        setFbMyDemands((prev) => mergeDemandsLists(list, prev.filter((item) => item.confidential)));
+        setFbMyDemands((prev) =>
+          mergeDemandsLists(
+            list,
+            prev.filter((item) => item.confidential || Boolean(item.mergedProtocols?.length) || item.sharedWithViewer),
+          ),
+        );
       },
       (err) => {
         logWarn('Firestore', 'Assinatura direta de demands do usuário aguardando deploy das novas regras', err);
@@ -1231,7 +1275,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           setFbMyDemands((prev) => mergeDemandsLists(normalized, prev));
         }
       } catch {
-        // non-blocking fallback to Firestore listener
+        // Fallback não bloqueante para o listener do Firestore
       }
     })();
 
@@ -1256,9 +1300,19 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       : mergeDemandsLists(fbMyDemands, localDemands)
     : mergeDemandsLists(localDemands, state.demands);
 
-  const myDemands = profile?.uid
-    ? mergedAllDemands.filter((d) => d.trackingMode === 'account' && d.ownerUid === profile.uid)
-    : [];
+  const myDemands = useMemo(
+    () =>
+      profile?.uid
+        ? mergedAllDemands.filter(
+            (d) =>
+              !d.mergedIntoId &&
+              (d.sharedWithViewer ||
+                d.ownerUid === profile.uid ||
+                Boolean(d.participantUids?.includes(profile.uid))),
+          )
+        : [],
+    [mergedAllDemands, profile?.uid],
+  );
 
   const localPublicDiary: PublicDiaryEntry[] = mergedAllDemands
     .filter((d) => d.isPublic)
@@ -1297,39 +1351,58 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     });
   }, [profile?.uid]);
 
-  const value: AppDataContextValue = {
-    ...state,
-    demands: mergedAllDemands,
-    publicDiary: mergedPublicDiary,
-    myDemands,
-    adminMembers: isFirebaseConfigured ? fbAdminMembers : allDemoUsers,
-    saveEvent: async (event) => {
+  const saveEvent = useCallback(
+    async (event: CambluEvent) => {
       setState((p) => ({ ...p, events: upsertArray(p.events, event) }));
       await persistDoc('events', event.id, event);
     },
-    deleteEvent: async (eventId) => {
+    [persistDoc],
+  );
+
+  const deleteEvent = useCallback(
+    async (eventId: string) => {
       setState((p) => ({ ...p, events: p.events.filter((e) => e.id !== eventId) }));
       if (isFirebaseConfigured && db && isAdmin) {
         await deleteDoc(doc(db, 'events', eventId));
       }
     },
-    addTicket: async (ticket) => {
+    [isAdmin],
+  );
+
+  const addTicket = useCallback(
+    async (ticket: Ticket) => {
       setState((p) => ({ ...p, tickets: [ticket, ...p.tickets] }));
       await persistDoc('tickets', ticket.id, ticket);
     },
-    updateTicket: async (ticket) => {
+    [persistDoc],
+  );
+
+  const updateTicket = useCallback(
+    async (ticket: Ticket) => {
       setState((p) => ({ ...p, tickets: upsertArray(p.tickets, ticket) }));
       await persistDoc('tickets', ticket.id, ticket);
     },
-    upsertCertificate: async (cert) => {
+    [persistDoc],
+  );
+
+  const upsertCertificate = useCallback(
+    async (cert: CertificateRecord) => {
       setState((p) => ({ ...p, certificates: upsertArray(p.certificates, cert) }));
       await persistDoc('certificates', cert.id, cert);
     },
-    saveProduct: async (product) => {
+    [persistDoc],
+  );
+
+  const saveProduct = useCallback(
+    async (product: ShopProduct) => {
       setState((p) => ({ ...p, products: upsertArray(p.products, product) }));
       await persistDoc('products', product.id, product);
     },
-    addOrder: async (order) => {
+    [persistDoc],
+  );
+
+  const addOrder = useCallback(
+    async (order: ShopOrder) => {
       setState((p) => {
         const products = p.products.map((prod) => {
           const orderedItems = order.items.filter((i) => i.productId === prod.id);
@@ -1347,20 +1420,29 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       });
       await persistDoc('orders', order.id, order);
     },
-    updateOrder: async (order) => {
+    [persistDoc],
+  );
+
+  const updateOrder = useCallback(
+    async (order: ShopOrder) => {
       setState((p) => ({ ...p, orders: upsertArray(p.orders, order) }));
       await persistDoc('orders', order.id, order);
     },
-    addTransparencyEntry: async (entry) => {
+    [persistDoc],
+  );
+
+  const addTransparencyEntry = useCallback(
+    async (entry: TransparencyEntry) => {
       const updatedAt = new Date().toISOString();
+      const prevMeta = stateRef.current.transparencyMeta;
       const savedCategories = Array.from(
-        new Set([...state.transparencyMeta.savedCategories, entry.category].filter(Boolean)),
+        new Set([...prevMeta.savedCategories, entry.category].filter(Boolean)),
       ).sort();
       const delta = entry.type === 'receita' ? entry.amountCents : entry.type === 'despesa' ? -entry.amountCents : 0;
       const nextMeta: TransparencyMeta = {
-        ...state.transparencyMeta,
-        currentBalanceCents: state.transparencyMeta.currentBalanceCents + delta,
-        projectedBalanceCents: state.transparencyMeta.projectedBalanceCents + delta,
+        ...prevMeta,
+        currentBalanceCents: prevMeta.currentBalanceCents + delta,
+        projectedBalanceCents: prevMeta.projectedBalanceCents + delta,
         savedCategories,
         updatedAt,
       };
@@ -1382,7 +1464,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         ]);
       }
     },
-    deleteTransparencyEntry: async (entryId) => {
+    [isAdmin, persistDoc],
+  );
+
+  const deleteTransparencyEntry = useCallback(
+    async (entryId: string) => {
       setState((p) => ({
         ...p,
         transparencyEntries: p.transparencyEntries.filter((e) => e.id !== entryId),
@@ -1391,7 +1477,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         await deleteDoc(doc(db, 'transparencyEntries', entryId));
       }
     },
-    updateTransparencyMeta: async (meta) => {
+    [isAdmin],
+  );
+
+  const updateTransparencyMeta = useCallback(
+    async (meta: TransparencyMeta) => {
       setState((p) => ({ ...p, transparencyMeta: meta }));
       await persistDoc('transparencyMeta', 'public', {
         driveMinutesUrl: meta.driveMinutesUrl,
@@ -1403,33 +1493,48 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       });
       await persistDoc('transparencyMeta', 'config', meta);
     },
-    syncTransparencySheet,
-    categorizeTransparencyWithGemini,
-    saveManualTransparencyCategories,
-    auditTransparencyMonth,
-    applyTransparencyMonthFix,
-    saveEdital: async (edital) => {
+    [persistDoc],
+  );
+
+  const saveEdital = useCallback(
+    async (edital: EditalItem) => {
       setState((p) => ({ ...p, editais: upsertArray(p.editais, edital) }));
       await persistDoc('editais', edital.id, edital);
     },
-    deleteEdital: async (id) => {
+    [persistDoc],
+  );
+
+  const deleteEdital = useCallback(
+    async (id: string) => {
       setState((p) => ({ ...p, editais: p.editais.filter((e) => e.id !== id) }));
       if (isFirebaseConfigured && db && isAdmin) {
         await deleteDoc(doc(db, 'editais', id));
       }
     },
-    saveAnais: async (anais) => {
+    [isAdmin],
+  );
+
+  const saveAnais = useCallback(
+    async (anais: AnaisEdition) => {
       setState((p) => ({ ...p, anais: upsertArray(p.anais, anais) }));
       await persistDoc('anais', anais.id, anais);
     },
-    saveGestao: async (gestao) => {
+    [persistDoc],
+  );
+
+  const saveGestao = useCallback(
+    async (gestao: GestaoTerm) => {
       setState((p) => ({
         ...p,
         gestoes: sortGestaoTermsDesc(upsertArray(p.gestoes, gestao)),
       }));
       await persistDoc('gestoes', gestao.id, gestao);
     },
-    saveGestaoPrivateMeta: async (meta) => {
+    [persistDoc],
+  );
+
+  const saveGestaoPrivateMeta = useCallback(
+    async (meta: GestaoPrivateMeta) => {
       setState((p) => ({
         ...p,
         gestaoPrivateMeta: {
@@ -1439,7 +1544,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }));
       await persistDoc('gestaoPrivateMeta', meta.id, meta);
     },
-    saveMeetingMinute: async (minute) => {
+    [persistDoc],
+  );
+
+  const saveMeetingMinute = useCallback(
+    async (minute: MeetingMinute) => {
       setState((p) => ({
         ...p,
         meetingMinutes: upsertArray(p.meetingMinutes, minute).sort((a, b) => {
@@ -1450,7 +1559,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }));
       await persistDoc('meetingMinutes', minute.id, minute);
     },
-    publishMeetingMinute: async (minute, publicAta) => {
+    [persistDoc],
+  );
+
+  const publishMeetingMinute = useCallback(
+    async (minute: MeetingMinute, publicAta: PublicMeetingMinute) => {
       setState((p) => ({
         ...p,
         meetingMinutes: upsertArray(p.meetingMinutes, minute).sort((a, b) => {
@@ -1469,7 +1582,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         persistDoc('publicAtas', publicAta.id, publicAta),
       ]);
     },
-    deleteMeetingMinute: async (minuteId) => {
+    [persistDoc],
+  );
+
+  const deleteMeetingMinute = useCallback(
+    async (minuteId: string) => {
       setState((p) => ({
         ...p,
         meetingMinutes: p.meetingMinutes.filter((m) => m.id !== minuteId),
@@ -1482,37 +1599,133 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         ]);
       }
     },
-    saveLiga: async (liga) => {
+    [isAdmin],
+  );
+
+  const saveLiga = useCallback(
+    async (liga: LigaAcademica) => {
       setState((p) => ({ ...p, ligas: upsertArray(p.ligas, liga) }));
       await persistDoc('ligas', liga.id, liga);
     },
-    addDemand: async (demand) => {
+    [persistDoc],
+  );
+
+  const addDemand = useCallback(
+    async (demand: DemandSubmission) => {
       const normalized = normalizeDemand(demand);
       setState((p) => ({ ...p, demands: upsertArray(p.demands, normalized) }));
       await persistDoc('demands', normalized.id, normalized);
     },
-    upsertDemandLocal,
-    saveClubPromotion: async (promo) => {
+    [persistDoc],
+  );
+
+  const saveClubPromotion = useCallback(
+    async (promo: ClubPromotion) => {
       setState((p) => ({ ...p, clubPromotions: upsertArray(p.clubPromotions, promo) }));
       await persistDoc('clubPromotions', promo.id, promo);
     },
-    deleteClubPromotion: async (id) => {
+    [persistDoc],
+  );
+
+  const deleteClubPromotion = useCallback(
+    async (id: string) => {
       setState((p) => ({
         ...p,
         clubPromotions: p.clubPromotions.filter((item) => item.id !== id),
       }));
-      if (isFirebaseConfigured && db) {
+      if (isFirebaseConfigured && db && isAdmin) {
         await deleteDoc(doc(db, 'clubPromotions', id));
       }
     },
-    resetDemoData: () => {
-      localStorage.removeItem(STORE_KEY);
-      localStorage.removeItem('camblu.eproc.localDemands.v1');
-      localStorage.removeItem('camblu.eproc.localCounter.v1');
-      setLocalDemands([]);
-      setState(INITIAL_STATE);
-    },
-  };
+    [isAdmin],
+  );
+
+  const resetDemoData = useCallback(() => {
+    localStorage.removeItem(STORE_KEY);
+    localStorage.removeItem('camblu.eproc.localDemands.v1');
+    localStorage.removeItem('camblu.eproc.localCounter.v1');
+    setLocalDemands([]);
+    setState(INITIAL_STATE);
+  }, []);
+
+  const adminMembersList = isFirebaseConfigured ? fbAdminMembers : allDemoUsers;
+
+  const value = useMemo<AppDataContextValue>(
+    () => ({
+      ...state,
+      demands: mergedAllDemands,
+      publicDiary: mergedPublicDiary,
+      myDemands,
+      adminMembers: adminMembersList,
+      saveEvent,
+      deleteEvent,
+      addTicket,
+      updateTicket,
+      upsertCertificate,
+      saveProduct,
+      addOrder,
+      updateOrder,
+      addTransparencyEntry,
+      deleteTransparencyEntry,
+      updateTransparencyMeta,
+      syncTransparencySheet,
+      categorizeTransparencyWithGemini,
+      saveManualTransparencyCategories,
+      auditTransparencyMonth,
+      applyTransparencyMonthFix,
+      saveEdital,
+      deleteEdital,
+      saveAnais,
+      saveGestao,
+      saveGestaoPrivateMeta,
+      saveMeetingMinute,
+      publishMeetingMinute,
+      deleteMeetingMinute,
+      saveLiga,
+      addDemand,
+      upsertDemandLocal,
+      saveClubPromotion,
+      deleteClubPromotion,
+      resetDemoData,
+    }),
+    [
+      state,
+      mergedAllDemands,
+      mergedPublicDiary,
+      myDemands,
+      adminMembersList,
+      saveEvent,
+      deleteEvent,
+      addTicket,
+      updateTicket,
+      upsertCertificate,
+      saveProduct,
+      addOrder,
+      updateOrder,
+      addTransparencyEntry,
+      deleteTransparencyEntry,
+      updateTransparencyMeta,
+      syncTransparencySheet,
+      categorizeTransparencyWithGemini,
+      saveManualTransparencyCategories,
+      auditTransparencyMonth,
+      applyTransparencyMonthFix,
+      saveEdital,
+      deleteEdital,
+      saveAnais,
+      saveGestao,
+      saveGestaoPrivateMeta,
+      saveMeetingMinute,
+      publishMeetingMinute,
+      deleteMeetingMinute,
+      saveLiga,
+      addDemand,
+      upsertDemandLocal,
+      saveClubPromotion,
+      deleteClubPromotion,
+      resetDemoData,
+    ],
+  );
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }

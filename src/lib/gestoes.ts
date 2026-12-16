@@ -14,8 +14,8 @@ function extractTermTimestamp(term: Pick<GestaoTerm, 'id' | 'createdAt'>): numbe
 }
 
 /**
- * Sorts management terms from newest year to oldest, breaking same-year ties
- * by registration timestamp descending so newly created terms always appear first.
+ * Ordena as gestões do ano mais recente para o mais antigo, desempatando o mesmo ano
+ * pelo timestamp de criação decrescente para que novas gestões apareçam primeiro.
  */
 export function sortGestaoTermsDesc(terms: GestaoTerm[]): GestaoTerm[] {
   return [...terms].sort((a, b) => {
@@ -27,8 +27,8 @@ export function sortGestaoTermsDesc(terms: GestaoTerm[]): GestaoTerm[] {
 }
 
 /**
- * Builds one marquee half guaranteed to be wide enough (>= minItems) so any desktop
- * viewport stays 100% filled at both 0% and -50% loop offsets without blank tails or jumps.
+ * Monta uma metade da faixa contínua com largura suficiente (>= minItems) para que qualquer
+ * viewport desktop fique 100% preenchido nos deslocamentos 0% e -50% sem lacunas ou saltos.
  */
 export function buildMarqueeRowItems(
   members: GestaoMember[],

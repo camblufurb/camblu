@@ -8,7 +8,12 @@ import {
   type BulkGestaoExistingMember,
   type BulkGestaoMemberDraft,
 } from './gestaoBulkValidator.js';
-import { digitsOnlyServer, isValidCpfServer, isValidEmailStrict } from './securityHelpers.js';
+import {
+  digitsOnlyServer,
+  installAsyncErrorWrapper,
+  isValidCpfServer,
+  isValidEmailStrict,
+} from './securityHelpers.js';
 
 export const PRIMARY_ADMIN_EMAIL = 'camblufurb@gmail.com';
 
@@ -40,8 +45,8 @@ function sanitizeDirectorText(raw: unknown, maxLen: number): string {
 }
 
 /**
- * Resolves live RBAC permissions for a verified Firebase token against the primary institutional
- * account and the `boardDirectors` Firestore collection.
+ * Resolve em tempo real as permissões RBAC de um token Firebase verificado comparando
+ * com a conta institucional principal e a coleção `boardDirectors` no Firestore.
  */
 export async function resolveAdminAccess(
   db: Firestore,
@@ -97,8 +102,8 @@ export async function resolveAdminAccess(
 }
 
 /**
- * Synchronizes Firebase Auth custom claims for Storage rules alignment and optionally revokes
- * refresh tokens when permissions are removed or downgraded.
+ * Sincroniza os custom claims no Firebase Auth para alinhamento com as regras do Storage
+ * e revoga os refresh tokens quando permissões administrativas ou do CAMBLU Mulher são removidas.
  */
 export async function syncDirectorAuthClaims(
   authAdmin: Auth,
@@ -148,8 +153,8 @@ export async function syncDirectorAuthClaims(
 }
 
 /**
- * Lists verified notification recipients for CAMBLU Mulher protocol alerts.
- * Prefers explicitly authorized active directors; falls back to the primary institutional inbox if none exist yet.
+ * Lista as destinatárias verificadas para notificações do canal CAMBLU Mulher.
+ * Prioriza diretoras ativas com permissão explícita; usa o e-mail institucional principal como fallback.
  */
 export async function listCambluMulherNotificationEmails(db: Firestore): Promise<string[]> {
   try {
@@ -180,17 +185,98 @@ export function createGovernanceRouter(deps: {
   getServerGeminiAuth?: () => GeminiAuthInput;
 }): Router {
   const { db, authAdmin, verifyBearerToken, enforceRateLimit, getServerGeminiAuth } = deps;
-  const router = Router();
+  const router = installAsyncErrorWrapper(Router());
 
-  // Syncs custom claims on client login / refresh so Storage & Firestore rules reflect director status immediately
+  // Sincroniza custom claims no login/refresh para refletir o status de diretoria nas regras de Storage e Firestore
   router.post('/auth/sync-claims', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     if (!decoded) {
       res.status(401).json({ error: 'Sessão inválida.' });
       return;
     }
+
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`syncClaims_${decoded.uid}`, 30, 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de sincronização atingido. Aguarde alguns instantes.' });
+        return;
+      }
+    }
+
     try {
-      const access = await resolveAdminAccess(db, decoded);
+      let access = await resolveAdminAccess(db, decoded);
+
+      // Provisiona acesso padrão ao /back para integrantes da última gestão cadastrada sem registro prévio em boardDirectors
+      if (!access.isAdmin && access.email && decoded.email_verified === true) {
+        const dirRef = db.collection('boardDirectors').doc(access.email);
+        const dirSnap = await dirRef.get();
+        if (!dirSnap.exists) {
+          const gestoesSnap = await db.collection('gestoes').get();
+          if (!gestoesSnap.empty) {
+            const sortedTerms = gestoesSnap.docs
+              .map((d) => {
+                const gd = d.data() || {};
+                const tsMatch = d.id.match(/^gestao-\d{4}-([a-z0-9]+)$/i);
+                const parsedCreated = typeof gd.createdAt === 'string' ? Date.parse(gd.createdAt) : NaN;
+                const ts = Number.isFinite(parsedCreated)
+                  ? parsedCreated
+                  : tsMatch?.[1]
+                    ? Number.parseInt(tsMatch[1], 36) || 0
+                    : 0;
+                return {
+                  id: d.id,
+                  year: Number(gd.year || 0),
+                  ts,
+                  members: Array.isArray(gd.members)
+                    ? (gd.members as Array<{ id?: string; name?: string; cargo?: string }>)
+                    : [],
+                };
+              })
+              .sort((a, b) => (b.year !== a.year ? b.year - a.year : b.ts !== a.ts ? b.ts - a.ts : b.id.localeCompare(a.id)));
+
+            const latest = sortedTerms[0];
+            if (latest) {
+              const privSnap = await db.collection('gestaoPrivateMeta').doc(latest.id).get();
+              const membersMeta = (privSnap.exists ? privSnap.data()?.membersMeta : null) as
+                | Record<string, { email?: string }>
+                | null;
+              if (membersMeta && typeof membersMeta === 'object') {
+                const matchedMember = latest.members.find((m) => {
+                  const memberEmail = m?.id ? membersMeta[m.id]?.email : undefined;
+                  return typeof memberEmail === 'string' && memberEmail.trim().toLowerCase() === access.email;
+                });
+                if (matchedMember) {
+                  const nowIso = new Date().toISOString();
+                  const defaultName = sanitizeDirectorText(
+                    matchedMember.name || (typeof decoded.name === 'string' ? decoded.name : access.email),
+                    140,
+                  );
+                  const defaultCargo = sanitizeDirectorText(matchedMember.cargo || '', 100);
+                  const newRecord: BoardDirectorRecord = {
+                    email: access.email,
+                    name: defaultName || access.email,
+                    ...(defaultCargo ? { cargo: defaultCargo } : {}),
+                    active: true,
+                    cambluMulherAccess: false,
+                    addedAt: nowIso,
+                    addedByEmail: 'auto-gestao-latest',
+                    updatedAt: nowIso,
+                    updatedByEmail: 'auto-gestao-latest',
+                  };
+                  await dirRef.set(newRecord, { merge: true });
+                  access = {
+                    isAdmin: true,
+                    isPrimaryAdmin: false,
+                    canAccessCambluMulher: false,
+                    email: access.email,
+                    name: newRecord.name,
+                  };
+                }
+              }
+            }
+          }
+        }
+      }
       let claimsUpdated = false;
       if (access.email) {
         const currentAdminClaim = decoded.cambluAdmin === true;
@@ -221,7 +307,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Lists configured directors (readable by any active admin in /back)
+  // Lista diretoras e diretores configurados (legível por qualquer admin ativo no /back)
   router.get('/admin/directors', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -263,7 +349,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Adds or replaces a board director (strictly primary institutional account only to avoid privilege escalation)
+  // Adiciona ou atualiza um(a) diretor(a) (restrito à conta institucional principal para impedir escalação de privilégio)
   router.post('/admin/directors', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -345,7 +431,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Updates active or CAMBLU Mulher permissions for a director
+  // Atualiza o status ativo ou a permissão do canal CAMBLU Mulher de um(a) diretor(a)
   router.patch('/admin/directors/:email', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -356,7 +442,7 @@ export function createGovernanceRouter(deps: {
       return;
     }
 
-    const emailLower = decodeURIComponent(String(req.params.email || '')).trim().toLowerCase();
+    const emailLower = String(req.params.email || '').trim().toLowerCase();
     if (!isValidEmailStrict(emailLower) || emailLower === PRIMARY_ADMIN_EMAIL) {
       res.status(400).json({ error: 'E-mail de diretor inválido para edição.' });
       return;
@@ -427,7 +513,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Removes a director and revokes claims immediately
+  // Remove um(a) diretor(a) e revoga seus custom claims imediatamente
   router.delete('/admin/directors/:email', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -438,7 +524,7 @@ export function createGovernanceRouter(deps: {
       return;
     }
 
-    const emailLower = decodeURIComponent(String(req.params.email || '')).trim().toLowerCase();
+    const emailLower = String(req.params.email || '').trim().toLowerCase();
     if (!emailLower || emailLower === PRIMARY_ADMIN_EMAIL) {
       res.status(400).json({ error: 'Conta inválida para remoção.' });
       return;
@@ -461,7 +547,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Automatically revokes /back and CAMBLU Mulher access for past management directors when a new term is created
+  // Revoga automaticamente os acessos ao /back e ao CAMBLU Mulher da gestão anterior ao iniciar nova chapa
   router.post('/admin/directors/revoke-previous', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -527,7 +613,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // Validates bulk-pasted management members ("Nome Completo, CPF, email") using gemini-3.5-flash-lite
+  // Valida integrantes colados em massa ("Nome Completo, CPF, email") com assistência de IA e checagem determinística
   router.post('/admin/gestoes/validate-bulk-extract', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);
@@ -602,7 +688,7 @@ export function createGovernanceRouter(deps: {
     }
   });
 
-  // One-click / CLI-triggered CPF index synchronization across existing users
+  // Sincronização de backfill do índice atômico de CPFs (`cpfIndex`) para contas existentes
   router.post('/admin/backfill-cpf-index', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     const access = await resolveAdminAccess(db, decoded);

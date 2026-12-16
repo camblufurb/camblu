@@ -25,8 +25,8 @@ interface DeviceOrientationConstructorWithPermission {
 const NEUTRAL_TILT: CardTilt = { x: 0, y: 0 };
 
 /**
- * Interactive digital Clube CAMBLU membership card with Google avatar, validation QR,
- * and continuous device motion / pointer holographic shimmer.
+ * Carteirinha digital interativa do Clube CAMBLU com avatar Google, QR Code de validação
+ * e brilho holográfico contínuo controlado por movimento do dispositivo ou ponteiro.
  */
 export function MemberCardPage() {
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
@@ -135,8 +135,8 @@ export function MemberCardPage() {
 
     attachOrientation();
 
-    // iOS 13+ Safari unlocks DeviceOrientationEvent only after a user gesture.
-    // Unlock silently on the first interaction anywhere without showing a toggle button.
+    // O Safari no iOS 13+ libera DeviceOrientationEvent apenas após um gesto do usuário.
+    // Desbloqueia silenciosamente na primeira interação sem exibir um botão de alternância.
     const devOriCtor = (
       typeof DeviceOrientationEvent !== 'undefined' ? DeviceOrientationEvent : undefined
     ) as DeviceOrientationConstructorWithPermission | undefined;
@@ -153,7 +153,7 @@ export function MemberCardPage() {
           attachOrientation();
         }
       } catch {
-        // Retry allowed on a subsequent touch/click if the browser rejected a non-gesture event
+        // Permite nova tentativa em toque/clique subsequente se o navegador rejeitar um evento sem gesto
         unlockedOnIos = false;
       }
     };
