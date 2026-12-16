@@ -9,9 +9,9 @@ import {
   generateTransparencyPostSlides,
   type TransparencyPosterSlide,
 } from '../../lib/transparencyPosterGenerator';
+import { buildTransparencyPeriodSummary } from '../../lib/transparencyStats';
 import { formatBrlFromCents } from '../../lib/validators';
 import type { TransparencyEntry } from '../../types/domain';
-import { TRANSPARENCY_SHEETS } from './AdminTransparencyFinancePage';
 
 const TYPE_LABELS: Record<TransparencyEntry['type'], string> = {
   receita: 'Entrada (+)',
@@ -43,7 +43,7 @@ export function AdminTransparencyPostsPage() {
   } = useAppData();
   const { notify } = useToast();
 
-  const [posterMonth, setPosterMonth] = useState('Outubro');
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState('');
   const [slides, setSlides] = useState<TransparencyPosterSlide[]>([]);
   const [backgroundAiRunning, setBackgroundAiRunning] = useState(false);
   const [recategorizeDialogOpen, setRecategorizeDialogOpen] = useState(false);
@@ -56,12 +56,19 @@ export function AdminTransparencyPostsPage() {
   const [pendingSlidesToDownload, setPendingSlidesToDownload] = useState<TransparencyPosterSlide[] | null>(null);
   const [verifiedSnapshotKey, setVerifiedSnapshotKey] = useState<string>('');
 
-  const targetEntries = useMemo(
-    () => transparencyEntries.filter((e) => e.sheet === posterMonth),
-    [transparencyEntries, posterMonth],
+  const recentMonths = useMemo(
+    () => buildTransparencyPeriodSummary(transparencyEntries, 3).monthlyStats,
+    [transparencyEntries],
   );
 
-  const monthYear = targetEntries[0]?.year || 2026;
+  const selectedPeriod = useMemo(
+    () => recentMonths.find((m) => m.key === selectedPeriodKey) ?? recentMonths[0] ?? null,
+    [recentMonths, selectedPeriodKey],
+  );
+
+  const posterMonth = selectedPeriod?.sheet || '';
+  const targetEntries = selectedPeriod?.entries ?? [];
+  const monthYear = selectedPeriod?.year || new Date().getFullYear();
   const snapshotKey = useMemo(
     () =>
       `${posterMonth}:${targetEntries
@@ -93,6 +100,7 @@ export function AdminTransparencyPostsPage() {
   };
 
   const handleGeneratePosts = () => {
+    if (!selectedPeriod) return;
     const generated = generateTransparencyPostSlides(`${posterMonth} ${monthYear}`, targetEntries);
     setSlides(generated);
     setAuditResult(null);
@@ -251,20 +259,30 @@ export function AdminTransparencyPostsPage() {
           <select
             className="m3-select"
             style={{ inlineSize: 'auto' }}
-            value={posterMonth}
+            value={selectedPeriod?.key || ''}
+            disabled={recentMonths.length === 0}
             onChange={(e) => {
-              setPosterMonth(e.target.value);
+              setSelectedPeriodKey(e.target.value);
               setAuditResult(null);
             }}
             aria-label="Mês do post de transparência"
           >
-            {TRANSPARENCY_SHEETS.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
+            {recentMonths.length === 0 ? (
+              <option value="">Nenhum mês disponível</option>
+            ) : (
+              recentMonths.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))
+            )}
           </select>
-          <button type="button" className="m3-btn m3-btn--gold" onClick={handleGeneratePosts}>
+          <button
+            type="button"
+            className="m3-btn m3-btn--gold"
+            disabled={!selectedPeriod}
+            onClick={handleGeneratePosts}
+          >
             <Icon name="auto_awesome" size={18} />
             <span>Gerar 3 Imagens</span>
           </button>
