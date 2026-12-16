@@ -93,6 +93,7 @@ import {
   type ServerDemandAttachment,
   type ServerDemandDoc,
   type ServerDemandEvent,
+  type ServerPublicDiaryEvent,
   type ServerDemandStatus,
   type ServerDemandTopic,
 } from './demands.js';
@@ -1025,7 +1026,9 @@ app.post('/api/transparency/categorize', async (req, res) => {
         typeof body.meta?.currentBalanceCents === 'number' &&
         Number.isFinite(body.meta.currentBalanceCents)
       ) {
-        configPatch.currentBalanceCents = Math.round(body.meta.currentBalanceCents);
+        const roundedBalance = Math.round(body.meta.currentBalanceCents);
+        publicPatch.currentBalanceCents = roundedBalance;
+        configPatch.currentBalanceCents = roundedBalance;
       }
       if (
         typeof body.meta?.projectedBalanceCents === 'number' &&
@@ -3019,6 +3022,7 @@ app.post('/api/demands/send', async (req, res) => {
         id,
         protocolNumber,
         accessKeyHash,
+        accessKey: generatedAccessKey,
         topic: typedTopic,
         subject: cleanSubject,
         status: 'recebida',
@@ -3933,8 +3937,10 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
     dueDate,
     notifyEmail,
     publishToDiary,
+    publicSubject,
     publicDemandText,
     publicResolutionText,
+    publicEvents,
   } = req.body as {
     action?: 'update' | 'request' | 'finalize';
     title?: string;
@@ -3944,8 +3950,10 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
     dueDate?: string;
     notifyEmail?: boolean;
     publishToDiary?: boolean;
+    publicSubject?: string | null;
     publicDemandText?: string;
     publicResolutionText?: string;
+    publicEvents?: ServerPublicDiaryEvent[];
   };
 
   if (!action || !['update', 'request', 'finalize'].includes(action)) {
@@ -4069,6 +4077,34 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
           : action === 'finalize'
             ? redactServerText(cleanMessage, [fresh.senderName, fresh.senderEmail])
             : fresh.publicResolutionText || null;
+      const cleanPubSubject =
+        typeof publicSubject === 'string' && publicSubject.trim()
+          ? redactServerText(publicSubject.trim().slice(0, 300), [fresh.senderName, fresh.senderEmail])
+          : fresh.publicSubject || null;
+      const cleanPubEvents = Array.isArray(publicEvents) && publicEvents.length > 0
+        ? publicEvents.slice(0, 50).map((ev, idx) => ({
+            id: String(ev?.id || `pub-ev-${idx + 1}`).slice(0, 80),
+            sequence: typeof ev?.sequence === 'number' ? ev.sequence : idx + 1,
+            type: (ev?.type || 'atualizacao') as ServerDemandEvent['type'],
+            authorRole: (ev?.authorRole || 'solicitante') as ServerDemandEvent['authorRole'],
+            authorLabel:
+              ev?.authorRole === 'diretoria' || ev?.authorRole === 'sistema'
+                ? sanitizeHeaderString(ev.authorLabel || 'Diretoria CAMBLU', 120)
+                : '[REDACTED]',
+            title: redactServerText(String(ev?.title || '').slice(0, 200), [fresh.senderName, fresh.senderEmail]),
+            message: redactServerText(String(ev?.message || '').slice(0, 4000), [fresh.senderName, fresh.senderEmail]),
+            ...(Array.isArray(ev?.requestedItems) && ev.requestedItems.length > 0
+              ? {
+                  requestedItems: ev.requestedItems
+                    .slice(0, 12)
+                    .map((item) => redactServerText(String(item || '').slice(0, 240), [fresh.senderName, fresh.senderEmail])),
+                }
+              : {}),
+            ...(ev?.dueDate ? { dueDate: String(ev.dueDate).slice(0, 32) } : {}),
+            ...(ev?.resultingStatus ? { resultingStatus: ev.resultingStatus } : {}),
+            createdAt: String(ev?.createdAt || nowIso).slice(0, 40),
+          }))
+        : fresh.publicEvents;
       const nextPublishedAt = nextIsPublic ? fresh.publishedAt || nowIso : null;
 
       updatedDemand = {
@@ -4078,8 +4114,10 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
         pendingRequestCount,
         closedAt,
         isPublic: nextIsPublic,
+        publicSubject: nextIsPublic ? cleanPubSubject : fresh.publicSubject || null,
         publicDemandText: nextIsPublic ? cleanPubDemand : fresh.publicDemandText || null,
         publicResolutionText: nextIsPublic ? cleanPubRes : fresh.publicResolutionText || null,
+        ...(nextIsPublic && cleanPubEvents ? { publicEvents: cleanPubEvents } : {}),
         publishedAt: nextPublishedAt,
         updatedAt: nowIso,
       };
@@ -4090,8 +4128,10 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
         pendingRequestCount,
         closedAt,
         isPublic: nextIsPublic,
+        publicSubject: updatedDemand.publicSubject ?? null,
         publicDemandText: updatedDemand.publicDemandText,
         publicResolutionText: updatedDemand.publicResolutionText,
+        ...(updatedDemand.publicEvents ? { publicEvents: updatedDemand.publicEvents } : {}),
         publishedAt: nextPublishedAt,
         updatedAt: nowIso,
       });
@@ -4674,10 +4714,12 @@ app.post('/api/demands/:id/diary', async (req, res) => {
   }
 
   const demandId = String(req.params.id || '').trim();
-  const { isPublic, publicDemandText, publicResolutionText } = req.body as {
+  const { isPublic, publicSubject, publicDemandText, publicResolutionText, publicEvents } = req.body as {
     isPublic?: boolean;
+    publicSubject?: string | null;
     publicDemandText?: string;
     publicResolutionText?: string | null;
+    publicEvents?: ServerPublicDiaryEvent[];
   };
 
   try {
@@ -4725,19 +4767,53 @@ app.post('/api/demands/:id/diary', async (req, res) => {
             ? publicResolutionText.trim().slice(0, 4000) || null
             : fresh.publicResolutionText || null;
 
+      const nextPubSubject =
+        typeof publicSubject === 'string' && publicSubject.trim()
+          ? redactServerText(publicSubject.trim().slice(0, 300), [fresh.senderName, fresh.senderEmail])
+          : fresh.publicSubject || null;
+      const nextPubEvents =
+        Array.isArray(publicEvents) && publicEvents.length > 0
+          ? publicEvents.slice(0, 50).map((ev, idx) => ({
+              id: String(ev?.id || `pub-ev-${idx + 1}`).slice(0, 80),
+              sequence: typeof ev?.sequence === 'number' ? ev.sequence : idx + 1,
+              type: (ev?.type || 'atualizacao') as ServerDemandEvent['type'],
+              authorRole: (ev?.authorRole || 'solicitante') as ServerDemandEvent['authorRole'],
+              authorLabel:
+                ev?.authorRole === 'diretoria' || ev?.authorRole === 'sistema'
+                  ? sanitizeHeaderString(ev.authorLabel || 'Diretoria CAMBLU', 120)
+                  : '[REDACTED]',
+              title: redactServerText(String(ev?.title || '').slice(0, 200), [fresh.senderName, fresh.senderEmail]),
+              message: redactServerText(String(ev?.message || '').slice(0, 4000), [fresh.senderName, fresh.senderEmail]),
+              ...(Array.isArray(ev?.requestedItems) && ev.requestedItems.length > 0
+                ? {
+                    requestedItems: ev.requestedItems
+                      .slice(0, 12)
+                      .map((item) => redactServerText(String(item || '').slice(0, 240), [fresh.senderName, fresh.senderEmail])),
+                  }
+                : {}),
+              ...(ev?.dueDate ? { dueDate: String(ev.dueDate).slice(0, 32) } : {}),
+              ...(ev?.resultingStatus ? { resultingStatus: ev.resultingStatus } : {}),
+              createdAt: String(ev?.createdAt || nowIso).slice(0, 40),
+            }))
+          : fresh.publicEvents;
+
       updatedDemand = {
         ...fresh,
         isPublic: nextIsPublic,
+        publicSubject: nextIsPublic ? nextPubSubject : fresh.publicSubject || null,
         publicDemandText: nextIsPublic ? nextPubDemand : fresh.publicDemandText || null,
         publicResolutionText: nextIsPublic ? nextPubRes : fresh.publicResolutionText || null,
+        ...(nextIsPublic && nextPubEvents ? { publicEvents: nextPubEvents } : {}),
         publishedAt: nextIsPublic ? fresh.publishedAt || nowIso : null,
         updatedAt: nowIso,
       };
 
       tx.update(demandRef, {
         isPublic: nextIsPublic,
+        publicSubject: updatedDemand.publicSubject ?? null,
         publicDemandText: updatedDemand.publicDemandText,
         publicResolutionText: updatedDemand.publicResolutionText,
+        ...(updatedDemand.publicEvents ? { publicEvents: updatedDemand.publicEvents } : {}),
         publishedAt: updatedDemand.publishedAt,
         updatedAt: nowIso,
       });
@@ -5135,11 +5211,16 @@ app.post('/api/demands/redact-ai', async (req, res) => {
     demandText?: string;
     resolutionText?: string;
     events?: Array<{
+      id?: string;
       sequence?: number;
       type?: string;
       title?: string;
       message?: string;
       authorRole?: string;
+      authorLabel?: string;
+      requestedItems?: string[];
+      dueDate?: string;
+      resultingStatus?: string;
       createdAt?: string;
     }>;
     knownNames?: string[];
@@ -5150,13 +5231,21 @@ app.post('/api/demands/redact-ai', async (req, res) => {
   const cleanResolution = String(resolutionText || '').trim().slice(0, 4000);
   const cleanEvents = Array.isArray(events)
     ? events
-        .slice(0, 30)
+        .slice(0, 40)
         .map((ev, idx) => ({
+          id: String(ev?.id || `pub-ev-${idx + 1}`).trim().slice(0, 80),
           sequence: typeof ev?.sequence === 'number' ? ev.sequence : idx + 1,
-          type: String(ev?.type || '').trim().slice(0, 40),
-          authorRole: String(ev?.authorRole || '').trim().slice(0, 40),
+          type: String(ev?.type || 'atualizacao').trim().slice(0, 40),
+          authorRole: String(ev?.authorRole || 'solicitante').trim().slice(0, 40),
+          authorLabel: String(ev?.authorLabel || '').trim().slice(0, 120),
           title: String(ev?.title || '').trim().slice(0, 200),
-          message: String(ev?.message || '').trim().slice(0, 800),
+          message: String(ev?.message || '').trim().slice(0, 2500),
+          requestedItems: Array.isArray(ev?.requestedItems)
+            ? ev.requestedItems.slice(0, 12).map((item) => String(item || '').trim().slice(0, 240)).filter(Boolean)
+            : undefined,
+          dueDate: ev?.dueDate ? String(ev.dueDate).trim().slice(0, 32) : undefined,
+          resultingStatus: ev?.resultingStatus ? String(ev.resultingStatus).trim().slice(0, 40) : undefined,
+          createdAt: String(ev?.createdAt || new Date().toISOString()).trim().slice(0, 40),
         }))
         .filter((ev) => ev.title || ev.message)
     : [];
@@ -5166,9 +5255,18 @@ app.post('/api/demands/redact-ai', async (req, res) => {
     return;
   }
 
-  const knownList = Array.isArray(knownNames)
-    ? knownNames.map((n) => String(n || '').trim()).filter(Boolean).slice(0, 10)
-    : [];
+  const knownList = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(knownNames) ? knownNames : []),
+        ...cleanEvents
+          .filter((ev) => ev.authorRole !== 'diretoria' && ev.authorRole !== 'sistema')
+          .map((ev) => ev.authorLabel),
+      ]
+        .map((n) => String(n || '').trim())
+        .filter((n) => n.length >= 3 && n.toLowerCase() !== 'solicitante' && n.toLowerCase() !== 'solicitante (anônimo)'),
+    ),
+  ).slice(0, 20);
 
   const eventsSummaryFallback = cleanEvents
     .map((ev) => `#${ev.sequence} (${ev.title || ev.type}): ${ev.message}`.trim())
@@ -5178,30 +5276,52 @@ app.post('/api/demands/redact-ai', async (req, res) => {
     .join('\n\n')
     .slice(0, 2500);
 
+  const buildDeterministicEvents = () =>
+    cleanEvents.map((ev) => ({
+      id: ev.id,
+      sequence: ev.sequence,
+      type: ev.type as ServerDemandEvent['type'],
+      authorRole: ev.authorRole as ServerDemandEvent['authorRole'],
+      authorLabel:
+        ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+          ? ev.authorLabel || 'Diretoria CAMBLU'
+          : '[REDACTED]',
+      title: redactServerText(ev.title, knownList),
+      message: redactServerText(ev.message, knownList),
+      ...(ev.requestedItems && ev.requestedItems.length > 0
+        ? { requestedItems: ev.requestedItems.map((item) => redactServerText(item, knownList)) }
+        : {}),
+      ...(ev.dueDate ? { dueDate: ev.dueDate } : {}),
+      ...(ev.resultingStatus ? { resultingStatus: ev.resultingStatus as ServerDemandStatus } : {}),
+      createdAt: ev.createdAt,
+    }));
+
   try {
     const autosFormatted = cleanEvents
       .map(
         (ev) =>
-          `- Evento #${ev.sequence} [${ev.type || 'movimentacao'} | ${ev.authorRole || 'parte'}]: ${ev.title}${ev.message ? ` — ${ev.message}` : ''}`,
+          `- id="${ev.id}" | #${ev.sequence} [${ev.type} | ${ev.authorRole} | autor="${ev.authorRole === 'diretoria' || ev.authorRole === 'sistema' ? ev.authorLabel : '[SOLICITANTE]'}"]: titulo=${JSON.stringify(ev.title)} | mensagem=${JSON.stringify(ev.message)}${ev.requestedItems?.length ? ` | itens=${JSON.stringify(ev.requestedItems)}` : ''}`,
       )
       .join('\n');
 
     const prompt = [
       'Você é um assistente jurídico-administrativo e de privacidade (LGPD) do Centro Acadêmico de Medicina de Blumenau (CAMBLU — FURB).',
-      'Sua tarefa é gerar a publicação oficial para o Diário Oficial do CAMBLU a partir dos dados e dos autos do processo abaixo, produzindo:',
-      '1) `redactedDemandText`: uma síntese objetiva, clara e formal (em terceira pessoa) do objeto do processo e dos principais encaminhamentos registrados nos autos;',
-      '2) `redactedResolutionText`: uma síntese objetiva, clara e formal da resolução/desfecho adotado pela gestão.',
+      'Sua tarefa é anonimizar TODO o processo para publicação no Diário Oficial do CAMBLU, cobrindo o assunto, a síntese inicial, TODOS os eventos dos autos e a resolução final, produzindo:',
+      '1) `redactedSubject`: o assunto do processo com qualquer dado pessoal substituído por `[REDACTED]` (ou null se não houver assunto);',
+      '2) `redactedDemandText`: uma síntese objetiva, clara e formal (em terceira pessoa) do objeto do processo e dos principais encaminhamentos registrados nos autos;',
+      '3) `redactedResolutionText`: uma síntese objetiva, clara e formal da resolução/desfecho adotado pela gestão;',
+      '4) `redactedEvents`: array com TODOS os eventos listados em AUTOS_DO_PROCESSO, preservando o `id` original e aplicando `[REDACTED]` em `title`, `message` e `requestedItems` sem alterar os fatos nem omitir eventos.',
       '',
       'REGRAS OBRIGATÓRIAS DE ANONIMIZAÇÃO (`[REDACTED]`):',
       '- Substitua TODAS as informações pessoais identificáveis pelo marcador literal `[REDACTED]`:',
-      '  * Nomes e sobrenomes de estudantes, pacientes, denunciantes ou pessoas físicas citadas',
+      '  * Nomes, sobrenomes e apelidos de estudantes, pacientes, denunciantes, testemunhas ou pessoas físicas citadas',
       '  * E-mails, CPFs, RGs, matrículas, telefones/WhatsApp, @handles de redes sociais',
-      '  * Detalhes muito específicos que identifiquem diretamente um aluno individual (ex.: data de nascimento, número de apartamento/quarto)',
+      '  * Detalhes específicos que identifiquem diretamente um indivíduo (ex.: data de nascimento, endereço residencial, número de apartamento/quarto)',
       '- NUNCA substitua por `[REDACTED]` nomes de instituições, órgãos, entidades ou instâncias acadêmicas/públicas (ex.: CAMBLU, FURB, DCE, Reitoria, Pró-Reitoria, Coordenação, Colegiado, Departamento, Diretoria, Ouvidoria, SECIMED, AAARIH, IFMSA, Hospital Santo Antônio, ligas acadêmicas, secretarias, conselhos, ministérios), cargos institucionais genéricos ou número de turma genérico (ex.: Turma 63), a menos que identifiquem alguém sozinho.',
       '- Mantenha os textos concisos, impessoais, fiéis aos fatos dos autos e prontos para publicação.',
-      knownList.length > 0 ? `Nomes/e-mails conhecidos do solicitante para ocultar obrigatoriamente com [REDACTED]: ${knownList.join(', ')}` : '',
+      knownList.length > 0 ? `Nomes/e-mails conhecidos de participantes para ocultar obrigatoriamente com [REDACTED]: ${knownList.join(', ')}` : '',
       '',
-      'Responda APENAS com um JSON válido no formato {"redactedDemandText": string, "redactedResolutionText": string}.',
+      'Responda APENAS com um JSON válido no formato {"redactedSubject": string | null, "redactedDemandText": string, "redactedResolutionText": string, "redactedEvents": [{"id": string, "title": string, "message": string, "requestedItems": string[]}]}.',
       '',
       cleanSubject ? `ASSUNTO_PROCESSO: ${JSON.stringify(cleanSubject)}` : '',
       `RELATO_INICIAL: ${JSON.stringify(cleanDemand)}`,
@@ -5228,20 +5348,72 @@ app.post('/api/demands/redact-ai', async (req, res) => {
       .join('')
       .trim();
     const parsed = JSON.parse(rawText) as {
+      redactedSubject?: string | null;
       redactedDemandText?: string;
       redactedResolutionText?: string;
+      redactedEvents?: Array<{
+        id?: string;
+        title?: string;
+        message?: string;
+        requestedItems?: string[];
+      }>;
     };
 
+    const aiEventsById = new Map<string, { title?: string; message?: string; requestedItems?: string[] }>();
+    if (Array.isArray(parsed.redactedEvents)) {
+      for (const item of parsed.redactedEvents) {
+        if (item?.id) aiEventsById.set(String(item.id), item);
+      }
+    }
+
+    const redactedSubject = cleanSubject
+      ? redactServerText(parsed.redactedSubject ?? cleanSubject, knownList)
+      : null;
     const redactedDemandText = redactServerText(parsed.redactedDemandText ?? fallbackDemand, knownList);
     const redactedResolutionText = redactServerText(parsed.redactedResolutionText ?? cleanResolution, knownList);
+    const redactedEvents = cleanEvents.map((ev) => {
+      const aiEv = aiEventsById.get(ev.id);
+      const nextItems =
+        ev.requestedItems && ev.requestedItems.length > 0
+          ? (Array.isArray(aiEv?.requestedItems) && aiEv.requestedItems.length > 0
+              ? aiEv.requestedItems
+              : ev.requestedItems
+            ).map((item) => redactServerText(String(item || ''), knownList))
+          : undefined;
+      return {
+        id: ev.id,
+        sequence: ev.sequence,
+        type: ev.type as ServerDemandEvent['type'],
+        authorRole: ev.authorRole as ServerDemandEvent['authorRole'],
+        authorLabel:
+          ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+            ? ev.authorLabel || 'Diretoria CAMBLU'
+            : '[REDACTED]',
+        title: redactServerText(aiEv?.title ?? ev.title, knownList),
+        message: redactServerText(aiEv?.message ?? ev.message, knownList),
+        ...(nextItems && nextItems.length > 0 ? { requestedItems: nextItems } : {}),
+        ...(ev.dueDate ? { dueDate: ev.dueDate } : {}),
+        ...(ev.resultingStatus ? { resultingStatus: ev.resultingStatus as ServerDemandStatus } : {}),
+        createdAt: ev.createdAt,
+      };
+    });
 
-    res.json({ ok: true, redactedDemandText, redactedResolutionText, usedAi: true });
+    res.json({
+      ok: true,
+      redactedSubject,
+      redactedDemandText,
+      redactedResolutionText,
+      redactedEvents,
+      usedAi: true,
+    });
   } catch (err) {
     console.warn('[CAMBLU-API] Fallback determinístico em /api/demands/redact-ai', err);
     res.json({
       ok: true,
+      redactedSubject: cleanSubject ? redactServerText(cleanSubject, knownList) : null,
       redactedDemandText: redactServerText(fallbackDemand, knownList),
       redactedResolutionText: redactServerText(cleanResolution, knownList),
+      redactedEvents: buildDeterministicEvents(),
       usedAi: false,
     });
   }

@@ -65,6 +65,7 @@ export interface ServerDemandDoc {
   id: string;
   protocolNumber: string;
   accessKeyHash?: string | null;
+  accessKey?: string | null;
   topic: ServerDemandTopic;
   subject?: string | null;
   status: ServerDemandStatus;
@@ -94,9 +95,25 @@ export interface ServerDemandDoc {
   mergedIntoId?: string | null;
   mergedIntoProtocol?: string | null;
   sharedWithViewer?: boolean;
+  publicSubject?: string | null;
+  publicEvents?: ServerPublicDiaryEvent[];
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
+}
+
+export interface ServerPublicDiaryEvent {
+  id: string;
+  sequence: number;
+  type: ServerDemandEventType;
+  authorRole: ServerDemandAuthorRole;
+  authorLabel: string;
+  title: string;
+  message: string;
+  requestedItems?: string[];
+  dueDate?: string;
+  resultingStatus?: ServerDemandStatus;
+  createdAt: string;
 }
 
 export interface ServerPublicDiaryEntry {
@@ -108,6 +125,8 @@ export interface ServerPublicDiaryEntry {
   status: ServerDemandStatus;
   publicDemandText: string;
   publicResolutionText?: string | null;
+  events?: ServerPublicDiaryEvent[];
+  mergedProtocols?: string[];
   publishedAt: string;
   createdAt: string;
   updatedAt: string;
@@ -333,6 +352,7 @@ export function normalizeStoredDemand(id: string, raw: Record<string, unknown>):
     id,
     protocolNumber,
     accessKeyHash: typeof raw.accessKeyHash === 'string' ? raw.accessKeyHash : null,
+    accessKey: typeof raw.accessKey === 'string' && raw.accessKey.trim() ? raw.accessKey.trim() : null,
     topic,
     subject: typeof raw.subject === 'string' && raw.subject.trim() ? raw.subject.trim() : null,
     status,
@@ -405,6 +425,7 @@ export function sanitizeDemandForClient(
 ): Omit<ServerDemandDoc, 'accessKeyHash' | 'mergedAccessCredentials'> {
   const {
     accessKeyHash: _hidden,
+    accessKey: storedAccessKey,
     mergedAccessCredentials: _hiddenCreds,
     participantEmails,
     participantUids,
@@ -414,6 +435,7 @@ export function sanitizeDemandForClient(
   if (viewerRole === 'admin') {
     return {
       ...rest,
+      ...(storedAccessKey ? { accessKey: storedAccessKey } : {}),
       ...(participantUids ? { participantUids } : {}),
       ...(participantEmails ? { participantEmails } : {}),
     };
@@ -537,25 +559,73 @@ export function redactServerText(
 }
 
 export function buildServerPublicDiaryEntry(doc: ServerDemandDoc): ServerPublicDiaryEntry {
+  const knownIdentifiers = Array.from(
+    new Set(
+      [
+        doc.senderName,
+        doc.senderEmail,
+        ...(doc.participantEmails || []),
+        ...doc.events
+          .filter((ev) => ev.authorRole !== 'diretoria' && ev.authorRole !== 'sistema')
+          .map((ev) => ev.authorLabel)
+          .filter((lbl) => !GENERIC_AUTHOR_LABELS.has(lbl.trim().toLowerCase())),
+      ]
+        .map((v) => String(v || '').trim())
+        .filter((v) => v.length >= 3),
+    ),
+  );
+
   const latestFinal = [...doc.events].reverse().find((ev) => ev.type === 'finalizacao');
   const publicDemandText =
-    doc.publicDemandText?.trim() || redactServerText(doc.message, [doc.senderName, doc.senderEmail]);
+    doc.publicDemandText?.trim() || redactServerText(doc.message, knownIdentifiers);
   const publicResolutionText =
     doc.publicResolutionText !== undefined
       ? doc.publicResolutionText
       : latestFinal
-        ? redactServerText(latestFinal.message, [doc.senderName, doc.senderEmail])
+        ? redactServerText(latestFinal.message, knownIdentifiers)
         : null;
+
+  const sourceEvents =
+    Array.isArray(doc.publicEvents) && doc.publicEvents.length > 0 ? doc.publicEvents : doc.events;
+
+  const publicEvents: ServerPublicDiaryEvent[] = sourceEvents.map((ev, idx) => ({
+    id: ev.id,
+    sequence: ev.sequence || idx + 1,
+    type: ev.type,
+    authorRole: ev.authorRole,
+    authorLabel:
+      ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+        ? ev.authorLabel
+        : '[REDACTED]',
+    title: redactServerText(ev.title, knownIdentifiers),
+    message: redactServerText(ev.message, knownIdentifiers),
+    ...(Array.isArray(ev.requestedItems) && ev.requestedItems.length > 0
+      ? { requestedItems: ev.requestedItems.map((item) => redactServerText(item, knownIdentifiers)) }
+      : {}),
+    ...(ev.dueDate ? { dueDate: ev.dueDate } : {}),
+    ...(ev.resultingStatus ? { resultingStatus: ev.resultingStatus } : {}),
+    createdAt: ev.createdAt,
+  }));
+
+  const resolvedSubject = doc.publicSubject?.trim()
+    ? redactServerText(doc.publicSubject, knownIdentifiers)
+    : doc.subject
+      ? redactServerText(doc.subject, knownIdentifiers)
+      : null;
 
   return {
     id: doc.id,
     protocolNumber: doc.protocolNumber,
     topic: doc.topic,
-    subject: doc.subject ? redactServerText(doc.subject, [doc.senderName, doc.senderEmail]) : null,
+    subject: resolvedSubject,
     turma: doc.turma || null,
     status: doc.status,
     publicDemandText,
     publicResolutionText: publicResolutionText ? publicResolutionText.trim() : null,
+    events: publicEvents,
+    ...(doc.mergedProtocols && doc.mergedProtocols.length > 0
+      ? { mergedProtocols: doc.mergedProtocols }
+      : {}),
     publishedAt: doc.publishedAt || doc.updatedAt || doc.createdAt,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,

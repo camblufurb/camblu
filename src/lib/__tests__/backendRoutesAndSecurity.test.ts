@@ -7,7 +7,11 @@ const require = createRequire(import.meta.url);
 const express: any = require('../../../functions/node_modules/express');
 import { createGovernanceRouter } from '../../../functions/src/governance';
 import { createMinutesRouter } from '../../../functions/src/minutesRoutes';
-import { sanitizeDemandForClient, type ServerDemandDoc } from '../../../functions/src/demands';
+import {
+  buildServerPublicDiaryEntry,
+  sanitizeDemandForClient,
+  type ServerDemandDoc,
+} from '../../../functions/src/demands';
 import {
   aggregateShopItemQuantities,
   createMulherUnlockToken,
@@ -341,6 +345,7 @@ describe('Rotas HTTP Express de Governança e Atas (/api)', () => {
     const unifiedDoc: ServerDemandDoc = {
       id: 'dem-unified',
       protocolNumber: 'CAMBLU-2026-0900',
+      accessKey: 'ABCD-1234-EFGH',
       topic: 'Demanda de turma',
       subject: 'Choque de horário — relato de Maria Silva',
       status: 'em_analise',
@@ -394,6 +399,7 @@ describe('Rotas HTTP Express de Governança e Atas (/api)', () => {
     expect(forRequester.senderEmail).toBeNull();
     expect('participantEmails' in forRequester).toBe(false);
     expect('participantUids' in forRequester).toBe(false);
+    expect('accessKey' in forRequester).toBe(false);
     expect(forRequester.message).not.toContain('maria@furb.br');
     expect(forRequester.message).toContain('[REDACTED]');
     expect(forRequester.message).toContain('aulas de Semiologia.');
@@ -402,9 +408,68 @@ describe('Rotas HTTP Express de Governança e Atas (/api)', () => {
     expect(forRequester.events[1].authorLabel).toBe('Diretoria CAMBLU');
 
     const forAdmin = sanitizeDemandForClient(unifiedDoc, 'admin');
+    expect(forAdmin.accessKey).toBe('ABCD-1234-EFGH');
     expect(forAdmin.senderName).toBe('Maria Silva');
     expect(forAdmin.senderEmail).toBe('maria@furb.br');
     expect(forAdmin.participantUids).toEqual(['uid-maria', 'uid-joao']);
     expect(forAdmin.events[0].authorLabel).toBe('Maria Silva');
+  });
+
+  it('buildServerPublicDiaryEntry inclui autos completos do processo com [REDACTED] em todos os eventos publicados', () => {
+    const doc: ServerDemandDoc = {
+      id: 'dem-diary-full',
+      protocolNumber: 'CAMBLU-2026-0950',
+      topic: 'Demanda de turma',
+      subject: 'Solicitação de Carlos Alberto',
+      status: 'finalizada',
+      trackingMode: 'account',
+      ownerUid: 'uid-carlos',
+      senderName: 'Carlos Alberto',
+      senderEmail: 'carlos.alberto@furb.br',
+      turma: '64',
+      anonymous: false,
+      confidential: false,
+      userAllowsPublic: true,
+      isPublic: true,
+      message: 'Carlos Alberto (carlos.alberto@furb.br) pediu ajuste no cronograma.',
+      events: [
+        {
+          id: 'ev-1',
+          sequence: 1,
+          type: 'abertura',
+          authorRole: 'solicitante',
+          authorLabel: 'Carlos Alberto',
+          title: 'Abertura — Carlos Alberto',
+          message: 'Contato: (47) 98888-7777 para confirmar.',
+          createdAt: '2026-12-10T10:00:00.000Z',
+        },
+        {
+          id: 'ev-2',
+          sequence: 2,
+          type: 'finalizacao',
+          authorRole: 'diretoria',
+          authorLabel: 'Diretoria CAMBLU',
+          title: 'Despacho final',
+          message: 'Aprovado junto à Coordenação para a Turma 64.',
+          createdAt: '2026-12-12T15:00:00.000Z',
+        },
+      ],
+      pendingRequestCount: 0,
+      revisionCount: 0,
+      dispatchedEmail: false,
+      createdAt: '2026-12-10T10:00:00.000Z',
+      updatedAt: '2026-12-12T15:00:00.000Z',
+      closedAt: '2026-12-12T15:00:00.000Z',
+    };
+
+    const diary = buildServerPublicDiaryEntry(doc);
+    expect(diary.subject).toBe('Solicitação de [REDACTED]');
+    expect(diary.events).toHaveLength(2);
+    expect(diary.events?.[0].authorLabel).toBe('[REDACTED]');
+    expect(diary.events?.[0].title).toBe('Abertura — [REDACTED]');
+    expect(diary.events?.[0].message).toContain('[REDACTED]');
+    expect(diary.events?.[0].message).not.toContain('98888-7777');
+    expect(diary.events?.[1].authorLabel).toBe('Diretoria CAMBLU');
+    expect(diary.events?.[1].message).toContain('Coordenação');
   });
 });

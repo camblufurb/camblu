@@ -85,6 +85,18 @@ export function DemandProcessDetail({
     }
   };
 
+  const adminAccessKey = viewerRole === 'admin' ? (demand.accessKey || demand.accessKeyDemo || null) : null;
+
+  const handleCopyAccessKey = async () => {
+    if (!adminAccessKey) return;
+    try {
+      await navigator.clipboard.writeText(adminAccessKey);
+      notify(`Chave ${adminAccessKey} copiada!`);
+    } catch {
+      notify(`Chave de acesso: ${adminAccessKey}`, 'info');
+    }
+  };
+
   const shareProcessUrl = `${getCanonicalSiteOrigin()}/demandas?aba=acompanhar&protocolo=${encodeURIComponent(
     demand.protocolNumber,
   )}`;
@@ -339,6 +351,29 @@ export function DemandProcessDetail({
                 <Icon name="newspaper" size={14} />
                 <span>Publicado no Diário Oficial</span>
               </span>
+            )}
+            {viewerRole === 'admin' && (
+              adminAccessKey ? (
+                <button
+                  type="button"
+                  className="m3-btn m3-btn--tonal"
+                  style={{ minBlockSize: '34px', padding: '0.25rem 0.7rem', fontSize: '0.82rem' }}
+                  onClick={handleCopyAccessKey}
+                  title="Copiar chave de acesso do processo"
+                >
+                  <Icon name="key" size={15} />
+                  <span>Chave: <code>{adminAccessKey}</code></span>
+                </button>
+              ) : (
+                <span className="m3-badge m3-badge--neutral" title="Processos vinculados à Conta Google usam login; protocolos anônimos antigos armazenavam apenas hash.">
+                  <Icon name="key_off" size={14} />
+                  <span>
+                    {demand.trackingMode === 'account'
+                      ? 'Sem chave (Conta Google)'
+                      : 'Chave indisponível (protocolo anterior)'}
+                  </span>
+                </span>
+              )
             )}
           </div>
 

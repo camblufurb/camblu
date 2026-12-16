@@ -71,10 +71,6 @@ export function AdminTransparencyFinancePage() {
 
       <div className="grid-cards">
         <div className="m3-card m3-card--forest">
-          <span className="m3-badge m3-badge--gold" style={{ marginBlockEnd: '0.45rem' }}>
-            <Icon name="lock" size={14} />
-            Visível apenas no /back
-          </span>
           <span style={{ display: 'block', fontSize: '0.88rem', color: '#dceddf' }}>Saldo Atual em Conta</span>
           <strong style={{ fontSize: '2rem', color: '#ffffff' }}>
             {formatBrlFromCents(transparencyMeta.currentBalanceCents)}

@@ -7,6 +7,7 @@ import type {
   DemandSubmission,
   DemandTopic,
   PublicDiaryEntry,
+  PublicDiaryEvent,
 } from '../types/domain';
 
 export const DEMAND_TOPICS: ReadonlyArray<{
@@ -395,6 +396,7 @@ export function normalizeDemand(raw: Partial<DemandSubmission> & { id: string })
     createdAt,
     updatedAt,
     closedAt: raw.closedAt ? coerceIsoTimestamp(raw.closedAt) : status === 'finalizada' ? updatedAt : null,
+    ...(typeof raw.accessKey === 'string' && raw.accessKey.trim() ? { accessKey: raw.accessKey.trim() } : {}),
     accessKeyHash: raw.accessKeyHash,
     accessKeyDemo: raw.accessKeyDemo,
   };
@@ -619,24 +621,62 @@ export function redactTextForDiary(
 }
 
 export function buildPublicDiaryEntry(demand: DemandSubmission): PublicDiaryEntry {
+  const knownIdentifiers = [
+    demand.senderName,
+    demand.senderEmail,
+    ...demand.events
+      .filter((ev) => ev.authorRole !== 'diretoria' && ev.authorRole !== 'sistema')
+      .map((ev) => ev.authorLabel),
+  ];
   const latestFinal = [...demand.events].reverse().find((ev) => ev.type === 'finalizacao');
-  const rawDemandText = demand.publicDemandText?.trim() || redactTextForDiary(demand.message, [demand.senderName, demand.senderEmail]);
+  const rawDemandText = demand.publicDemandText?.trim() || redactTextForDiary(demand.message, knownIdentifiers);
   const rawResolutionText =
     demand.publicResolutionText !== undefined
       ? demand.publicResolutionText
       : latestFinal
-        ? redactTextForDiary(latestFinal.message, [demand.senderName, demand.senderEmail])
+        ? redactTextForDiary(latestFinal.message, knownIdentifiers)
         : null;
+
+  const publicEvents: PublicDiaryEvent[] = (
+    demand.publicEvents && demand.publicEvents.length > 0 ? demand.publicEvents : demand.events
+  ).map((ev, idx) => ({
+    id: ev.id,
+    sequence: ev.sequence || idx + 1,
+    type: ev.type,
+    authorRole: ev.authorRole,
+    authorLabel:
+      ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+        ? ev.authorLabel
+        : '[REDACTED]',
+    title: redactTextForDiary(ev.title, knownIdentifiers),
+    message: redactTextForDiary(ev.message, knownIdentifiers),
+    ...(ev.requestedItems && ev.requestedItems.length > 0
+      ? { requestedItems: ev.requestedItems.map((item) => redactTextForDiary(item, knownIdentifiers)) }
+      : {}),
+    ...(ev.dueDate ? { dueDate: ev.dueDate } : {}),
+    ...(ev.resultingStatus ? { resultingStatus: ev.resultingStatus } : {}),
+    createdAt: ev.createdAt,
+  }));
+
+  const subjectText = demand.publicSubject?.trim()
+    ? redactTextForDiary(demand.publicSubject, knownIdentifiers)
+    : demand.subject
+      ? redactTextForDiary(demand.subject, knownIdentifiers)
+      : null;
 
   return {
     id: demand.id,
     protocolNumber: demand.protocolNumber,
     topic: demand.topic,
-    subject: demand.subject ? redactTextForDiary(demand.subject, [demand.senderName, demand.senderEmail]) : null,
+    subject: subjectText,
     turma: demand.turma || null,
     status: demand.status,
     publicDemandText: rawDemandText,
     publicResolutionText: rawResolutionText ? rawResolutionText.trim() : null,
+    events: publicEvents,
+    ...(demand.mergedProtocols && demand.mergedProtocols.length > 0
+      ? { mergedProtocols: demand.mergedProtocols }
+      : {}),
     publishedAt: demand.publishedAt || demand.updatedAt || demand.createdAt,
     createdAt: demand.createdAt,
     updatedAt: demand.updatedAt,

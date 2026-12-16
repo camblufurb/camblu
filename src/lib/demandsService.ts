@@ -22,6 +22,7 @@ import type {
   DemandStatus,
   DemandSubmission,
   DemandTopic,
+  PublicDiaryEvent,
   SavedAnonymousProtocol,
   UserProfile,
 } from '../types/domain';
@@ -95,8 +96,10 @@ export interface AdminDemandActionPayload {
   dueDate?: string;
   notifyEmail?: boolean;
   publishToDiary?: boolean;
+  publicSubject?: string | null;
   publicDemandText?: string;
   publicResolutionText?: string;
+  publicEvents?: PublicDiaryEvent[];
   files?: File[];
 }
 
@@ -911,8 +914,10 @@ export async function dispatchAdminDemandAction(
       dueDate: payload.dueDate || undefined,
       notifyEmail: Boolean(payload.notifyEmail),
       ...(typeof payload.publishToDiary === 'boolean' ? { publishToDiary: payload.publishToDiary } : {}),
+      ...(payload.publicSubject !== undefined ? { publicSubject: payload.publicSubject } : {}),
       ...(payload.publicDemandText !== undefined ? { publicDemandText: payload.publicDemandText } : {}),
       ...(payload.publicResolutionText !== undefined ? { publicResolutionText: payload.publicResolutionText } : {}),
+      ...(payload.publicEvents !== undefined ? { publicEvents: payload.publicEvents } : {}),
     },
   });
 
@@ -1240,8 +1245,10 @@ export async function adminCreateManualDemand(
 export async function updateDemandDiaryPublication(params: {
   demand: DemandSubmission;
   isPublic: boolean;
+  publicSubject?: string | null;
   publicDemandText?: string;
   publicResolutionText?: string | null;
+  publicEvents?: PublicDiaryEvent[];
 }): Promise<DemandSubmission> {
   const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
     `/demands/${params.demand.id}/diary`,
@@ -1251,8 +1258,10 @@ export async function updateDemandDiaryPublication(params: {
       includeMulherUnlock: Boolean(params.demand.confidential),
       body: {
         isPublic: params.isPublic,
+        publicSubject: params.publicSubject,
         publicDemandText: params.publicDemandText,
         publicResolutionText: params.publicResolutionText,
+        publicEvents: params.publicEvents,
       },
     },
   );
@@ -1281,8 +1290,14 @@ export async function updateDemandDiaryPublication(params: {
   const updated: DemandSubmission = {
     ...base,
     isPublic: params.isPublic,
+    publicSubject: params.isPublic
+      ? params.publicSubject ?? base.publicSubject ?? null
+      : base.publicSubject ?? null,
     publicDemandText: params.isPublic ? nextPubDemand : base.publicDemandText || null,
     publicResolutionText: params.isPublic ? nextPubRes : base.publicResolutionText || null,
+    ...(params.isPublic && params.publicEvents
+      ? { publicEvents: params.publicEvents }
+      : {}),
     publishedAt: params.isPublic ? base.publishedAt || nowIso : null,
     updatedAt: nowIso,
   };
@@ -1579,29 +1594,47 @@ export async function redactDiaryTextsWithAi(params: {
   demandText: string;
   resolutionText: string;
   events?: Array<{
+    id?: string;
     sequence?: number;
     type?: string;
     title?: string;
     message?: string;
     authorRole?: string;
+    authorLabel?: string;
+    requestedItems?: string[];
+    dueDate?: string;
+    resultingStatus?: string;
     createdAt?: string;
   }>;
   knownNames?: Array<string | null | undefined>;
-}): Promise<{ redactedDemandText: string; redactedResolutionText: string; usedAi: boolean }> {
+}): Promise<{
+  redactedSubject: string | null;
+  redactedDemandText: string;
+  redactedResolutionText: string;
+  redactedEvents: PublicDiaryEvent[];
+  usedAi: boolean;
+}> {
   const cleanKnown = (params.knownNames || []).map((s) => String(s || '').trim()).filter(Boolean);
-  const cleanEvents = (params.events || []).slice(0, 30).map((ev, idx) => ({
+  const cleanEvents = (params.events || []).slice(0, 40).map((ev, idx) => ({
+    id: ev.id || `pub-ev-${idx + 1}`,
     sequence: ev.sequence ?? idx + 1,
-    type: ev.type || '',
+    type: ev.type || 'atualizacao',
     title: ev.title || '',
-    message: (ev.message || '').slice(0, 800),
-    authorRole: ev.authorRole || '',
-    createdAt: ev.createdAt || '',
+    message: (ev.message || '').slice(0, 2500),
+    authorRole: ev.authorRole || 'solicitante',
+    authorLabel: ev.authorLabel || '',
+    requestedItems: ev.requestedItems,
+    dueDate: ev.dueDate,
+    resultingStatus: ev.resultingStatus,
+    createdAt: ev.createdAt || new Date().toISOString(),
   }));
 
   const apiRes = await tryApiJson<{
     ok: boolean;
+    redactedSubject?: string | null;
     redactedDemandText: string;
     redactedResolutionText: string;
+    redactedEvents?: PublicDiaryEvent[];
     usedAi: boolean;
   }>('/demands/redact-ai', {
     method: 'POST',
@@ -1617,8 +1650,10 @@ export async function redactDiaryTextsWithAi(params: {
 
   if (apiRes.status === 'ok') {
     return {
+      redactedSubject: apiRes.data.redactedSubject ?? null,
       redactedDemandText: apiRes.data.redactedDemandText,
       redactedResolutionText: apiRes.data.redactedResolutionText,
+      redactedEvents: Array.isArray(apiRes.data.redactedEvents) ? apiRes.data.redactedEvents : [],
       usedAi: Boolean(apiRes.data.usedAi),
     };
   }
@@ -1634,9 +1669,30 @@ export async function redactDiaryTextsWithAi(params: {
     .filter(Boolean)
     .join('\n\n');
 
+  const redactedEvents: PublicDiaryEvent[] = cleanEvents.map((ev) => ({
+    id: ev.id,
+    sequence: ev.sequence,
+    type: ev.type as PublicDiaryEvent['type'],
+    authorRole: ev.authorRole as PublicDiaryEvent['authorRole'],
+    authorLabel:
+      ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+        ? ev.authorLabel || 'Diretoria CAMBLU'
+        : '[REDACTED]',
+    title: redactTextForDiary(ev.title, cleanKnown),
+    message: redactTextForDiary(ev.message, cleanKnown),
+    ...(ev.requestedItems && ev.requestedItems.length > 0
+      ? { requestedItems: ev.requestedItems.map((item) => redactTextForDiary(item, cleanKnown)) }
+      : {}),
+    ...(ev.dueDate ? { dueDate: ev.dueDate } : {}),
+    ...(ev.resultingStatus ? { resultingStatus: ev.resultingStatus as PublicDiaryEvent['resultingStatus'] } : {}),
+    createdAt: ev.createdAt,
+  }));
+
   return {
+    redactedSubject: params.subject ? redactTextForDiary(params.subject, cleanKnown) : null,
     redactedDemandText: redactTextForDiary(fallbackDemand, cleanKnown),
     redactedResolutionText: redactTextForDiary(params.resolutionText, cleanKnown),
+    redactedEvents,
     usedAi: false,
   };
 }

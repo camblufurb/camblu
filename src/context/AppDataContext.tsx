@@ -634,6 +634,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           ...(nextPreviousUrls.length > 0 ? { previousSpreadsheetUrls: nextPreviousUrls } : {}),
           lastSyncedAt: nextMeta.lastSyncedAt,
           savedCategories: nextMeta.savedCategories,
+          currentBalanceCents: nextMeta.currentBalanceCents,
         });
         await persistDoc('transparencyMeta', 'config', nextMeta);
         const entriesToPersist = isNewSpreadsheet
@@ -961,6 +962,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               previousSpreadsheetUrls: d.previousSpreadsheetUrls ?? prev.transparencyMeta.previousSpreadsheetUrls,
               lastSyncedAt: d.lastSyncedAt ?? prev.transparencyMeta.lastSyncedAt,
               savedCategories: d.savedCategories ?? prev.transparencyMeta.savedCategories,
+              currentBalanceCents:
+                typeof d.currentBalanceCents === 'number'
+                  ? d.currentBalanceCents
+                  : prev.transparencyMeta.currentBalanceCents,
               aiCategorizationModel: d.aiCategorizationModel ?? prev.transparencyMeta.aiCategorizationModel,
               aiCategorizedAt: d.aiCategorizedAt ?? prev.transparencyMeta.aiCategorizedAt,
             },
@@ -1052,7 +1057,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         gestaoPrivateMeta: {},
         transparencyMeta: {
           ...prev.transparencyMeta,
-          currentBalanceCents: 0,
           projectedBalanceCents: 0,
         },
       }));
@@ -1454,7 +1458,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await persistDoc('transparencyEntries', entry.id, entry);
       if (isFirebaseConfigured && db && isAdmin) {
         await Promise.all([
-          persistDoc('transparencyMeta', 'public', { savedCategories, updatedAt }),
+          persistDoc('transparencyMeta', 'public', {
+            currentBalanceCents: nextMeta.currentBalanceCents,
+            savedCategories,
+            updatedAt,
+          }),
           persistDoc('transparencyMeta', 'config', {
             currentBalanceCents: nextMeta.currentBalanceCents,
             projectedBalanceCents: nextMeta.projectedBalanceCents,
@@ -1488,6 +1496,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         spreadsheetUrl: meta.spreadsheetUrl,
         lastSyncedAt: meta.lastSyncedAt,
         savedCategories: meta.savedCategories,
+        currentBalanceCents: meta.currentBalanceCents,
         aiCategorizationModel: meta.aiCategorizationModel,
         aiCategorizedAt: meta.aiCategorizedAt,
       });

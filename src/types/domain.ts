@@ -692,9 +692,29 @@ export interface DemandSubmission {
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
+  /** Campos exclusivos de publicação anonimizada no Diário Oficial. */
+  publicSubject?: string | null;
+  publicEvents?: PublicDiaryEvent[];
+  /** Chave de acesso anônima (exibida exclusivamente para a diretoria no `/back`). */
+  accessKey?: string | null;
   /** Campos exclusivos do modo demonstração local (nunca enviados ao cliente pela API real). */
   accessKeyHash?: string;
   accessKeyDemo?: string;
+}
+
+/** Evento anonimizado (`[REDACTED]`) exibido nos autos públicos do Diário Oficial. */
+export interface PublicDiaryEvent {
+  id: string;
+  sequence: number;
+  type: DemandEventType;
+  authorRole: DemandAuthorRole;
+  authorLabel: string;
+  title: string;
+  message: string;
+  requestedItems?: string[];
+  dueDate?: string;
+  resultingStatus?: DemandStatus;
+  createdAt: string;
 }
 
 /** Registro anonimizado (`[REDACTED]`) publicado no Diário Oficial (`publicDiary/{id}`). */
@@ -707,6 +727,8 @@ export interface PublicDiaryEntry {
   status: DemandStatus;
   publicDemandText: string;
   publicResolutionText?: string | null;
+  events?: PublicDiaryEvent[];
+  mergedProtocols?: string[];
   publishedAt: string;
   createdAt: string;
   updatedAt: string;

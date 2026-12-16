@@ -40,7 +40,7 @@ import {
   verifyCambluMulherPin,
 } from '../../lib/demandsService';
 import { ADMIN_EMAIL, isFirebaseConfigured } from '../../lib/firebase';
-import type { DemandStatus, DemandSubmission, DemandTopic } from '../../types/domain';
+import type { DemandStatus, DemandSubmission, DemandTopic, PublicDiaryEvent } from '../../types/domain';
 
 type AdminPageTab = 'processos' | 'diario';
 type StatusFilter = 'all' | 'action_needed' | 'aguardando_usuario' | 'em_revisao' | 'finalizada';
@@ -74,16 +74,20 @@ export function AdminDemandsPage() {
 
   // Publicar no Diário Oficial ao finalizar
   const [publishOnFinalize, setPublishOnFinalize] = useState(false);
+  const [finalPubSubject, setFinalPubSubject] = useState<string | null>(null);
   const [finalPubDemandText, setFinalPubDemandText] = useState('');
   const [finalPubResText, setFinalPubResText] = useState('');
+  const [finalPubEvents, setFinalPubEvents] = useState<PublicDiaryEvent[] | undefined>(undefined);
   const [redactingAi, setRedactingAi] = useState(false);
 
   // Diálogo de edição de publicação no Diário Oficial
   const [diaryDialogOpen, setDiaryDialogOpen] = useState(false);
   const [diaryTargetDemand, setDiaryTargetDemand] = useState<DemandSubmission | null>(null);
   const [diaryIsPublic, setDiaryIsPublic] = useState(true);
+  const [diaryPublicSubject, setDiaryPublicSubject] = useState<string | null>(null);
   const [diaryDemandText, setDiaryDemandText] = useState('');
   const [diaryResText, setDiaryResText] = useState('');
+  const [diaryPublicEvents, setDiaryPublicEvents] = useState<PublicDiaryEvent[] | undefined>(undefined);
   const [savingDiary, setSavingDiary] = useState(false);
   const [confirmDeleteDiaryDemand, setConfirmDeleteDiaryDemand] = useState<DemandSubmission | null>(null);
   const [deletingDiary, setDeletingDiary] = useState(false);
@@ -431,7 +435,12 @@ export function AdminDemandsPage() {
     resolutionText: string;
     events?: DemandSubmission['events'];
     knownNames?: Array<string | null | undefined>;
-    onApplied: (redactedDemand: string, redactedResolution: string) => void;
+    onApplied: (result: {
+      redactedSubject: string | null;
+      redactedDemandText: string;
+      redactedResolutionText: string;
+      redactedEvents: PublicDiaryEvent[];
+    }) => void;
   }) => {
     setRedactingAi(true);
     try {
@@ -442,10 +451,15 @@ export function AdminDemandsPage() {
         events: params.events,
         knownNames: params.knownNames,
       });
-      params.onApplied(res.redactedDemandText, res.redactedResolutionText);
+      params.onApplied({
+        redactedSubject: res.redactedSubject,
+        redactedDemandText: res.redactedDemandText,
+        redactedResolutionText: res.redactedResolutionText,
+        redactedEvents: res.redactedEvents,
+      });
       notify(
         res.usedAi
-          ? 'Publicação gerada com síntese do processo, dos autos e [REDACTED] aplicados!'
+          ? 'Todo o processo (assunto, síntese, autos e resolução) foi anonimizado com [REDACTED] via IA!'
           : 'IA indisponível: apenas dados básicos foram ocultados com [REDACTED]. Revise nomes de terceiros manualmente antes de publicar.',
         'info',
       );
@@ -529,6 +543,7 @@ export function AdminDemandsPage() {
         ...(resolvedAction === 'finalize' && !selectedDemand.confidential
           ? {
               publishToDiary: canPublishNow,
+              publicSubject: canPublishNow ? finalPubSubject : undefined,
               publicDemandText: canPublishNow
                 ? finalPubDemandText.trim() ||
                   redactTextForDiary(selectedDemand.message, [selectedDemand.senderName, selectedDemand.senderEmail])
@@ -537,6 +552,7 @@ export function AdminDemandsPage() {
                 ? finalPubResText.trim() ||
                   redactTextForDiary(dispatchMessage.trim(), [selectedDemand.senderName, selectedDemand.senderEmail])
                 : undefined,
+              publicEvents: canPublishNow ? finalPubEvents : undefined,
             }
           : {}),
         files: dispatchFiles,
@@ -576,6 +592,7 @@ export function AdminDemandsPage() {
     const latestFinal = [...demandTarget.events].reverse().find((ev) => ev.type === 'finalizacao');
     setDiaryTargetDemand(demandTarget);
     setDiaryIsPublic(Boolean(demandTarget.isPublic));
+    setDiaryPublicSubject(demandTarget.publicSubject ?? null);
     setDiaryDemandText(
       demandTarget.publicDemandText ||
         redactTextForDiary(demandTarget.message, [demandTarget.senderName, demandTarget.senderEmail]),
@@ -586,6 +603,7 @@ export function AdminDemandsPage() {
           ? redactTextForDiary(latestFinal.message, [demandTarget.senderName, demandTarget.senderEmail])
           : ''),
     );
+    setDiaryPublicEvents(demandTarget.publicEvents);
     setDiaryDialogOpen(true);
   };
 
@@ -598,8 +616,10 @@ export function AdminDemandsPage() {
       const updated = await updateDemandDiaryPublication({
         demand: target,
         isPublic: diaryIsPublic,
+        publicSubject: diaryPublicSubject,
         publicDemandText: diaryDemandText,
         publicResolutionText: diaryResText.trim() ? diaryResText.trim() : null,
+        publicEvents: diaryPublicEvents,
       });
       handleDemandUpdated(updated);
       setDiaryDialogOpen(false);
@@ -1013,9 +1033,11 @@ export function AdminDemandsPage() {
                           resolutionText: dispatchMessage || finalPubResText,
                           events: selectedDemand.events,
                           knownNames: [selectedDemand.senderName, selectedDemand.senderEmail],
-                          onApplied: (dText, rText) => {
-                            setFinalPubDemandText(dText);
-                            setFinalPubResText(rText);
+                          onApplied: (res) => {
+                            setFinalPubSubject(res.redactedSubject);
+                            setFinalPubDemandText(res.redactedDemandText);
+                            setFinalPubResText(res.redactedResolutionText);
+                            setFinalPubEvents(res.redactedEvents);
                           },
                         })
                       }
@@ -1083,9 +1105,9 @@ export function AdminDemandsPage() {
             demandText: manualMessage || manualPubDemand,
             resolutionText: manualResolution || manualPubRes,
             knownNames: [manualSenderName, manualSenderEmail],
-            onApplied: (dText, rText) => {
-              setManualPubDemand(dText);
-              setManualPubRes(rText);
+            onApplied: (res) => {
+              setManualPubDemand(res.redactedDemandText);
+              setManualPubRes(res.redactedResolutionText);
             },
           })
         }
@@ -1118,9 +1140,11 @@ export function AdminDemandsPage() {
             resolutionText: diaryResText,
             events: activeDiaryTarget.events,
             knownNames: [activeDiaryTarget.senderName, activeDiaryTarget.senderEmail],
-            onApplied: (dText, rText) => {
-              setDiaryDemandText(dText);
-              setDiaryResText(rText);
+            onApplied: (res) => {
+              setDiaryPublicSubject(res.redactedSubject);
+              setDiaryDemandText(res.redactedDemandText);
+              setDiaryResText(res.redactedResolutionText);
+              setDiaryPublicEvents(res.redactedEvents);
             },
           });
         }}

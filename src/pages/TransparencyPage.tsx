@@ -13,7 +13,7 @@ export function TransparencyPage() {
   const [selectedType, setSelectedType] = useState<'todos' | 'receita' | 'despesa'>('todos');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
 
-  // 5.2: Saldo atual NÃO é exibido no front — apenas entradas, saídas, categorias e heatmap!
+  // KPIs principais: saldo atual em conta, entradas e saídas dos últimos 12 meses
   const { monthlyStats, regularEntries, secimedEditions } = useMemo(
     () => buildTransparencyPeriodSummary(transparencyEntries, 12),
     [transparencyEntries],
@@ -108,8 +108,16 @@ export function TransparencyPage() {
       {/* Atas de Reunião Publicadas na Plataforma (ABNT + Assinaturas) */}
       <PublicAtasSection atas={publicAtas} driveMinutesUrl={transparencyMeta.driveMinutesUrl} />
 
-      {/* KPIs sem saldo atual (conforme requisito 5.2) */}
-      <div className="grid-two">
+      {/* KPIs principais da transparência financeira */}
+      <div className="grid-cards">
+        <div className="m3-card m3-card--forest">
+          <span className="m3-label-small" style={{ color: '#dceddf' }}>
+            Saldo Atual em Conta
+          </span>
+          <strong style={{ display: 'block', fontSize: '2rem', marginBlockStart: '0.25rem', color: '#ffffff' }}>
+            {formatBrlFromCents(transparencyMeta.currentBalanceCents)}
+          </strong>
+        </div>
         <div className="m3-card m3-card--tonal">
           <span className="m3-label-small" style={{ color: 'var(--md-sys-color-success)' }}>
             Total de Entradas (Últimos 12 meses)
