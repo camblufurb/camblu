@@ -69,28 +69,21 @@
     border-radius: 28%;
   }
 
-  /* Shape variants mapped to inline SVG clipPath IDs or native border-radius */
+  /* Shape variants mapped to official M3 Expressive SVG clipPath IDs */
   .m3-shape--circle .m3-shape-clip {
     border-radius: 50%;
   }
 
   .m3-shape--squircle .m3-shape-clip {
-    border-radius: 28%;
-  }
-
-  @supports (corner-shape: squircle) {
-    .m3-shape--squircle .m3-shape-clip {
-      corner-shape: squircle;
-      border-radius: 34%;
-    }
+    clip-path: url(#m3-clip-squircle);
   }
 
   .m3-shape--pill .m3-shape-clip {
-    border-radius: 9999px 9999px 32% 32% / 9999px 9999px 32% 32%;
+    clip-path: url(#m3-clip-pill);
   }
 
   .m3-shape--arch .m3-shape-clip {
-    border-radius: 50% 50% 18% 18% / 56% 56% 18% 18%;
+    clip-path: url(#m3-clip-arch);
   }
 
   .m3-shape--clover4 .m3-shape-clip {
@@ -111,6 +104,66 @@
 
   .m3-shape--sunny .m3-shape-clip {
     clip-path: url(#m3-clip-sunny);
+  }
+
+  .m3-shape--very-sunny .m3-shape-clip {
+    clip-path: url(#m3-clip-very-sunny);
+  }
+
+  .m3-shape--cookie-4 .m3-shape-clip {
+    clip-path: url(#m3-clip-cookie-4);
+  }
+
+  .m3-shape--cookie-6 .m3-shape-clip {
+    clip-path: url(#m3-clip-cookie-6);
+  }
+
+  .m3-shape--cookie-7 .m3-shape-clip {
+    clip-path: url(#m3-clip-cookie-7);
+  }
+
+  .m3-shape--cookie-9 .m3-shape-clip {
+    clip-path: url(#m3-clip-cookie-9);
+  }
+
+  .m3-shape--cookie-12 .m3-shape-clip {
+    clip-path: url(#m3-clip-cookie-12);
+  }
+
+  .m3-shape--soft-burst .m3-shape-clip {
+    clip-path: url(#m3-clip-soft-burst);
+  }
+
+  .m3-shape--puffy .m3-shape-clip {
+    clip-path: url(#m3-clip-puffy);
+  }
+
+  .m3-shape--puffy-diamond .m3-shape-clip {
+    clip-path: url(#m3-clip-puffy-diamond);
+  }
+
+  .m3-shape--bun .m3-shape-clip {
+    clip-path: url(#m3-clip-bun);
+  }
+
+  .m3-shape--heart .m3-shape-clip {
+    clip-path: url(#m3-clip-heart);
+  }
+
+  .m3-shape--diamond .m3-shape-clip {
+    clip-path: url(#m3-clip-diamond);
+  }
+
+  .m3-shape--slanted .m3-shape-clip {
+    clip-path: url(#m3-clip-slanted);
+  }
+
+  .m3-shape--oval .m3-shape-clip {
+    clip-path: url(#m3-clip-oval);
+  }
+
+  .m3-shape--pentagon .m3-shape-clip {
+    clip-path: url(#m3-clip-pentagon);
   }
 
   /* Interactive expressive hover & focus motion (GPU-composited) */

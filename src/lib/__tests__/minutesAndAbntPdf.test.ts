@@ -66,7 +66,7 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
     expect(resynced[2].status).toBe('ausente');
   });
 
-  it('transforma anotações individuais e em lote ("Arrumar todas") usando gemini-flash-lite-latest', async () => {
+  it('transforma anotações individuais e em lote ("Arrumar todas") usando gemini-3.5-flash-lite', async () => {
     const requestedUrls: string[] = [];
     const mockFetch = vi.fn(async (url: string | URL | Request) => {
       requestedUrls.push(String(url));
@@ -113,8 +113,8 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
       fetchImpl: mockFetch,
     });
 
-    expect(GEMINI_MINUTES_MODEL).toBe('gemini-flash-lite-latest');
-    expect(requestedUrls[0]).toContain('gemini-flash-lite-latest:generateContent');
+    expect(GEMINI_MINUTES_MODEL).toBe('gemini-3.5-flash-lite');
+    expect(requestedUrls[0]).toContain('gemini-3.5-flash-lite:generateContent');
     expect(batchRes.usedAi).toBe(true);
     expect(batchRes.items).toHaveLength(2);
     expect(batchRes.items[0].formattedText).toContain('XXIII SECIMED');
@@ -239,6 +239,72 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
     expect(row2.totalHours).toBe(5);
     expect(row2.hasEmail).toBe(false);
     expect(row2.eligible).toBe(false);
+  });
+
+  it('contabiliza horas de falta abonada no certificado sem exigir assinatura na ata PDF', async () => {
+    const gestao = GESTOES_SEED[0];
+    const mPresent = gestao.members[0];
+    const mAbonada = gestao.members[1];
+    const mJustified = gestao.members[2];
+
+    const privateMeta: GestaoPrivateMeta = {
+      id: gestao.id,
+      gestaoId: gestao.id,
+      hoursPerMeeting: 3,
+      countJustifiedHours: false,
+      minAttendancePercent: 50,
+      membersMeta: {
+        [mPresent.id]: { memberId: mPresent.id, email: 'pres@furb.br' },
+        [mAbonada.id]: { memberId: mAbonada.id, email: 'abon@furb.br' },
+        [mJustified.id]: { memberId: mJustified.id, email: 'just@furb.br' },
+      },
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    };
+
+    const base = createBlankMeetingMinute({ latestGestao: gestao, existingMinutes: [] });
+    const minute = {
+      ...base,
+      status: 'published' as const,
+      attendance: base.attendance.map((a) => {
+        if (a.memberId === mPresent.id) return { ...a, status: 'presente' as const };
+        if (a.memberId === mAbonada.id) return { ...a, status: 'abonada' as const, justification: 'Congresso médico' };
+        if (a.memberId === mJustified.id) return { ...a, status: 'justificado' as const };
+        return { ...a, status: 'ausente' as const };
+      }),
+    };
+
+    const report = computeGestaoAttendanceReport({
+      gestao,
+      privateMeta,
+      minutes: [minute],
+      hoursPerMeeting: 3,
+      countJustifiedHours: false,
+      minAttendancePercent: 50,
+    });
+
+    const rowAbonada = report.rows.find((r) => r.memberId === mAbonada.id)!;
+    const rowJustified = report.rows.find((r) => r.memberId === mJustified.id)!;
+    expect(rowAbonada.abonadaCount).toBe(1);
+    expect(rowAbonada.totalHours).toBe(3); // Counts hours even when countJustifiedHours=false
+    expect(rowAbonada.eligible).toBe(true);
+    expect(rowJustified.totalHours).toBe(0);
+
+    // PDF embeds only 1 image (monochrome logo) when only 1 present member has no signature,
+    // and ignores signature bytes passed for an abonada member
+    const pdfWithAbonadaSig = await generateAbntAtaPdfBytes({
+      minute,
+      monochromeLogoPngBytes: null,
+      signaturePngByMemberId: {
+        [mAbonada.id]: TINY_SIGNATURE_PNG,
+      },
+    });
+    const pdfWithoutAnySig = await generateAbntAtaPdfBytes({
+      minute,
+      monochromeLogoPngBytes: null,
+      signaturePngByMemberId: {},
+    });
+    // Because mAbonada does NOT sign the ata, passing a signature for mAbonada produces identical PDF stream count/size
+    expect(pdfWithAbonadaSig.byteLength).toBe(pdfWithoutAnySig.byteLength);
   });
 
   it('importa demandas abertas não-sigilosas em 1 clique e evita duplicações', () => {

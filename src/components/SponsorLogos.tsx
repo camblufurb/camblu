@@ -101,7 +101,7 @@ export function SponsorsStrip({ variant = 'surface', compact = false }: Sponsors
         </div>
 
         {/* Balsaneli Contabilidade */}
-        <div className="sponsor-pill sponsor-pill--dark">
+        <div className="sponsor-pill sponsor-pill--light">
           {!failedLogos.balsanelli && (
             <img
               src={balsanelliUrl}
@@ -111,10 +111,16 @@ export function SponsorsStrip({ variant = 'surface', compact = false }: Sponsors
               loading="eager"
               decoding="sync"
               onError={() => markFailed('balsanelli')}
-              style={{ inlineSize: '28px', blockSize: '27px', objectFit: 'contain', flexShrink: 0 }}
+              style={{
+                inlineSize: '28px',
+                blockSize: '27px',
+                objectFit: 'contain',
+                flexShrink: 0,
+                filter: 'invert(0.88) hue-rotate(180deg)',
+              }}
             />
           )}
-          <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#f1de97', whiteSpace: 'nowrap' }}>
+          <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#142a22', whiteSpace: 'nowrap' }}>
             Balsaneli Contabilidade
           </span>
         </div>

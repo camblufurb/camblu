@@ -64,6 +64,7 @@ export function buildGestaoAttendanceCsv(params: GestaoAttendanceExportParams): 
       'Cargo',
       'E-mail Vinculado',
       'Presenças (P)',
+      'Abonadas (Ab)',
       'Justificadas (J)',
       'Ausências (F)',
       'Total Reuniões',
@@ -80,6 +81,7 @@ export function buildGestaoAttendanceCsv(params: GestaoAttendanceExportParams): 
     const perMeetingCells = sortedMinutes.map((m) => {
       const att = m.attendance.find((a) => a.memberId === row.memberId);
       if (!att || att.status === 'ausente') return 'Ausente';
+      if (att.status === 'abonada') return 'Abonada';
       if (att.status === 'justificado') return 'Justificado';
       return 'Presente';
     });
@@ -90,6 +92,7 @@ export function buildGestaoAttendanceCsv(params: GestaoAttendanceExportParams): 
         row.cargo,
         row.email || '(não vinculado)',
         row.presentCount,
+        row.abonadaCount,
         row.justifiedCount,
         row.absentCount,
         row.totalMeetings,
@@ -240,13 +243,13 @@ export async function generateGestaoAttendancePdfBytes(
 
   // Table columns (total width = 753.89 pt)
   const cols = [
-    { key: 'name', label: 'Integrante', w: 158, align: 'left' as const },
-    { key: 'cargo', label: 'Cargo na Gestão', w: 150, align: 'left' as const },
-    { key: 'email', label: 'E-mail Vinculado', w: 162, align: 'left' as const },
-    { key: 'counts', label: 'P / J / F', w: 68, align: 'center' as const },
-    { key: 'freq', label: 'Freq.', w: 48, align: 'center' as const },
+    { key: 'name', label: 'Integrante', w: 154, align: 'left' as const },
+    { key: 'cargo', label: 'Cargo na Gestão', w: 144, align: 'left' as const },
+    { key: 'email', label: 'E-mail Vinculado', w: 158, align: 'left' as const },
+    { key: 'counts', label: 'P / Ab / J / F', w: 82, align: 'center' as const },
+    { key: 'freq', label: 'Freq.', w: 46, align: 'center' as const },
     { key: 'hours', label: 'Horas', w: 54, align: 'right' as const },
-    { key: 'status', label: 'Situação', w: CONTENT_W - (158 + 150 + 162 + 68 + 48 + 54), align: 'center' as const },
+    { key: 'status', label: 'Situação', w: CONTENT_W - (154 + 144 + 158 + 82 + 46 + 54), align: 'center' as const },
   ];
 
   const drawMemberTableHeader = () => {
@@ -295,7 +298,7 @@ export async function generateGestaoAttendancePdfBytes(
       name: row.name,
       cargo: row.cargo,
       email: row.email || '(não vinculado)',
-      counts: `${row.presentCount} / ${row.justifiedCount} / ${row.absentCount}`,
+      counts: `${row.presentCount} / ${row.abonadaCount} / ${row.justifiedCount} / ${row.absentCount}`,
       freq: `${row.effectivePercent}%`,
       hours: `${row.totalHours}h`,
       status: row.eligible ? 'Elegível' : row.hasEmail ? 'Abaixo mín.' : 'Sem e-mail',
@@ -341,10 +344,11 @@ export async function generateGestaoAttendancePdfBytes(
     for (const m of sortedMinutes) {
       ensureSpace(16);
       const pres = m.attendance.filter((a) => a.status === 'presente').length;
+      const abon = m.attendance.filter((a) => a.status === 'abonada').length;
       const just = m.attendance.filter((a) => a.status === 'justificado').length;
       const abs = m.attendance.filter((a) => a.status === 'ausente').length;
       const line = fitTextToWidth(
-        `Ata nº ${m.ataNumber} (${formatShortDatePtBr(m.meetingDate)} · ${MEETING_TYPE_LABELS[m.meetingType]}) — ${m.title} | Presentes: ${pres}, Justificados: ${just}, Ausentes: ${abs}`,
+        `Ata nº ${m.ataNumber} (${formatShortDatePtBr(m.meetingDate)} · ${MEETING_TYPE_LABELS[m.meetingType]}) — ${m.title} | Presentes: ${pres}, Abonadas: ${abon}, Justificados: ${just}, Ausentes: ${abs}`,
         fontRegular,
         9,
         CONTENT_W,

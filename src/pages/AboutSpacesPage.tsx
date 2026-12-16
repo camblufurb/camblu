@@ -107,50 +107,65 @@ export function AboutSpacesPage() {
     ];
   }, [currentTerm]);
 
-  const spaceSlides = SPACES_DATA.map((space, index) => ({
+  const spaceSlides = SPACES_DATA.map((space) => ({
     id: space.id,
     title: space.name,
     content: (
       <div
         style={{
-          minBlockSize: 'clamp(16rem, 30vw, 22rem)',
+          position: 'relative',
+          isolation: 'isolate',
+          overflow: 'hidden',
+          minBlockSize: 'clamp(19rem, 34vw, 25rem)',
           padding: 'clamp(1.25rem, 3vw, 2.5rem)',
-          background:
-            index === 0
-              ? 'linear-gradient(135deg, #0f3325, #1b563e)'
-              : index === 1
-                ? 'linear-gradient(135deg, #132a4f, #224b8f)'
-                : 'linear-gradient(135deg, #3c2f05, #69540c)',
+          backgroundColor: '#0f3325',
           color: '#ffffff',
           display: 'grid',
-          alignContent: 'space-between',
-          gap: '1rem',
+          alignContent: 'end',
+          gap: '1.25rem',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <span className="m3-label-large" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#edd16e' }}>
-            <Icon name={space.icon} size={18} />
-            {space.location}
-          </span>
-          <span className="m3-label-small" style={{ color: '#e8f1eb' }}>
-            {space.status}
-          </span>
-        </div>
+        {space.imageUrl && (
+          <img
+            src={space.imageUrl}
+            alt={`${space.name} — ${space.location}`}
+            loading="lazy"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              inlineSize: '100%',
+              blockSize: '100%',
+              objectFit: 'cover',
+              zIndex: -2,
+            }}
+          />
+        )}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: -1,
+            background:
+              'linear-gradient(180deg, rgb(7 27 19 / 0.18) 0%, rgb(7 27 19 / 0.42) 38%, rgb(7 27 19 / 0.9) 100%)',
+          }}
+        />
 
-        <div>
+        <div style={{ maxInlineSize: '46rem' }}>
           <h3 style={{ color: '#ffffff', marginBlockEnd: '0.5rem' }}>
             {space.name}
           </h3>
-          <p style={{ color: '#e8f1eb', marginBlockEnd: '0.85rem' }}>{space.description}</p>
+          <p style={{ color: '#eef5f0', marginBlockEnd: '0.85rem' }}>{space.description}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
             {space.highlights.map((h) => (
               <span
                 key={h}
                 style={{
                   fontSize: '0.82rem',
-                  padding: '0.28rem 0.7rem',
+                  padding: '0.3rem 0.75rem',
                   borderRadius: '9999px',
-                  background: 'rgb(255 255 255 / 0.14)',
+                  background: 'rgb(7 27 19 / 0.68)',
+                  border: '1px solid rgb(255 255 255 / 0.18)',
                 }}
               >
                 {h}
@@ -302,6 +317,68 @@ export function AboutSpacesPage() {
         </div>
 
         <M3Carousel label="Espaços físicos do CAMBLU" items={spaceSlides} />
+
+        <div className="grid-cards">
+          {[
+            {
+              src: '/photos/institucional/edificio-cristina.webp',
+              title: 'Edifício Cristina',
+              caption: 'Prédio onde ficam localizadas as salas de Convivência, Coworking e Descanso do CAMBLU.',
+            },
+            {
+              src: '/photos/institucional/cantinho-cafe-livros.webp',
+              title: 'Cantinho do Café & Acervo Médico',
+              caption: 'Livros e tratados doados por acadêmicos e docentes, além de espaço equipado com cafeteira.',
+            },
+            {
+              src: '/photos/home/secimed-auditorio.webp',
+              title: 'Eventos & Vida Acadêmica',
+              caption: 'Solenidades, simpósios científicos e encontros promovidos pelo Centro Acadêmico.',
+            },
+            {
+              src: '/photos/institucional/filantropia-comunidade.webp',
+              title: 'Filantropia na Comunidade',
+              caption: 'Ações sociais e oficinas educativas realizadas pelos acadêmicos em Blumenau.',
+            },
+            {
+              src: '/photos/institucional/filantropia-comunidade2.webp',
+              title: 'Extensão & Acolhimento',
+              caption: 'Atividades comunitárias e campanhas solidárias organizadas em parceria com a turma.',
+            },
+            {
+              src: '/photos/institucional/filantropia-natal.webp',
+              title: 'Natal Solidário CAMBLU',
+              caption: 'Arrecadação e entrega de doações em ações de fim de ano promovidas pelo Centro Acadêmico.',
+            },
+          ].map((photo) => (
+            <figure
+              key={photo.title}
+              className="m3-card"
+              style={{ margin: 0, padding: '0.85rem', display: 'grid', gap: '0.65rem', alignContent: 'start' }}
+            >
+              <div
+                style={{
+                  aspectRatio: '16 / 10',
+                  borderRadius: 'var(--md-sys-shape-corner-md)',
+                  overflow: 'hidden',
+                }}
+              >
+                <img
+                  src={photo.src}
+                  alt={photo.title}
+                  loading="lazy"
+                  style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              </div>
+              <div style={{ display: 'grid', gap: '0.2rem' }}>
+                <strong style={{ fontSize: '0.96rem' }}>{photo.title}</strong>
+                <figcaption className="text-muted" style={{ fontSize: '0.84rem' }}>
+                  {photo.caption}
+                </figcaption>
+              </div>
+            </figure>
+          ))}
+        </div>
       </div>
 
       {/* Objetivos Estatutários + CTA */}

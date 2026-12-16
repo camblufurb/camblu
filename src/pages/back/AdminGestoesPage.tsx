@@ -1,20 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import { ImageCropper1x1 } from '../../components/admin/ImageCropper1x1';
 import { SignatureInputField } from '../../components/admin/SignatureInputField';
+import {
+  GestaoBulkUpdateDialog,
+  type BulkGestaoApplyRow,
+} from '../../components/admin/gestoes/GestaoBulkUpdateDialog';
+import { GestaoPermissionsSection } from '../../components/admin/gestoes/GestaoPermissionsSection';
 import { M3_SHAPE_ROTATION } from '../../components/ExpressiveShapeFrame';
 import { M3Dialog } from '../../components/M3Dialog';
+import { M3Switch } from '../../components/M3Switch';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { GESTAO_CARGO_OPTIONS, GESTOES_SEED } from '../../data/gestoes';
-import { db, isFirebaseConfigured } from '../../lib/firebase';
+import {
+  listBoardDirectors,
+  revokePreviousGestaoDirectors,
+  saveBoardDirector,
+  updateBoardDirectorPermissions,
+} from '../../lib/directorsService';
+import { ADMIN_EMAIL, db, isFirebaseConfigured } from '../../lib/firebase';
 import { sortGestaoTermsDesc } from '../../lib/gestoes';
 import { logError, logInfo } from '../../lib/logger';
 import { persistAdminSignatureDataUrl } from '../../lib/signatureImageUtils';
 import { persistPublicImageDataUrl } from '../../lib/storageUpload';
+import { digitsOnly, formatCpf, isValidCpf, isValidEmailStrict } from '../../lib/validators';
 import type {
+  BoardDirector,
   GestaoCargo,
   GestaoMember,
   GestaoMemberPrivateInfo,
@@ -35,12 +49,13 @@ function pickRandomShape(): M3ShapeVariant {
 }
 
 /**
- * Bulk member management for student administrations featuring a top creator card,
- * dropdown term selector, dotted '+' first-slot popup creator, and per-member popup editing.
+ * Unified student administration & board permissions management (`/back/gestoes`):
+ * term creation (automatically revoking previous term access), bulk member import/update,
+ * per-member popup editing (photo, email, CPF, signature), and M3 Switches for `/back` & CAMBLU Mulher.
  */
 export function AdminGestoesPage() {
   const { gestoes, gestaoPrivateMeta, saveGestao, saveGestaoPrivateMeta } = useAppData();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isPrimaryAdmin } = useAuth();
   const { notify } = useToast();
   const seededOnceRef = useRef(false);
 
@@ -49,7 +64,30 @@ export function AdminGestoesPage() {
 
   const [newTermYear, setNewTermYear] = useState(2027);
   const [newTermChapa, setNewTermChapa] = useState('');
-  const [syncingSeeds, setSyncingSeeds] = useState(false);
+  const [creatingTerm, setCreatingTerm] = useState(false);
+
+  // Unified board directors & permissions state
+  const [primaryEmail, setPrimaryEmail] = useState(ADMIN_EMAIL);
+  const [directors, setDirectors] = useState<BoardDirector[]>([]);
+  const [loadingDirectors, setLoadingDirectors] = useState(true);
+  const [busyEmail, setBusyEmail] = useState<string | null>(null);
+
+  const loadDirectors = useCallback(async () => {
+    setLoadingDirectors(true);
+    try {
+      const res = await listBoardDirectors();
+      setPrimaryEmail(res.primaryAdminEmail);
+      setDirectors(res.directors);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Falha ao carregar permissões da diretoria.', 'error');
+    } finally {
+      setLoadingDirectors(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    void loadDirectors();
+  }, [loadDirectors]);
 
   // Garante no Firestore a presença das gestões oficiais 2024 e 2026 mesmo após criação de novas chapas
   useEffect(() => {
@@ -74,6 +112,9 @@ export function AdminGestoesPage() {
     })();
   }, [isAdmin, saveGestao]);
 
+  // Bulk update dialog state
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
+
   // Popup modal state for adding or editing a member
   const [modalOpen, setModalOpen] = useState(false);
   const [savingMember, setSavingMember] = useState(false);
@@ -84,11 +125,115 @@ export function AdminGestoesPage() {
   const [memberShape, setMemberShape] = useState<M3ShapeVariant>(() => pickRandomShape());
   const [memberPhoto, setMemberPhoto] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
+  const [memberCpf, setMemberCpf] = useState('');
   const [memberSignature, setMemberSignature] = useState('');
 
   const activeGestao =
     (selectedGestaoId ? sortedGestoes.find((g) => g.id === selectedGestaoId) : undefined) || sortedGestoes[0];
   const activePrivateMeta = activeGestao ? gestaoPrivateMeta[activeGestao.id] : undefined;
+
+  const directorsByEmail = useMemo(() => {
+    const map = new Map<string, BoardDirector>();
+    for (const d of directors) {
+      map.set(d.email.trim().toLowerCase(), d);
+    }
+    return map;
+  }, [directors]);
+
+  const matchedTermEmails = useMemo(() => {
+    const set = new Set<string>();
+    if (!activeGestao) return set;
+    for (const member of activeGestao.members) {
+      const em = (activePrivateMeta?.membersMeta?.[member.id]?.email || '').trim().toLowerCase();
+      if (em) set.add(em);
+    }
+    return set;
+  }, [activeGestao, activePrivateMeta]);
+
+  const upsertDirectorLocal = (saved: BoardDirector) => {
+    setDirectors((prev) => {
+      const exists = prev.some((d) => d.email === saved.email);
+      const next = exists ? prev.map((d) => (d.email === saved.email ? saved : d)) : [...prev, saved];
+      return next.sort((a, b) => a.email.localeCompare(b.email));
+    });
+  };
+
+  const handleToggleDirectorField = async (
+    director: BoardDirector,
+    field: 'active' | 'cambluMulherAccess',
+  ) => {
+    setBusyEmail(director.email);
+    try {
+      const patch =
+        field === 'cambluMulherAccess' && !director.active
+          ? { active: true, cambluMulherAccess: true }
+          : { [field]: !director[field] };
+      const updated = await updateBoardDirectorPermissions(director.email, patch);
+      upsertDirectorLocal(updated);
+      if (field === 'active') {
+        notify(
+          updated.active
+            ? `Acesso ao painel /back liberado para ${updated.name}.`
+            : `Acesso ao painel /back revogado para ${updated.name}.`,
+          'info',
+        );
+      } else {
+        notify(
+          updated.cambluMulherAccess
+            ? `Acesso ao CAMBLU Mulher liberado para ${updated.name}.`
+            : `Acesso ao CAMBLU Mulher revogado para ${updated.name}.`,
+          'info',
+        );
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Falha ao atualizar permissões.', 'error');
+    } finally {
+      setBusyEmail(null);
+    }
+  };
+
+  const handleToggleMemberAccessSwitch = async (
+    member: GestaoMember,
+    emailLower: string,
+    field: 'active' | 'cambluMulherAccess',
+  ) => {
+    if (!isPrimaryAdmin) return;
+    if (!isValidEmailStrict(emailLower)) {
+      notify('Vincule um e-mail Google válido no cadastro do integrante antes de liberar acesso.', 'info');
+      return;
+    }
+    if (emailLower === primaryEmail.toLowerCase()) {
+      notify(`A conta ${primaryEmail} já possui acesso total permanente.`, 'info');
+      return;
+    }
+
+    const existing = directorsByEmail.get(emailLower);
+    if (existing) {
+      await handleToggleDirectorField(existing, field);
+      return;
+    }
+
+    setBusyEmail(emailLower);
+    try {
+      const saved = await saveBoardDirector({
+        email: emailLower,
+        name: member.name,
+        cargo: member.cargo,
+        active: true,
+        cambluMulherAccess: field === 'cambluMulherAccess',
+      });
+      upsertDirectorLocal(saved);
+      notify(
+        saved.cambluMulherAccess
+          ? `Acesso ao /back e CAMBLU Mulher liberado para ${member.name}!`
+          : `Acesso ao /back liberado para ${member.name}!`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Não foi possível liberar o acesso.', 'error');
+    } finally {
+      setBusyEmail(null);
+    }
+  };
 
   const openAddPopup = () => {
     setEditingMemberId(null);
@@ -98,6 +243,7 @@ export function AdminGestoesPage() {
     setMemberShape(pickRandomShape());
     setMemberPhoto('');
     setMemberEmail('');
+    setMemberCpf('');
     setMemberSignature('');
     setModalOpen(true);
   };
@@ -111,6 +257,7 @@ export function AdminGestoesPage() {
     setMemberShape(member.shape);
     setMemberPhoto(member.photoUrl);
     setMemberEmail(priv?.email || '');
+    setMemberCpf(priv?.cpf ? formatCpf(priv.cpf) : '');
     setMemberSignature(priv?.signatureUrl || '');
     setModalOpen(true);
   };
@@ -120,8 +267,14 @@ export function AdminGestoesPage() {
     if (!activeGestao || !memberName.trim() || savingMember) return;
 
     const cleanEmail = memberEmail.trim().toLowerCase();
-    if (cleanEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
-      notify('Informe um endereço de e-mail válido para vincular os certificados do integrante.', 'error');
+    if (cleanEmail && !isValidEmailStrict(cleanEmail)) {
+      notify('Informe um endereço de e-mail válido para vincular certificados e permissões.', 'error');
+      return;
+    }
+
+    const cleanCpf = digitsOnly(memberCpf);
+    if (cleanCpf && !isValidCpf(cleanCpf)) {
+      notify('O CPF informado é inválido. Verifique os 11 dígitos ou deixe em branco.', 'error');
       return;
     }
 
@@ -158,10 +311,11 @@ export function AdminGestoesPage() {
         ...(activePrivateMeta?.membersMeta || {}),
       };
 
-      if (cleanEmail || persistedSig.signatureUrl) {
+      if (cleanEmail || cleanCpf || persistedSig.signatureUrl) {
         nextMembersMeta[resolvedMemberId] = {
           memberId: resolvedMemberId,
           ...(cleanEmail ? { email: cleanEmail } : {}),
+          ...(cleanCpf ? { cpf: cleanCpf } : {}),
           ...(persistedSig.signatureUrl ? { signatureUrl: persistedSig.signatureUrl } : {}),
           ...(persistedSig.signatureStoragePath
             ? { signatureStoragePath: persistedSig.signatureStoragePath }
@@ -193,7 +347,7 @@ export function AdminGestoesPage() {
       setModalOpen(false);
       notify(
         editingMemberId
-          ? 'Integrante, e-mail e assinatura atualizados na gestão!'
+          ? 'Integrante, e-mail, CPF e assinatura atualizados na gestão!'
           : 'Integrante adicionado à gestão!',
       );
     } catch (err) {
@@ -201,6 +355,85 @@ export function AdminGestoesPage() {
     } finally {
       setSavingMember(false);
     }
+  };
+
+  const handleApplyBulkUpdate = async (rows: BulkGestaoApplyRow[]) => {
+    if (!activeGestao) return;
+    const nowIso = new Date().toISOString();
+    const nextMembers = [...activeGestao.members];
+    const nextMembersMeta: Record<string, GestaoMemberPrivateInfo> = {
+      ...(activePrivateMeta?.membersMeta || {}),
+    };
+
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    rows.forEach((row, idx) => {
+      const cleanName = row.name.trim();
+      const cleanEmail = row.email.trim().toLowerCase();
+      const cleanCpf = digitsOnly(row.cpf).slice(0, 11);
+      if (!cleanName) return;
+
+      if (row.matchedMemberId) {
+        const targetIdx = nextMembers.findIndex((m) => m.id === row.matchedMemberId);
+        if (targetIdx !== -1) {
+          const prev = nextMembers[targetIdx];
+          nextMembers[targetIdx] = {
+            ...prev,
+            name: cleanName,
+            cargo: row.cargo || prev.cargo,
+          };
+          const prevPriv = nextMembersMeta[prev.id];
+          nextMembersMeta[prev.id] = {
+            ...(prevPriv || {}),
+            memberId: prev.id,
+            ...(cleanEmail ? { email: cleanEmail } : prevPriv?.email ? { email: prevPriv.email } : {}),
+            ...(cleanCpf ? { cpf: cleanCpf } : prevPriv?.cpf ? { cpf: prevPriv.cpf } : {}),
+            updatedAt: nowIso,
+          };
+          updatedCount += 1;
+          return;
+        }
+      }
+
+      const newId = `gm-${Date.now().toString(36)}-${idx.toString(36)}`;
+      nextMembers.push({
+        id: newId,
+        name: cleanName,
+        cargo: row.cargo || 'Diretoria de Eventos',
+        photoUrl: buildInitialAvatarSvg(cleanName),
+        shape: pickRandomShape(),
+      });
+      if (cleanEmail || cleanCpf) {
+        nextMembersMeta[newId] = {
+          memberId: newId,
+          ...(cleanEmail ? { email: cleanEmail } : {}),
+          ...(cleanCpf ? { cpf: cleanCpf } : {}),
+          updatedAt: nowIso,
+        };
+      }
+      addedCount += 1;
+    });
+
+    const nextPrivateDoc: GestaoPrivateMeta = {
+      id: activeGestao.id,
+      gestaoId: activeGestao.id,
+      hoursPerMeeting: activePrivateMeta?.hoursPerMeeting ?? 2,
+      countJustifiedHours: activePrivateMeta?.countJustifiedHours ?? false,
+      minAttendancePercent: activePrivateMeta?.minAttendancePercent ?? 75,
+      membersMeta: nextMembersMeta,
+      ...(activePrivateMeta?.certificatesIssuedAt
+        ? { certificatesIssuedAt: activePrivateMeta.certificatesIssuedAt }
+        : {}),
+      updatedAt: nowIso,
+    };
+
+    await Promise.all([
+      saveGestao({ ...activeGestao, members: nextMembers }),
+      saveGestaoPrivateMeta(nextPrivateDoc),
+    ]);
+
+    notify(`Atualização em massa concluída: ${addedCount} adicionado(s) e ${updatedCount} atualizado(s)!`);
   };
 
   const handleRemoveMember = async (memberId: string) => {
@@ -243,7 +476,8 @@ export function AdminGestoesPage() {
   };
 
   const handleCreateTerm = async () => {
-    if (!newTermChapa.trim()) return;
+    if (!newTermChapa.trim() || creatingTerm) return;
+    setCreatingTerm(true);
     const term: GestaoTerm = {
       id: `gestao-${newTermYear}-${Date.now().toString(36)}`,
       year: newTermYear,
@@ -255,38 +489,59 @@ export function AdminGestoesPage() {
       await saveGestao(term);
       setSelectedGestaoId(term.id);
       setNewTermChapa('');
-      notify(`Gestão ${term.chapaName} (${newTermYear}) criada!`);
+
+      if (isPrimaryAdmin) {
+        try {
+          const revokeRes = await revokePreviousGestaoDirectors(term.id);
+          if (revokeRes.revokedCount > 0) {
+            const revokedSet = new Set(revokeRes.revokedEmails.map((e) => e.toLowerCase()));
+            setDirectors((prev) =>
+              prev.map((d) =>
+                revokedSet.has(d.email.toLowerCase())
+                  ? { ...d, active: false, cambluMulherAccess: false }
+                  : d,
+              ),
+            );
+            notify(
+              `Gestão ${term.chapaName} (${newTermYear}) criada! Acesso de ${revokeRes.revokedCount} integrante(s) da gestão passada revogado automaticamente.`,
+            );
+          } else {
+            notify(`Gestão ${term.chapaName} (${newTermYear}) criada!`);
+          }
+        } catch (revokeErr) {
+          notify(
+            `Gestão criada, mas não foi possível revogar automaticamente os acessos antigos: ${
+              revokeErr instanceof Error ? revokeErr.message : 'erro inesperado'
+            }`,
+            'info',
+          );
+        }
+      } else {
+        notify(`Gestão ${term.chapaName} (${newTermYear}) criada!`);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao criar gestão.', 'error');
-    }
-  };
-
-  const handleSyncOfficialSeeds = async () => {
-    if (syncingSeeds) return;
-    setSyncingSeeds(true);
-    try {
-      for (const term of GESTOES_SEED) {
-        await saveGestao(term);
-      }
-      notify('Gestões 2024 e 2026 sincronizadas a partir dos dados oficiais do camblu.org!');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Erro ao sincronizar gestões no Firestore.', 'error');
     } finally {
-      setSyncingSeeds(false);
+      setCreatingTerm(false);
     }
   };
 
   return (
     <div className="m3-motion-panel" style={{ display: 'grid', gap: '1.5rem' }}>
       <header style={{ display: 'grid', gap: '0.35rem' }}>
-        <h1>Gestões (Edição em Lote)</h1>
+        <h1>Gestões, Membros &amp; Permissões (/back)</h1>
         <p className="text-muted">
-          Crie uma nova gestão no topo ou selecione uma gestão abaixo para editar os integrantes no popup (+).
+          Cadastre novas chapas (revogando automaticamente o acesso da gestão anterior), atualize integrantes em massa e controle individualmente o acesso ao <strong>/back</strong> e ao <strong>CAMBLU Mulher</strong>.
         </p>
       </header>
 
       <article className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
-        <h2>Adicionar Nova Gestão</h2>
+        <div style={{ display: 'grid', gap: '0.2rem' }}>
+          <h2 style={{ margin: 0 }}>Adicionar Nova Gestão</h2>
+          <p className="text-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
+            Ao cadastrar uma nova gestão, todos os acessos individuais da gestão passada ao <code>/back</code> e ao <strong>CAMBLU Mulher</strong> são revogados automaticamente.
+          </p>
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'end' }}>
           <div className="m3-field">
             <label htmlFor="term-yr">Novo ano</label>
@@ -309,9 +564,14 @@ export function AdminGestoesPage() {
               onChange={(e) => setNewTermChapa(e.target.value)}
             />
           </div>
-          <button type="button" className="m3-btn m3-btn--filled" onClick={handleCreateTerm}>
+          <button
+            type="button"
+            className="minutes-btn-blue-25d"
+            disabled={creatingTerm || !newTermChapa.trim()}
+            onClick={() => void handleCreateTerm()}
+          >
             <Icon name="add_circle" size={18} />
-            <span>Criar Gestão</span>
+            <span>{creatingTerm ? 'Criando gestão...' : 'Criar Gestão'}</span>
           </button>
         </div>
       </article>
@@ -319,7 +579,7 @@ export function AdminGestoesPage() {
       <article className="m3-card" style={{ display: 'grid', gap: '1.25rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
           <h2>Gestão Selecionada</h2>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
             <select
               className="m3-select"
               style={{ inlineSize: 'auto', minInlineSize: 'min(100%, 16rem)' }}
@@ -333,16 +593,18 @@ export function AdminGestoesPage() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="m3-btn m3-btn--outlined"
-              onClick={handleSyncOfficialSeeds}
-              disabled={syncingSeeds}
-              title="Importar/atualizar Gestões 2024 e 2026 do camblu.org no Firestore"
-            >
-              <Icon name="sync" size={18} />
-              <span>{syncingSeeds ? 'Sincronizando...' : 'Importar 2024 e 2026'}</span>
-            </button>
+
+            {activeGestao && (
+              <button
+                type="button"
+                className="minutes-btn-blue-25d"
+                style={{ minBlockSize: '40px', paddingInline: '1rem' }}
+                onClick={() => setBulkDialogOpen(true)}
+              >
+                <Icon name="group_add" size={18} />
+                <span>Atualizar em Massa</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -385,62 +647,167 @@ export function AdminGestoesPage() {
 
             {activeGestao.members.map((member) => {
               const priv = activePrivateMeta?.membersMeta?.[member.id];
-              const hasEmail = Boolean(priv?.email);
+              const cleanEmail = (priv?.email || '').trim().toLowerCase();
+              const hasEmail = Boolean(cleanEmail);
+              const hasCpf = Boolean(priv?.cpf);
               const hasSignature = Boolean(priv?.signatureUrl || priv?.signatureStoragePath);
+              const director = cleanEmail ? directorsByEmail.get(cleanEmail) : undefined;
+              const isBackActive = Boolean(director?.active);
+              const isMulherActive = Boolean(director?.active && director?.cambluMulherAccess);
+              const isBusy = Boolean(cleanEmail && busyEmail === cleanEmail);
+
               return (
-                <button
+                <div
                   key={member.id}
-                  type="button"
-                  onClick={() => openEditPopup(member)}
-                  className="m3-card m3-card--interactive"
+                  className="m3-card"
                   style={{
                     display: 'grid',
-                    placeItems: 'center',
-                    gap: '0.55rem',
-                    padding: '1.15rem 0.9rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
+                    gap: '0.75rem',
+                    padding: '1.05rem 0.95rem',
+                    alignContent: 'space-between',
                   }}
                 >
-                  <img
-                    src={member.photoUrl}
-                    alt={member.name}
+                  <button
+                    type="button"
+                    onClick={() => openEditPopup(member)}
                     style={{
-                      inlineSize: '4.5rem',
-                      blockSize: '4.5rem',
-                      borderRadius: '9999px',
-                      objectFit: 'cover',
-                      border: '2px solid var(--md-sys-color-outline-variant)',
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      display: 'grid',
+                      placeItems: 'center',
+                      gap: '0.5rem',
+                      cursor: 'pointer',
+                      textAlign: 'center',
                     }}
-                  />
-                  <div style={{ display: 'grid', gap: '0.25rem' }}>
-                    <strong style={{ fontSize: '0.96rem' }}>{member.name}</strong>
-                    <span className="m3-badge" style={{ justifySelf: 'center' }}>{member.cargo}</span>
-                    <div style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
-                      <span
-                        className={`m3-badge ${hasEmail ? 'm3-badge--success' : ''}`}
-                        title={hasEmail ? `E-mail vinculado: ${priv?.email}` : 'Sem e-mail vinculado para certificado'}
-                        style={{ fontSize: '0.7rem', padding: '0.16rem 0.5rem', opacity: hasEmail ? 1 : 0.65 }}
+                    title="Clique para editar dados, CPF, foto e assinatura"
+                  >
+                    <img
+                      src={member.photoUrl}
+                      alt={member.name}
+                      style={{
+                        inlineSize: '4.5rem',
+                        blockSize: '4.5rem',
+                        borderRadius: '9999px',
+                        objectFit: 'cover',
+                        border: '2px solid var(--md-sys-color-outline-variant)',
+                      }}
+                    />
+                    <div style={{ display: 'grid', gap: '0.25rem' }}>
+                      <strong style={{ fontSize: '0.96rem', color: 'var(--md-sys-color-on-surface)' }}>
+                        {member.name}
+                      </strong>
+                      <span className="m3-badge" style={{ justifySelf: 'center' }}>{member.cargo}</span>
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
+                          gap: '0.28rem',
+                          marginBlockStart: '0.15rem',
+                        }}
                       >
-                        <Icon name="mail" size={13} />
-                        <span>{hasEmail ? 'E-mail' : 'Sem e-mail'}</span>
-                      </span>
-                      <span
-                        className={`m3-badge ${hasSignature ? 'm3-badge--blue' : ''}`}
-                        title={hasSignature ? 'Assinatura cadastrada para atas' : 'Sem assinatura cadastrada'}
-                        style={{ fontSize: '0.7rem', padding: '0.16rem 0.5rem', opacity: hasSignature ? 1 : 0.65 }}
-                      >
-                        <Icon name="draw" size={13} />
-                        <span>{hasSignature ? 'Assinatura' : 'Sem assinatura'}</span>
-                      </span>
+                        <span
+                          className={`m3-badge ${hasEmail ? 'm3-badge--success' : ''}`}
+                          title={hasEmail ? `E-mail: ${cleanEmail}` : 'Sem e-mail vinculado'}
+                          style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem', opacity: hasEmail ? 1 : 0.65 }}
+                        >
+                          <Icon name="mail" size={12} />
+                          <span>{hasEmail ? 'E-mail' : 'Sem e-mail'}</span>
+                        </span>
+                        <span
+                          className={`m3-badge ${hasCpf ? 'm3-badge--success' : ''}`}
+                          title={hasCpf ? `CPF: ${formatCpf(priv?.cpf || '')}` : 'CPF não cadastrado'}
+                          style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem', opacity: hasCpf ? 1 : 0.65 }}
+                        >
+                          <Icon name="badge" size={12} />
+                          <span>{hasCpf ? 'CPF' : 'Sem CPF'}</span>
+                        </span>
+                        <span
+                          className={`m3-badge ${hasSignature ? 'm3-badge--blue' : ''}`}
+                          title={hasSignature ? 'Assinatura cadastrada para atas' : 'Sem assinatura cadastrada'}
+                          style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem', opacity: hasSignature ? 1 : 0.65 }}
+                        >
+                          <Icon name="draw" size={12} />
+                          <span>{hasSignature ? 'Assinatura' : 'Sem ass.'}</span>
+                        </span>
+                      </div>
                     </div>
+                  </button>
+
+                  {/* Switches M3 para acesso ao /back e CAMBLU Mulher */}
+                  <div
+                    className="m3-card m3-card--tonal"
+                    style={{
+                      padding: '0.65rem 0.75rem',
+                      display: 'grid',
+                      gap: '0.5rem',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Icon name="admin_panel_settings" size={15} />
+                        <span>Acesso /back</span>
+                      </span>
+                      <M3Switch
+                        checked={isBackActive}
+                        disabled={!isPrimaryAdmin || !hasEmail || isBusy}
+                        ariaLabel={`Liberar acesso ao /back para ${member.name}`}
+                        onChange={() => void handleToggleMemberAccessSwitch(member, cleanEmail, 'active')}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Icon name="shield_with_heart" size={15} />
+                        <span>CAMBLU Mulher</span>
+                      </span>
+                      <M3Switch
+                        checked={isMulherActive}
+                        disabled={!isPrimaryAdmin || !hasEmail || isBusy}
+                        tone="rose"
+                        ariaLabel={`Liberar acesso ao CAMBLU Mulher para ${member.name}`}
+                        onChange={() => void handleToggleMemberAccessSwitch(member, cleanEmail, 'cambluMulherAccess')}
+                      />
+                    </div>
+
+                    {!hasEmail && (
+                      <span className="text-muted" style={{ fontSize: '0.72rem', textAlign: 'center' }}>
+                        Vincule um e-mail Google para liberar acessos
+                      </span>
+                    )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
         )}
       </article>
+
+      {/* Seção Unificada de Permissões da Diretoria, Contas Extras e Índice de CPF */}
+      <GestaoPermissionsSection
+        primaryEmail={primaryEmail}
+        directors={directors}
+        loadingDirectors={loadingDirectors}
+        busyEmail={busyEmail}
+        matchedTermEmails={matchedTermEmails}
+        onRefresh={loadDirectors}
+        onDirectorSaved={upsertDirectorLocal}
+        onTogglePermission={handleToggleDirectorField}
+        onDirectorRemoved={(removedEmail) =>
+          setDirectors((prev) => prev.filter((d) => d.email !== removedEmail))
+        }
+      />
+
+      {/* Popup Atualizar em Massa */}
+      <GestaoBulkUpdateDialog
+        open={bulkDialogOpen}
+        onClose={() => setBulkDialogOpen(false)}
+        activeGestao={activeGestao}
+        activePrivateMeta={activePrivateMeta}
+        onApplyBulk={handleApplyBulkUpdate}
+      />
 
       {/* Popup Adicionar / Editar Membro */}
       <M3Dialog
@@ -491,19 +858,31 @@ export function AdminGestoesPage() {
             </div>
           </div>
 
-          <div className="m3-field">
-            <label htmlFor="gm-email">E-mail vinculado na plataforma (para recebimento automático de certificados)</label>
-            <input
-              id="gm-email"
-              type="email"
-              className="m3-input"
-              placeholder="Ex.: academico@furb.br ou conta Google usada no portal CAMBLU"
-              value={memberEmail}
-              onChange={(e) => setMemberEmail(e.target.value)}
-            />
-            <span className="m3-field-hint">
-              Visível apenas no /back. Os certificados de fim de gestão baseados na presença nas reuniões ficarão disponíveis em /certificados para este e-mail.
-            </span>
+          <div className="grid-two">
+            <div className="m3-field">
+              <label htmlFor="gm-email">E-mail Google vinculado (certificados e /back)</label>
+              <input
+                id="gm-email"
+                type="email"
+                className="m3-input"
+                placeholder="Ex.: nome@gmail.com"
+                value={memberEmail}
+                onChange={(e) => setMemberEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="m3-field">
+              <label htmlFor="gm-cpf">CPF (opcional — uso interno / certificados)</label>
+              <input
+                id="gm-cpf"
+                type="text"
+                inputMode="numeric"
+                className="m3-input"
+                placeholder="000.000.000-00"
+                value={memberCpf}
+                onChange={(e) => setMemberCpf(formatCpf(e.target.value))}
+              />
+            </div>
           </div>
 
           <SignatureInputField

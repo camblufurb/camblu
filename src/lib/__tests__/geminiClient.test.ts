@@ -3,6 +3,14 @@ import { callGeminiGenerateContent, resolveVertexModelCandidates } from '../../.
 
 describe('geminiClient (Vertex AI Postpaid ADC + fallback)', () => {
   it('resolves Vertex AI model candidate aliases accurately', () => {
+    expect(resolveVertexModelCandidates('gemini-3.5-flash-lite')).toEqual([
+      'gemini-3.5-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-3.1-flash-lite',
+      'gemini-3.1-flash-lite-preview',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+    ]);
     expect(resolveVertexModelCandidates('gemini-flash-lite-latest')).toEqual([
       'gemini-flash-lite-latest',
       'gemini-3.1-flash-lite',

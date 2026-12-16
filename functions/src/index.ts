@@ -724,15 +724,24 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'camblu-api' });
 });
 
-app.use('/api', createGovernanceRouter({ db, authAdmin, verifyBearerToken }));
-app.use('/api', createProfileRouter({ db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl }));
-
 function getServerGeminiAuth(): GeminiAuthInput {
   return {
     mode: 'vertex-adc',
     projectId: process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'camblu',
   };
 }
+
+app.use(
+  '/api',
+  createGovernanceRouter({
+    db,
+    authAdmin,
+    verifyBearerToken,
+    enforceRateLimit,
+    getServerGeminiAuth,
+  }),
+);
+app.use('/api', createProfileRouter({ db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl }));
 
 app.use(
   '/api',

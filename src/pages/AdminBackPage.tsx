@@ -2,12 +2,12 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AdminEventShell } from '../components/admin/AdminEventShell';
 import { AdminShell } from '../components/admin/AdminShell';
+import { M3LoadingIndicator } from '../components/M3LoadingIndicator';
 
 const AdminAnaisPage = lazy(() => import('./back/AdminAnaisPage').then((m) => ({ default: m.AdminAnaisPage })));
 const AdminClubPage = lazy(() => import('./back/AdminClubPage').then((m) => ({ default: m.AdminClubPage })));
 const AdminDashboardPage = lazy(() => import('./back/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
 const AdminDemandsPage = lazy(() => import('./back/AdminDemandsPage').then((m) => ({ default: m.AdminDemandsPage })));
-const AdminDirectorsPage = lazy(() => import('./back/AdminDirectorsPage').then((m) => ({ default: m.AdminDirectorsPage })));
 const AdminEditaisPage = lazy(() => import('./back/AdminEditaisPage').then((m) => ({ default: m.AdminEditaisPage })));
 const AdminEventCertificatesPage = lazy(() =>
   import('./back/AdminEventCertificatesPage').then((m) => ({ default: m.AdminEventCertificatesPage })),
@@ -59,8 +59,13 @@ export function AdminBackPage() {
   return (
     <Suspense
       fallback={
-        <div className="m3-card" aria-busy="true">
-          Carregando painel...
+        <div
+          className="m3-card"
+          aria-busy="true"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}
+        >
+          <M3LoadingIndicator contained size="42px" decorative />
+          <span>Carregando painel...</span>
         </div>
       }
     >
@@ -92,7 +97,7 @@ export function AdminBackPage() {
           <Route path="anais" element={<AdminAnaisPage />} />
           <Route path="ligas" element={<AdminLigasPage />} />
           <Route path="demandas" element={<AdminDemandsPage />} />
-          <Route path="diretoria" element={<AdminDirectorsPage />} />
+          <Route path="diretoria" element={<Navigate to="/back/gestoes" replace />} />
           <Route path="*" element={<Navigate to="/back" replace />} />
         </Route>
       </Routes>

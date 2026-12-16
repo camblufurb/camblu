@@ -1,6 +1,13 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { Auth, DecodedIdToken } from 'firebase-admin/auth';
 import { Router, type Request, type Response } from 'express';
+import type { GeminiAuthInput } from './geminiClient.js';
+import {
+  buildDeterministicBulkValidation,
+  validateBulkGestaoExtractionWithAi,
+  type BulkGestaoExistingMember,
+  type BulkGestaoMemberDraft,
+} from './gestaoBulkValidator.js';
 import { digitsOnlyServer, isValidCpfServer, isValidEmailStrict } from './securityHelpers.js';
 
 export const PRIMARY_ADMIN_EMAIL = 'camblufurb@gmail.com';
@@ -169,8 +176,10 @@ export function createGovernanceRouter(deps: {
   db: Firestore;
   authAdmin: Auth;
   verifyBearerToken: (req: Request) => Promise<DecodedIdToken | null>;
+  enforceRateLimit?: (bucketKey: string, maxRequests: number, windowMs: number) => Promise<boolean>;
+  getServerGeminiAuth?: () => GeminiAuthInput;
 }): Router {
-  const { db, authAdmin, verifyBearerToken } = deps;
+  const { db, authAdmin, verifyBearerToken, enforceRateLimit, getServerGeminiAuth } = deps;
   const router = Router();
 
   // Syncs custom claims on client login / refresh so Storage & Firestore rules reflect director status immediately
@@ -449,6 +458,147 @@ export function createGovernanceRouter(deps: {
         message: (err as Error)?.message,
       });
       res.status(500).json({ error: 'Não foi possível remover o diretor.' });
+    }
+  });
+
+  // Automatically revokes /back and CAMBLU Mulher access for past management directors when a new term is created
+  router.post('/admin/directors/revoke-previous', async (req: Request, res: Response) => {
+    const decoded = await verifyBearerToken(req);
+    const access = await resolveAdminAccess(db, decoded);
+    if (!access.isPrimaryAdmin) {
+      res.status(403).json({
+        error: `Apenas a conta institucional principal (${PRIMARY_ADMIN_EMAIL}) pode revogar acessos da gestão anterior.`,
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      newGestaoId?: string;
+      keepEmails?: string[];
+    };
+    const keepSet = new Set(
+      (Array.isArray(body.keepEmails) ? body.keepEmails : [])
+        .map((e) => sanitizeDirectorText(e, 160).toLowerCase())
+        .filter((e) => isValidEmailStrict(e)),
+    );
+    keepSet.add(PRIMARY_ADMIN_EMAIL);
+
+    try {
+      const snap = await db.collection('boardDirectors').get();
+      const nowIso = new Date().toISOString();
+      const revokedEmails: string[] = [];
+
+      for (const docSnap of snap.docs) {
+        const d = (docSnap.data() || {}) as Partial<BoardDirectorRecord>;
+        const emailLower = (d.email || docSnap.id).trim().toLowerCase();
+        if (!emailLower || keepSet.has(emailLower)) continue;
+        if (d.active !== true && !d.cambluMulherAccess) continue;
+
+        await docSnap.ref.set(
+          {
+            active: false,
+            cambluMulherAccess: false,
+            updatedAt: nowIso,
+            updatedByEmail: access.email,
+          },
+          { merge: true },
+        );
+
+        await syncDirectorAuthClaims(authAdmin, emailLower, {
+          isAdmin: false,
+          isPrimaryAdmin: false,
+          canAccessCambluMulher: false,
+        }).catch(() => undefined);
+
+        revokedEmails.push(emailLower);
+      }
+
+      res.json({
+        ok: true,
+        newGestaoId: sanitizeDirectorText(body.newGestaoId, 80),
+        revokedCount: revokedEmails.length,
+        revokedEmails,
+      });
+    } catch (err) {
+      console.error('[CAMBLU-API] Erro em POST /api/admin/directors/revoke-previous', {
+        message: (err as Error)?.message,
+      });
+      res.status(500).json({ error: 'Não foi possível revogar os acessos da gestão passada.' });
+    }
+  });
+
+  // Validates bulk-pasted management members ("Nome Completo, CPF, email") using gemini-3.5-flash-lite
+  router.post('/admin/gestoes/validate-bulk-extract', async (req: Request, res: Response) => {
+    const decoded = await verifyBearerToken(req);
+    const access = await resolveAdminAccess(db, decoded);
+    if (!access.isAdmin) {
+      res.status(403).json({ error: 'Apenas a diretoria autenticada pode validar cadastros em massa.' });
+      return;
+    }
+
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`gestaoBulkValidate_${decoded?.uid || 'admin'}`, 35, 10 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de validações atingido. Aguarde alguns instantes.' });
+        return;
+      }
+    }
+
+    const body = (req.body || {}) as {
+      rawText?: string;
+      draftEntries?: BulkGestaoMemberDraft[];
+      existingMembers?: BulkGestaoExistingMember[];
+    };
+
+    const rawText = String(body.rawText || '').trim().slice(0, 24000);
+    const draftEntries: BulkGestaoMemberDraft[] = Array.isArray(body.draftEntries)
+      ? body.draftEntries.slice(0, 120).map((item) => ({
+          name: sanitizeDirectorText(item?.name, 140),
+          cpf: digitsOnlyServer(item?.cpf),
+          email: sanitizeDirectorText(item?.email, 160).toLowerCase(),
+        }))
+      : [];
+    const existingMembers: BulkGestaoExistingMember[] = Array.isArray(body.existingMembers)
+      ? body.existingMembers.slice(0, 120).map((m) => ({
+          id: sanitizeDirectorText(m?.id, 80),
+          name: sanitizeDirectorText(m?.name, 140),
+          cargo: sanitizeDirectorText(m?.cargo, 100),
+          email: sanitizeDirectorText(m?.email, 160).toLowerCase(),
+          cpf: digitsOnlyServer(m?.cpf),
+        }))
+      : [];
+
+    if (!rawText && draftEntries.length === 0) {
+      res.status(400).json({ error: 'Cole as respostas dos membros antes de validar.' });
+      return;
+    }
+
+    if (!getServerGeminiAuth) {
+      res.json({
+        ok: true,
+        entries: buildDeterministicBulkValidation(draftEntries, existingMembers),
+        usedAi: false,
+      });
+      return;
+    }
+
+    try {
+      const result = await validateBulkGestaoExtractionWithAi({
+        rawText,
+        draftEntries,
+        existingMembers,
+        auth: getServerGeminiAuth(),
+      });
+      res.json({ ok: true, entries: result.entries, usedAi: result.usedAi });
+    } catch (err) {
+      console.warn('[CAMBLU-API] Fallback determinístico em POST /api/admin/gestoes/validate-bulk-extract', {
+        message: (err as Error)?.message,
+      });
+      res.json({
+        ok: true,
+        entries: buildDeterministicBulkValidation(draftEntries, existingMembers),
+        usedAi: false,
+      });
     }
   });
 

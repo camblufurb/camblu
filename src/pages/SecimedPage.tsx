@@ -14,6 +14,8 @@ const SECIMED_PILLARS = [
     title: 'Palestras Magnas',
     subtitle: 'Simpósios e conferências com especialistas nacionais e professores de referência.',
     photoLabel: 'Foto: Palestras Magnas SECIMED',
+    defaultPhotoUrl: '/photos/secimed/palestras.webp',
+    photoPosition: 'center 45%',
   },
   {
     id: 'workshops',
@@ -23,6 +25,8 @@ const SECIMED_PILLARS = [
     title: 'Workshops Práticos das Ligas',
     subtitle: 'Sutura, atendimento ao trauma, vias aéreas, ECG e estações hands-on.',
     photoLabel: 'Foto: Estações práticas & Ligas',
+    defaultPhotoUrl: '/photos/secimed/workshops.webp',
+    photoPosition: 'center 28%',
   },
   {
     id: 'rodas',
@@ -32,6 +36,8 @@ const SECIMED_PILLARS = [
     title: 'Rodas de Conversa',
     subtitle: 'Diálogos abertos sobre carreira médica, residência, extensão e humanização.',
     photoLabel: 'Foto: Rodas de Conversa',
+    defaultPhotoUrl: '/photos/secimed/rodas.webp',
+    photoPosition: 'center 30%',
   },
   {
     id: 'trabalhos',
@@ -41,6 +47,8 @@ const SECIMED_PILLARS = [
     title: 'Mostra Científica & Anais ISSN',
     subtitle: 'Apresentações orais, banners avaliados e publicação nos Anais indexados no Zenodo.',
     photoLabel: 'Foto: Apresentações Científicas',
+    defaultPhotoUrl: '/photos/secimed/trabalhos.webp',
+    photoPosition: 'center 35%',
   },
   {
     id: 'networking',
@@ -50,6 +58,8 @@ const SECIMED_PILLARS = [
     title: 'Networking Médico',
     subtitle: 'Conexão entre todas as fases do curso, egressos, docentes e patrocinadores.',
     photoLabel: 'Foto: Networking & Integração',
+    defaultPhotoUrl: '/photos/secimed/networking.webp',
+    photoPosition: 'center 32%',
   },
   {
     id: 'coffee',
@@ -59,6 +69,8 @@ const SECIMED_PILLARS = [
     title: 'Coffee Breaks Completos',
     subtitle: 'Pausas temáticas entre blocos científicos para convivência e troca de ideias.',
     photoLabel: 'Foto: Coffee Break SECIMED',
+    defaultPhotoUrl: '/photos/secimed/coffee.webp',
+    photoPosition: 'center 38%',
   },
   {
     id: 'brindes',
@@ -68,6 +80,8 @@ const SECIMED_PILLARS = [
     title: 'Brindes, Sorteios & Integração',
     subtitle: 'Kit congressista exclusivo, premiações científicas e momentos de confraternização.',
     photoLabel: 'Foto: Brindes & Sorteios',
+    defaultPhotoUrl: '/photos/secimed/brindes.webp',
+    photoPosition: 'center 20%',
   },
 ] as const;
 
@@ -210,14 +224,14 @@ export function SecimedPage() {
           <div style={{ textAlign: 'center', maxInlineSize: '44rem', marginInline: 'auto', display: 'grid', gap: '0.35rem' }}>
             <h2 style={{ color: palette.primary }}>O que acontece durante a SECIMED</h2>
             <p className="text-muted">
-              Espaços dedicados às fotografias oficiais de cada frente do congresso.
+              Registros das frentes científicas, práticas e de integração do congresso.
             </p>
           </div>
 
           <div className="secimed-expressive-grid">
             {SECIMED_PILLARS.map((item) => {
               const accent = colorByKey(item.accentKey);
-              const photoSrc = featurePhotos[item.id];
+              const photoSrc: string | undefined = featurePhotos[item.id] || item.defaultPhotoUrl;
               return (
                 <article
                   key={item.id}
@@ -229,16 +243,20 @@ export function SecimedPage() {
                       borderColor: accent,
                       borderWidth: '2px',
                       borderRadius: 'var(--md-sys-shape-corner-xl)',
+                      padding: 0,
+                      overflow: 'hidden',
                       display: 'grid',
-                      gap: '0.9rem',
-                      alignContent: 'space-between',
+                      gridTemplateRows: 'minmax(15rem, 1fr) auto',
+                      gap: 0,
                     } as CSSProperties
                   }
                 >
                   <div
                     style={{
-                      aspectRatio: '16 / 9',
-                      borderRadius: 'var(--md-sys-shape-corner-lg)',
+                      position: 'relative',
+                      minBlockSize: '15rem',
+                      blockSize: '100%',
+                      inlineSize: '100%',
                       overflow: 'hidden',
                       border: photoSrc ? 'none' : `2px dashed ${accent}`,
                       background: photoSrc
@@ -254,7 +272,15 @@ export function SecimedPage() {
                       <img
                         src={photoSrc}
                         alt={item.title}
-                        style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          inlineSize: '100%',
+                          blockSize: '100%',
+                          objectFit: 'cover',
+                          objectPosition: item.photoPosition,
+                          display: 'block',
+                        }}
                         loading="lazy"
                       />
                     ) : (
@@ -265,7 +291,7 @@ export function SecimedPage() {
                     )}
                   </div>
 
-                  <div style={{ display: 'grid', gap: '0.35rem' }}>
+                  <div style={{ display: 'grid', gap: '0.35rem', padding: '1.05rem 1.25rem 1.2rem' }}>
                     <h3 style={{ color: palette.primary }}>{item.title}</h3>
                     <p className="text-muted">{item.subtitle}</p>
                   </div>

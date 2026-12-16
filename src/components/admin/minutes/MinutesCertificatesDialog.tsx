@@ -412,7 +412,7 @@ export function MinutesCertificatesDialog({
                         )}
                       </td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {row.presentCount}P · {row.justifiedCount}J · {row.absentCount}F
+                        {row.presentCount}P · {row.abonadaCount}Ab · {row.justifiedCount}J · {row.absentCount}F
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span

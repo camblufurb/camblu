@@ -14,25 +14,50 @@ const TOP_GALLERY_SLOTS: {
   icon: string;
   title: string;
   caption: string;
+  photoUrl: string;
   shape: M3ShapeVariant;
 }[] = [
-  { icon: 'celebration', title: 'Recepção & Integração', caption: 'Foto: Recepção dos Calouros / Sunset AAARIH', shape: 'arch' },
-  { icon: 'checkroom', title: 'Cerimônia do Jaleco', caption: 'Foto: Entrega solene dos jalecos aos ingressantes', shape: 'clover4' },
-  { icon: 'local_hospital', title: 'Hospital Universitário & Campus', caption: 'Foto: Prática clínica e Policlínica FURB', shape: 'sunny' },
-  { icon: 'apartment', title: 'Salas no Edifício Cristina', caption: 'Foto: Convivência e Coworking exclusivos', shape: 'flower' },
+  {
+    icon: 'celebration',
+    title: 'Recepção & Integração',
+    caption: 'Recepção dos Calouros e apresentação das turmas no Sunset AAARIH',
+    photoUrl: '/photos/manual/recepcao-sunset.webp',
+    shape: 'arch',
+  },
+  {
+    icon: 'checkroom',
+    title: 'Cerimônia do Jaleco',
+    caption: 'Entrega solene dos jalecos e assinatura do Livro de Linhagens',
+    photoUrl: '/photos/manual/jaleco-linhagens.webp',
+    shape: 'clover4',
+  },
+  {
+    icon: 'local_hospital',
+    title: 'Campus 1 & Vivência Clínica',
+    caption: 'Passarela do Campus 1 da FURB, ponto diário da graduação em Medicina',
+    photoUrl: '/photos/manual/campus-passarela.webp',
+    shape: 'sunny',
+  },
+  {
+    icon: 'apartment',
+    title: 'Salas no Edifício Cristina',
+    caption: 'Sala de Coworking e espaços exclusivos do CAMBLU para os acadêmicos',
+    photoUrl: '/photos/espacos/coworking.webp',
+    shape: 'flower',
+  },
 ];
 
 const INLINE_PHOTO_SHAPES: M3ShapeVariant[] = [
   'clover4',
-  'arch',
+  'cookie-9',
   'flower',
-  'clover8',
+  'soft-burst',
   'gem',
-  'pill',
-  'sunny',
-  'squircle',
-  'circle',
-  'clover4',
+  'puffy',
+  'very-sunny',
+  'cookie-4',
+  'pentagon',
+  'clover8',
 ];
 
 function ManualPhotoPlaceholderCard({
@@ -41,23 +66,35 @@ function ManualPhotoPlaceholderCard({
   hoverRotateDeg = 4,
   top = false,
 }: {
-  slot: Pick<ManualPhotoPlaceholder, 'icon' | 'title' | 'caption'>;
+  slot: Pick<ManualPhotoPlaceholder, 'icon' | 'title' | 'caption' | 'photoUrl' | 'photoPosition'>;
   shape: M3ShapeVariant;
   hoverRotateDeg?: number;
   top?: boolean;
 }) {
+  const hasPhoto = Boolean(slot.photoUrl);
   return (
-    <figure className={`calouro-photo-placeholder m3-shape-card ${top ? 'calouro-photo-placeholder--top' : ''}`}>
+    <figure
+      className={`calouro-photo-placeholder m3-shape-card ${hasPhoto ? 'calouro-photo-placeholder--filled' : ''} ${top ? 'calouro-photo-placeholder--top' : ''}`}
+    >
       <div className="calouro-shaped-frame-wrap">
         <ExpressiveShapeFrame shape={shape} maxWidth={top ? '9.5rem' : '10.5rem'} hoverRotateDeg={hoverRotateDeg}>
-          <div className="calouro-shaped-canvas" aria-hidden="true">
-            <div style={{ display: 'grid', placeItems: 'center', gap: '0.25rem' }}>
-              <Icon name={slot.icon} size={34} />
-              <span className="m3-label-small" style={{ color: 'var(--camblu-action-blue)', fontSize: '0.68rem' }}>
-                Espaço de foto
-              </span>
+          {hasPhoto ? (
+            <img
+              src={slot.photoUrl}
+              alt={slot.title}
+              loading="lazy"
+              style={slot.photoPosition ? { objectPosition: slot.photoPosition } : undefined}
+            />
+          ) : (
+            <div className="calouro-shaped-canvas" aria-hidden="true">
+              <div style={{ display: 'grid', placeItems: 'center', gap: '0.25rem' }}>
+                <Icon name={slot.icon} size={34} />
+                <span className="m3-label-small" style={{ color: 'var(--camblu-action-blue)', fontSize: '0.68rem' }}>
+                  Espaço de foto
+                </span>
+              </div>
             </div>
-          </div>
+          )}
         </ExpressiveShapeFrame>
       </div>
 
@@ -215,7 +252,7 @@ export function ManualCalouroPage() {
         <div style={{ display: 'grid', gap: '0.25rem' }}>
           <h2>Momentos da Vida Acadêmica na MEDFURB</h2>
           <p className="text-muted">
-            Espaços reservados para as fotos oficiais da recepção, Cerimônia do Jaleco, Hospital Universitário e espaços do CAMBLU.
+            Registros da recepção, Cerimônia do Jaleco, Campus 1 e salas exclusivas do CAMBLU no Edifício Cristina.
           </p>
         </div>
 

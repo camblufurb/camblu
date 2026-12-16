@@ -29,6 +29,7 @@ export function MinutesAttendanceSection({
   onSyncRosterFromGestao,
 }: MinutesAttendanceSectionProps) {
   const presentCount = attendance.filter((a) => a.status === 'presente').length;
+  const abonadaCount = attendance.filter((a) => a.status === 'abonada').length;
   const justifiedCount = attendance.filter((a) => a.status === 'justificado').length;
   const absentCount = attendance.filter((a) => a.status === 'ausente').length;
 
@@ -55,7 +56,7 @@ export function MinutesAttendanceSection({
             <span>Lista de Presença — {gestaoName} ({gestaoYear})</span>
           </h2>
           <p className="text-muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-            Importada do cadastro da gestão mais recente. As assinaturas dos membros marcados como <strong>Presente</strong> serão anexadas ao final do PDF da ata.
+            Importada do cadastro da gestão mais recente. Apenas membros marcados como <strong>Presente</strong> assinam o PDF da ata; <strong>Abonada</strong> contabiliza horas no certificado sem assinatura na ata.
           </p>
         </div>
 
@@ -87,6 +88,10 @@ export function MinutesAttendanceSection({
         <span className="m3-badge m3-badge--success">
           <Icon name="check_circle" size={15} />
           Presentes: {presentCount}
+        </span>
+        <span className="m3-badge m3-badge--gold">
+          <Icon name="verified" size={15} />
+          Abonadas: {abonadaCount}
         </span>
         <span className="m3-badge m3-badge--blue">
           <Icon name="event_busy" size={15} />
@@ -206,12 +211,20 @@ export function MinutesAttendanceSection({
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.55rem' }}>
-                  {member.status === 'justificado' && (
+                  {(member.status === 'justificado' || member.status === 'abonada') && (
                     <input
                       type="text"
                       className="m3-input"
-                      placeholder="Motivo da justificativa (opcional)"
-                      aria-label={`Justificativa de ${member.name}`}
+                      placeholder={
+                        member.status === 'abonada'
+                          ? 'Motivo do abono (opcional)'
+                          : 'Motivo da justificativa (opcional)'
+                      }
+                      aria-label={
+                        member.status === 'abonada'
+                          ? `Motivo do abono de ${member.name}`
+                          : `Justificativa de ${member.name}`
+                      }
                       value={member.justification || ''}
                       onChange={(e) => onChangeJustification(member.memberId, e.target.value)}
                       style={{ minBlockSize: '36px', inlineSize: '14rem', paddingBlock: '0.35rem', fontSize: '0.82rem' }}
@@ -232,6 +245,16 @@ export function MinutesAttendanceSection({
                     >
                       <Icon name="check" size={15} />
                       <span>Presente</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="minutes-attendance-btn"
+                      data-variant="abonada"
+                      aria-pressed={member.status === 'abonada'}
+                      onClick={() => onChangeStatus(member.memberId, 'abonada')}
+                    >
+                      <Icon name="verified" size={15} />
+                      <span>Abonada</span>
                     </button>
                     <button
                       type="button"

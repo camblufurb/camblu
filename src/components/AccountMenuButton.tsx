@@ -6,6 +6,7 @@ import { logError, logInfo, logWarn } from '../lib/logger';
 import { isEnrollmentRenewalNeeded } from '../lib/memberCard';
 import { ClubTierWaveChip } from './ClubTierWaveChip';
 import { Icon } from './Icon';
+import { M3LoadingIndicator } from './M3LoadingIndicator';
 import { M3Dialog } from './M3Dialog';
 import { useToast } from './ToastProvider';
 
@@ -35,7 +36,7 @@ export function AccountMenuButton() {
   if (loading) {
     return (
       <span className="header-icon-btn" aria-busy="true" aria-label={t('common.loading')}>
-        <Icon name="more_horiz" size={21} />
+        <M3LoadingIndicator size="22px" decorative />
       </span>
     );
   }

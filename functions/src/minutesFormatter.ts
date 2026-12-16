@@ -1,6 +1,6 @@
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_MINUTES_MODEL = 'gemini-flash-lite-latest';
+export const GEMINI_MINUTES_MODEL = 'gemini-3.5-flash-lite';
 
 export interface AgendaFormatItemInput {
   id: string;
@@ -68,7 +68,7 @@ export function buildDeterministicInstitutionalFallback(title: string, notes: st
 
 /**
  * Transforms one or multiple raw meeting agenda notes into formal Brazilian institutional ata prose
- * (3rd person, impersonal, ABNT-ready, zero Markdown or invented facts) using `gemini-flash-lite-latest`.
+ * (3rd person, impersonal, ABNT-ready, zero Markdown or invented facts) using `gemini-3.5-flash-lite`.
  */
 export async function formatAgendasWithFlashLite(
   input: FormatMinutesBatchInput,

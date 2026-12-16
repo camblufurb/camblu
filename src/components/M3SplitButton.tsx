@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './Icon';
+import { M3LoadingIndicator } from './M3LoadingIndicator';
 
 export interface SplitButtonMenuItem {
   id: string;
@@ -75,7 +76,11 @@ export function M3SplitButton({
           onPrimaryClick();
         }}
       >
-        <Icon name={loading ? 'hourglass_top' : primaryIcon} size={18} />
+        {loading ? (
+          <M3LoadingIndicator size="18px" decorative />
+        ) : (
+          <Icon name={primaryIcon} size={18} />
+        )}
         <span>{primaryLabel}</span>
       </button>
 

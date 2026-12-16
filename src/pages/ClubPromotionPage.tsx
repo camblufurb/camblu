@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { M3LoadingIndicator } from '../components/M3LoadingIndicator';
 import { useAppData } from '../context/AppDataContext';
 import { computePromotionProgress } from '../lib/clubPromotions';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
@@ -69,9 +70,20 @@ export function ClubPromotionPage() {
   if (loading && !data) {
     return (
       <section className="page-section container m3-reveal">
-        <div className="m3-card" style={{ maxInlineSize: '46rem', marginInline: 'auto', textAlign: 'center', padding: '2.5rem' }}>
-          <Icon name="hourglass_top" size={40} className="m3-badge--blue" />
-          <h1 style={{ marginBlockStart: '0.75rem' }}>Carregando progresso das turmas...</h1>
+        <div
+          className="m3-card"
+          style={{
+            maxInlineSize: '46rem',
+            marginInline: 'auto',
+            textAlign: 'center',
+            padding: '2.5rem',
+            display: 'grid',
+            justifyItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <M3LoadingIndicator contained size="48px" decorative />
+          <h1 style={{ marginBlockStart: '0.5rem' }}>Carregando progresso das turmas...</h1>
           <p className="text-muted">Consultando assinaturas do Clube CAMBLU.</p>
         </div>
       </section>
@@ -131,7 +143,7 @@ export function ClubPromotionPage() {
               onClick={() => void loadFromApi()}
               disabled={loading}
             >
-              <Icon name="refresh" size={18} />
+              {loading ? <M3LoadingIndicator size="18px" decorative /> : <Icon name="refresh" size={18} />}
               <span>{loading ? 'Atualizando...' : 'Atualizar'}</span>
             </button>
           )}

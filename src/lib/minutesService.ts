@@ -314,11 +314,12 @@ export interface MemberTermAttendanceReport {
   hasEmail: boolean;
   hasSignature: boolean;
   presentCount: number;
+  abonadaCount: number;
   justifiedCount: number;
   absentCount: number;
   totalMeetings: number;
   presencePercent: number; // strictly present / total
-  effectivePercent: number; // (present + justified) / total
+  effectivePercent: number; // (present + abonada + justified) / total
   totalHours: number;
   eligible: boolean;
 }
@@ -358,6 +359,7 @@ export function computeGestaoAttendanceReport(params: {
     const hasSignature = Boolean(priv?.signatureUrl || priv?.signatureStoragePath);
 
     let presentCount = 0;
+    let abonadaCount = 0;
     let justifiedCount = 0;
     let absentCount = 0;
     let totalHours = 0;
@@ -371,6 +373,9 @@ export function computeGestaoAttendanceReport(params: {
 
       if (!entry || entry.status === 'ausente') {
         absentCount += 1;
+      } else if (entry.status === 'abonada') {
+        abonadaCount += 1;
+        totalHours += meetingHours;
       } else if (entry.status === 'justificado') {
         justifiedCount += 1;
         if (countJustifiedHours) {
@@ -385,7 +390,7 @@ export function computeGestaoAttendanceReport(params: {
     const roundedHours = Math.round(totalHours * 100) / 100;
     const presencePercent = totalMeetings > 0 ? Math.round((presentCount / totalMeetings) * 100) : 0;
     const effectivePercent =
-      totalMeetings > 0 ? Math.round(((presentCount + justifiedCount) / totalMeetings) * 100) : 0;
+      totalMeetings > 0 ? Math.round(((presentCount + abonadaCount + justifiedCount) / totalMeetings) * 100) : 0;
     const eligible = hasEmail && roundedHours > 0 && effectivePercent >= minAttendancePercent;
 
     return {
@@ -396,6 +401,7 @@ export function computeGestaoAttendanceReport(params: {
       hasEmail,
       hasSignature,
       presentCount,
+      abonadaCount,
       justifiedCount,
       absentCount,
       totalMeetings,
@@ -444,20 +450,25 @@ export async function issueGestaoTermCertificates(params: {
         .replace(/[^a-zA-Z0-9]/g, '')
         .slice(-6)
         .toUpperCase();
+      const attendanceLabel =
+        row.abonadaCount > 0
+          ? `Gestão ${gestao.year} · ${row.presentCount} presença(s) e ${row.abonadaCount} falta(s) abonada(s) em ${row.totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`
+          : `Gestão ${gestao.year} · Presença em ${row.presentCount} de ${row.totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`;
+
       const cert: CertificateRecord = {
         id: `cert-gestao-${gestao.id}-${row.memberId}`,
         code: `CAMBLU-${gestao.year}-GESTAO-${shortCode}`,
         ticketId: `gestao-${gestao.id}-${row.memberId}`,
         eventId: `gestao-${gestao.id}`,
         eventTitle: `${gestao.chapaName} (${gestao.year}) — ${row.cargo}`,
-        eventDateLabel: `Gestão ${gestao.year} · Presença em ${row.presentCount} de ${row.totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`,
+        eventDateLabel: attendanceLabel,
         ownerUid: matchedUser?.uid || `pending-email:${row.email}`,
         ownerName: row.name,
         ownerCpf: matchedUser?.cpf || '',
         ownerEmail: row.email,
         memberCargo: row.cargo,
         certificateKind: 'gestao',
-        meetingsPresentCount: row.presentCount,
+        meetingsPresentCount: row.presentCount + row.abonadaCount,
         meetingsTotalCount: row.totalMeetings,
         hoursPerMeeting,
         totalHours: row.totalHours,
@@ -493,6 +504,7 @@ export async function issueGestaoTermCertificates(params: {
         cargo: r.cargo,
         email: r.email,
         presentCount: r.presentCount,
+        abonadaCount: r.abonadaCount,
         justifiedCount: r.justifiedCount,
         absentCount: r.absentCount,
         totalMeetings: r.totalMeetings,

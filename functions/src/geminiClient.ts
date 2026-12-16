@@ -60,6 +60,16 @@ async function getDefaultVertexAccessToken(): Promise<string> {
  * followed by Gemini 2.5 / alias IDs.
  */
 export function resolveVertexModelCandidates(requestedModel: string): string[] {
+  if (requestedModel === 'gemini-3.5-flash-lite') {
+    return [
+      'gemini-3.5-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-3.1-flash-lite',
+      'gemini-3.1-flash-lite-preview',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+    ];
+  }
   if (requestedModel === 'gemini-flash-lite-latest') {
     return [
       'gemini-flash-lite-latest',

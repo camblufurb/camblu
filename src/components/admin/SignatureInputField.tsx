@@ -188,7 +188,7 @@ export function SignatureInputField({
             style={{ display: 'none' }}
           />
           <label htmlFor={fileInputId} className="minutes-btn-blue-25d" style={{ minBlockSize: '40px', paddingInline: '1.05rem' }}>
-            <Icon name="ink_pen" size={18} />
+            <Icon name="cloud_upload" size={18} />
             <span>{processing ? 'Limpando fundo...' : 'Selecionar imagem da assinatura'}</span>
           </label>
           <span className="text-muted" style={{ fontSize: '0.8rem' }}>

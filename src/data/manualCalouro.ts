@@ -2,6 +2,8 @@ export interface ManualPhotoPlaceholder {
   title: string;
   caption: string;
   icon: string;
+  photoUrl?: string;
+  photoPosition?: string;
   afterParagraphIndex?: number;
 }
 
@@ -46,8 +48,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Recepção dos Calouros — Turma LXIII',
-          caption: 'Placeholder de foto: encontro de boas-vindas entre calouros, veteranos e entidades da MEDFURB',
+          caption: 'Encontro de boas-vindas entre calouros, veteranos e entidades da MEDFURB no Sunset AAARIH',
           icon: 'celebration',
+          photoUrl: '/photos/manual/boas-vindas-sunset.webp',
           afterParagraphIndex: 0,
         },
       },
@@ -67,8 +70,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Bloco J (Campus 1) & Policlínica FURB',
-          caption: 'Placeholder de foto: fachada do Bloco J, laboratórios ou áreas clínicas da graduação',
+          caption: 'Campus 1 da FURB — prédio do Departamento de Medicina e áreas de convivência acadêmica',
           icon: 'local_hospital',
+          photoUrl: '/photos/manual/campus-bloco-j.webp',
           afterParagraphIndex: 0,
         },
       },
@@ -93,8 +97,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Cerimônia do Jaleco & Espaços CAMBLU',
-          caption: 'Placeholder de foto: Cerimônia do Jaleco ou salas de Convivência e Coworking no Edifício Cristina',
+          caption: 'Assinatura oficial do Livro de Linhagens durante a Cerimônia do Jaleco da MEDFURB',
           icon: 'checkroom',
+          photoUrl: '/photos/manual/jaleco-linhagens.webp',
           afterParagraphIndex: 0,
         },
         bullets: [
@@ -120,8 +125,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'AAARIH, Intermed Sul & Bateria Fera',
-          caption: 'Placeholder de foto: delegação em quadra no Intermed, Sunset ou batucada da Bateria Fera',
+          caption: 'Torcida e Bateria Fera da Medicina FURB nas arquibancadas do Intermed Sul',
           icon: 'sports_soccer',
+          photoUrl: '/photos/manual/atletica-intermed.webp',
           afterParagraphIndex: 0,
         },
         bullets: [
@@ -147,8 +153,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Ações da IFMSA Brazil FURB',
-          caption: 'Placeholder de foto: campanhas de saúde pública, Hospital do Ursinho ou ações locais dos comitês',
+          caption: 'Ação educativa em comunidade promovida pelos acadêmicos da MEDFURB',
           icon: 'public',
+          photoUrl: '/photos/manual/ifmsa-acao.webp',
           afterParagraphIndex: 0,
         },
         bullets: [
@@ -176,8 +183,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Workshops & Sessões Clínicas das Ligas',
-          caption: 'Placeholder de foto: aulas abertas, simulações de procedimentos ou eventos das Ligas Acadêmicas',
+          caption: 'Estações práticas e oficinas hands-on conduzidas pelas Ligas Acadêmicas da MEDFURB',
           icon: 'biotech',
+          photoUrl: '/photos/manual/ligas-workshop.webp',
+          photoPosition: '85% center',
           afterParagraphIndex: 0,
         },
         links: [{ label: 'Explorar Catálogo de Ligas', url: '/ligas' }],
@@ -198,8 +207,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Trote Solidário & Livro de Linhagens',
-          caption: 'Placeholder de foto: ações comunitárias do trote solidário ou registro das árvores de linhagem',
+          caption: 'Ação comunitária do Trote Solidário integrando calouros e veteranos em Blumenau',
           icon: 'diversity_3',
+          photoUrl: '/photos/manual/trote-solidario.webp',
           afterParagraphIndex: 0,
         },
       },
@@ -218,8 +228,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Campus FURB, Laboratórios & Mostra MIPE',
-          caption: 'Placeholder de foto: vivência acadêmica nos laboratórios da FURB ou apresentação na MIPE',
+          caption: 'Vivência acadêmica nas plataformas, laboratórios da FURB e Mostra Integrada (MIPE)',
           icon: 'science',
+          photoUrl: '/photos/manual/plataformas-mipe.webp',
+          photoPosition: 'center top',
           afterParagraphIndex: 0,
         },
         bullets: [
@@ -251,8 +263,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         ],
         photoSlot: {
           title: 'Atendimento CAE & Campus 1 FURB',
-          caption: 'Placeholder de foto: espaço de acolhimento da CAE ou Campus 1 onde ocorrem os editais estudantis',
+          caption: 'Área externa arborizada do Campus 1 da FURB, onde ficam os serviços de apoio ao estudante',
           icon: 'payments',
+          photoUrl: '/photos/manual/campus-caminho.webp',
           afterParagraphIndex: 0,
         },
         links: [{ label: 'Universidade Gratuita (furb.br/ug)', url: 'https://www.furb.br/ug' }],

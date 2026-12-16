@@ -1,7 +1,75 @@
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
+import { ExpressiveShapeFrame } from '../components/ExpressiveShapeFrame';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { InstitutionLogo, type InstitutionLogoId } from '../components/InstitutionLogo';
+import type { M3ShapeVariant } from '../types/domain';
+
+interface ClusterSlot {
+  x: number;
+  y: number;
+  size: number;
+  rotateDeg: number;
+  shape: M3ShapeVariant;
+  z: number;
+}
+
+const CLUSTER_SLOTS: ClusterSlot[] = [
+  { x: 47, y: 53, size: 21.5, rotateDeg: -3, shape: 'circle', z: 5 },
+  { x: 30, y: 46, size: 19, rotateDeg: 4, shape: 'cookie-9', z: 4 },
+  { x: 64, y: 48, size: 18.5, rotateDeg: -5, shape: 'squircle', z: 4 },
+  { x: 15.5, y: 54, size: 15, rotateDeg: 6, shape: 'very-sunny', z: 3 },
+  { x: 79, y: 44, size: 15, rotateDeg: -4, shape: 'clover4', z: 3 },
+  { x: 39, y: 20, size: 14, rotateDeg: -6, shape: 'soft-burst', z: 2 },
+  { x: 56.5, y: 21, size: 13.5, rotateDeg: 5, shape: 'gem', z: 2 },
+  { x: 24, y: 74, size: 14.5, rotateDeg: -4, shape: 'puffy', z: 3 },
+  { x: 72, y: 75, size: 13, rotateDeg: 7, shape: 'cookie-4', z: 2 },
+  { x: 89, y: 60, size: 11.5, rotateDeg: -6, shape: 'diamond', z: 1 },
+];
+
+function InstitutionExpressiveCluster({
+  photos,
+  label,
+  mirror = false,
+}: {
+  photos: { src: string; alt: string }[];
+  label: string;
+  mirror?: boolean;
+}) {
+  return (
+    <div className="inst-expressive-cluster" role="group" aria-label={label}>
+      {photos.slice(0, CLUSTER_SLOTS.length).map((photo, idx) => {
+        const slot = CLUSTER_SLOTS[idx];
+        const x = mirror ? 100 - slot.x : slot.x;
+        const rot = mirror ? -slot.rotateDeg : slot.rotateDeg;
+        return (
+          <div
+            key={photo.src}
+            className="inst-expressive-cluster-item m3-shape-card"
+            style={
+              {
+                '--cluster-x': `${x}%`,
+                '--cluster-y': `${slot.y}%`,
+                '--cluster-size': `${slot.size}%`,
+                '--cluster-rot': `${rot}deg`,
+                '--cluster-z': slot.z,
+              } as CSSProperties
+            }
+          >
+            <ExpressiveShapeFrame
+              shape={slot.shape}
+              maxWidth="100%"
+              hoverRotateDeg={rot > 0 ? -4 : 4}
+            >
+              <img src={photo.src} alt={photo.alt} loading="lazy" />
+            </ExpressiveShapeFrame>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 const CAMBLU_STATUTORY_PILLARS = [
   'Promover debates, palestras, grupos de discussão, seminários, jornadas, eventos culturais e esportivos.',
@@ -183,6 +251,22 @@ export function InstituicoesPage() {
           ))}
         </ul>
 
+        <InstitutionExpressiveCluster
+          label="Registros fotográficos do CAMBLU"
+          photos={[
+            { src: '/photos/manual/jaleco-linhagens.webp', alt: 'Cerimônia do Jaleco e assinatura do Livro de Linhagens' },
+            { src: '/photos/espacos/coworking.webp', alt: 'Sala de Coworking do CAMBLU no Edifício Cristina' },
+            { src: '/photos/home/secimed-auditorio.webp', alt: 'Solenidade e eventos acadêmicos organizados pelo CAMBLU' },
+            { src: '/photos/institucional/cantinho-cafe-livros.webp', alt: 'Cantinho do café e acervo de livros do CAMBLU' },
+            { src: '/photos/espacos/convivencia.webp', alt: 'Sala de Convivência do CAMBLU no Edifício Cristina' },
+            { src: '/photos/cluster/camblu-palestra.webp', alt: 'Palestra de abertura na Cerimônia do Jaleco' },
+            { src: '/photos/cluster/camblu-jaleco-dupla.webp', alt: 'Diretoria do CAMBLU conduzindo a cerimônia' },
+            { src: '/photos/institucional/edificio-cristina.webp', alt: 'Fachada do Edifício Cristina, sede das salas do CAMBLU' },
+            { src: '/photos/espacos/descanso.webp', alt: 'Sala de Descanso do CAMBLU no Edifício Cristina' },
+            { src: '/photos/cluster/camblu-solenidade-mesa.webp', alt: 'Solenidade comemorativa dos 35 anos da Medicina FURB' },
+          ]}
+        />
+
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
           <Link to="/sobre" className="m3-btn m3-btn--blue">
             <Icon name="info" size={18} />
@@ -238,6 +322,23 @@ export function InstituicoesPage() {
             </ul>
           </div>
         </div>
+
+        <InstitutionExpressiveCluster
+          mirror
+          label="Registros fotográficos do campus FURB e DCE"
+          photos={[
+            { src: '/photos/institucional/furb-escadaria.webp', alt: 'Escadaria e área externa do Campus 1 da FURB' },
+            { src: '/photos/institucional/furb-corredor.webp', alt: 'Corredores internos e espaços estudantis da FURB' },
+            { src: '/photos/manual/campus-passarela.webp', alt: 'Passarela principal de acesso ao Campus 1 da FURB' },
+            { src: '/photos/manual/campus-caminho.webp', alt: 'Caminho arborizado do Campus 1 da FURB' },
+            { src: '/photos/cluster/furb-praca.webp', alt: 'Área de convivência no Campus 1 da FURB' },
+            { src: '/photos/cluster/furb-cantina.webp', alt: 'Cantina e espaço estudantil do Campus 1' },
+            { src: '/photos/cluster/furb-mural.webp', alt: 'Mural artístico nos corredores da FURB' },
+            { src: '/photos/cluster/furb-entrada.webp', alt: 'Acesso coberto aos blocos acadêmicos da FURB' },
+            { src: '/photos/cluster/furb-campus-ext.webp', alt: 'Área externa e estacionamento do Campus 1' },
+            { src: '/photos/cluster/furb-biblioteca.webp', alt: 'Entrada do complexo acadêmico da FURB' },
+          ]}
+        />
       </article>
 
       {/* 3. AAARIH */}
@@ -270,6 +371,22 @@ export function InstituicoesPage() {
             </div>
           ))}
         </div>
+
+        <InstitutionExpressiveCluster
+          label="Registros fotográficos da AAARIH e Bateria Fera"
+          photos={[
+            { src: '/photos/institucional/aaarih-time.webp', alt: 'Delegação esportiva da AAARIH Medicina FURB reunida em quadra' },
+            { src: '/photos/manual/recepcao-sunset.webp', alt: 'Calouros e mascote Leão da AAARIH durante o Sunset' },
+            { src: '/photos/institucional/aaarih-bateria.webp', alt: 'Bateria Fera animando a torcida da Medicina FURB no JUMED' },
+            { src: '/photos/manual/atletica-intermed.webp', alt: 'Torcida e Bateria Fera da AAARIH no Intermed Sul' },
+            { src: '/photos/manual/boas-vindas-sunset.webp', alt: 'Estudantes uniformizados com camisetas da atlética no Sunset' },
+            { src: '/photos/cluster/aaarih-torcida.webp', alt: 'Comemoração da torcida da Medicina FURB no Intermed' },
+            { src: '/photos/cluster/aaarih-onibus.webp', alt: 'Delegação completa da AAARIH em viagem para o Intermed' },
+            { src: '/photos/cluster/aaarih-basquete.webp', alt: 'Partida de basquete da Medicina FURB no JUMED/SC' },
+            { src: '/photos/cluster/aaarih-treino.webp', alt: 'Equipe de treinamento semanal da AAARIH' },
+            { src: '/photos/cluster/aaarih-sunset-festa.webp', alt: 'Integração e festa no Sunset AAARIH' },
+          ]}
+        />
 
         <div>
           <a
@@ -316,6 +433,23 @@ export function InstituicoesPage() {
             </div>
           ))}
         </div>
+
+        <InstitutionExpressiveCluster
+          mirror
+          label="Registros fotográficos da IFMSA Brazil FURB e ações comunitárias"
+          photos={[
+            { src: '/photos/manual/ifmsa-acao.webp', alt: 'Ação educativa em comunidade promovida pelos acadêmicos da MEDFURB' },
+            { src: '/photos/institucional/ifmsa-atendimento.webp', alt: 'Acadêmicos de Medicina FURB em atividade de atendimento comunitário' },
+            { src: '/photos/institucional/ifmsa-grupo.webp', alt: 'Grupo de estudantes e crianças em ação solidária em Blumenau' },
+            { src: '/photos/manual/trote-solidario.webp', alt: 'Atividade comunitária solidária com estudantes de Medicina da FURB' },
+            { src: '/photos/cluster/ifmsa-desenhos.webp', alt: 'Atividades lúdicas em ação de extensão comunitária' },
+            { src: '/photos/cluster/ifmsa-crianca.webp', alt: 'Acolhimento infantil em ação social dos estudantes' },
+            { src: '/photos/cluster/ifmsa-turma.webp', alt: 'Equipe estudantil reunida em atividade comunitária' },
+            { src: '/photos/institucional/hsa-pediatria.webp', alt: 'Ambiente pediátrico de extensão e vivência em Blumenau' },
+            { src: '/photos/cluster/ifmsa-hospital.webp', alt: 'Centro hospitalar parceiro em Blumenau' },
+            { src: '/photos/institucional/solenidade-diretoria.webp', alt: 'Representação institucional e docente da Medicina FURB' },
+          ]}
+        />
 
         <div>
           <a

@@ -725,7 +725,7 @@ export function AdminDemandsPage() {
             <Icon name="shield" size={18} />
             Relatos sigilosos do <strong>CAMBLU Mulher</strong> estão isolados e acessíveis apenas às diretoras autorizadas.
           </span>
-          <Link to="/back/diretoria" className="m3-btn m3-btn--outlined" style={{ minBlockSize: '34px', fontSize: '0.82rem' }}>
+          <Link to="/back/gestoes" className="m3-btn m3-btn--outlined" style={{ minBlockSize: '34px', fontSize: '0.82rem' }}>
             Ver Permissões
           </Link>
         </div>

@@ -761,9 +761,48 @@
     .shop-mosaic-tile:hover,
     .matriz-bar:hover,
     .matriz-phase-btn:hover,
-    .gallery-ai-zoom-trigger:hover img {
-      transform: none;
+    .gallery-ai-zoom-trigger:hover img,
+    .inst-expressive-cluster-item:is(:hover, :focus-within) {
+      transform: translate(-50%, -50%) rotate(var(--cluster-rot, 0deg));
+      transition: none;
     }
+  }
+
+  /* ======================================================================
+     Instituições — Constelação Orgânica M3 Expressive (estilo Google Messages)
+     ====================================================================== */
+  .inst-expressive-cluster {
+    position: relative;
+    inline-size: min(100%, 44rem);
+    aspect-ratio: 16 / 9.2;
+    margin-inline: auto;
+    margin-block: 0.35rem;
+  }
+
+  @media (min-width: 42rem) {
+    .inst-expressive-cluster {
+      aspect-ratio: 16 / 7.5;
+    }
+  }
+
+  .inst-expressive-cluster-item {
+    position: absolute;
+    left: var(--cluster-x, 50%);
+    top: var(--cluster-y, 50%);
+    inline-size: var(--cluster-size, 15%);
+    transform: translate(-50%, -50%) rotate(var(--cluster-rot, 0deg));
+    filter: drop-shadow(0 5px 12px rgb(15 51 37 / 0.16));
+    transition:
+      transform 380ms var(--m3-spring-spatial-fast),
+      filter 240ms ease;
+    will-change: transform;
+    z-index: var(--cluster-z, 1);
+  }
+
+  .inst-expressive-cluster-item:is(:hover, :focus-within) {
+    transform: translate(-50%, -50%) rotate(0deg) scale(1.18);
+    filter: drop-shadow(0 14px 26px rgb(15 51 37 / 0.28));
+    z-index: 15;
   }
 
 }

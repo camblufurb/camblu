@@ -4,6 +4,7 @@ export interface CarouselHighlightSlide {
   subtitle: string;
   badge: string;
   accent: string;
+  imageUrl: string;
   icon: string;
   to: string;
   ctaLabel: string;
@@ -17,6 +18,7 @@ export const HOME_CAROUSEL_SLIDES: CarouselHighlightSlide[] = [
       'Representação discente desde 1990 e salas exclusivas de convivência, coworking e descanso para os acadêmicos.',
     badge: 'Institucional & Patrimônio',
     accent: '#0f3325',
+    imageUrl: '/photos/espacos/coworking.webp',
     icon: 'apartment',
     to: '/sobre',
     ctaLabel: 'Saiba mais',
@@ -28,6 +30,7 @@ export const HOME_CAROUSEL_SLIDES: CarouselHighlightSlide[] = [
       'Conheça o papel de cada entidade acadêmica, esportiva, humanitária e representativa da Medicina FURB.',
     badge: 'Instituições MEDFURB',
     accent: '#174936',
+    imageUrl: '/photos/manual/boas-vindas-sunset.webp',
     icon: 'groups',
     to: '/medfurb/instituicoes',
     ctaLabel: 'Conhecer instituições',
@@ -39,6 +42,7 @@ export const HOME_CAROUSEL_SLIDES: CarouselHighlightSlide[] = [
       'Palestras magnas, workshops das ligas acadêmicas e Anais indexados em acesso aberto (ISSN 3086-612X).',
     badge: 'Produção Científica',
     accent: '#1d3f5e',
+    imageUrl: '/photos/home/secimed-auditorio.webp',
     icon: 'science',
     to: '/secimed',
     ctaLabel: 'Saiba mais',
@@ -50,6 +54,7 @@ export const HOME_CAROUSEL_SLIDES: CarouselHighlightSlide[] = [
       'Assinaturas com cartão digital, descontos em produtos oficiais e condições especiais nos eventos do curso.',
     badge: 'Benefícios & Produtos',
     accent: '#2b2100',
+    imageUrl: '/photos/home/clube-lojinha.webp',
     icon: 'workspace_premium',
     to: '/clube',
     ctaLabel: 'Explorar Clube',
@@ -63,6 +68,7 @@ export const SPACES_DATA = [
     location: 'Edifício Cristina',
     icon: 'coffee',
     status: 'Disponível',
+    imageUrl: '/photos/espacos/convivencia.webp',
     description:
       'Ambiente acolhedor equipado com geladeira, cafeteira, micro-ondas e área de descanso com sofá, puffs e TV para intervalos entre aulas e plantões.',
     highlights: ['Geladeira e micro-ondas compartilhados', 'Cafeteira e cantinho do café', 'Sofá, puffs e TV'],
@@ -73,6 +79,7 @@ export const SPACES_DATA = [
     location: 'Edifício Cristina',
     icon: 'menu_book',
     status: 'Disponível',
+    imageUrl: '/photos/espacos/coworking.webp',
     description:
       'Ambiente de estudo silencioso que conta com acervo de livros e revistas médicas doados por acadêmicos e professores, impressora, mesas amplas e cadeiras confortáveis.',
     highlights: ['Acervo de livros e tratados médicos', 'Impressora para uso acadêmico', 'Mesas colaborativas de estudo'],
@@ -83,6 +90,7 @@ export const SPACES_DATA = [
     location: 'Edifício Cristina',
     icon: 'hotel',
     status: 'Em reforma e ampliação',
+    imageUrl: '/photos/espacos/descanso.webp',
     description:
       'Espaço dedicado ao repouso dos estudantes entre turnos intensos de aula, ambulatórios e internato, passando por melhorias estruturais para maior conforto.',
     highlights: ['Ambiente de baixa luminosidade', 'Reestruturação com foco em ergonomia', 'Acesso por senha com a gestão'],

@@ -401,6 +401,12 @@
     gap: 0.9rem;
   }
 
+  .calouro-photo-placeholder--filled {
+    border-style: solid;
+    border-color: var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-low);
+  }
+
   @media (min-width: 38rem) {
     .calouro-photo-placeholder:not(.calouro-photo-placeholder--top) {
       grid-template-columns: auto minmax(0, 1fr);

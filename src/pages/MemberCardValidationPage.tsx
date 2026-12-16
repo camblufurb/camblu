@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
+import { M3LoadingIndicator } from '../components/M3LoadingIndicator';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
 import { logError, logInfo, logWarn } from '../lib/logger';
@@ -224,17 +225,15 @@ export function MemberCardValidationPage() {
             aria-label="Código identificador da carteirinha"
           />
           <button type="submit" className="m3-btn m3-btn--blue" disabled={loading || !searchInput.trim()}>
-            <Icon name="verified_user" size={18} />
+            {loading ? <M3LoadingIndicator size="18px" decorative /> : <Icon name="verified_user" size={18} />}
             <span>{loading ? 'Validando...' : 'Validar Carteirinha'}</span>
           </button>
         </form>
       </div>
 
       {loading && (
-        <article className="m3-card" aria-busy="true" style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-          <span className="m3-badge m3-badge--blue" aria-hidden="true">
-            <Icon name="sync" size={18} />
-          </span>
+        <article className="m3-card" aria-busy="true" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+          <M3LoadingIndicator contained size="36px" decorative />
           <span>Consultando autenticidade em tempo real nos servidores do CAMBLU...</span>
         </article>
       )}

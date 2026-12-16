@@ -301,20 +301,22 @@ export function HomePage() {
     render: ({ isPrimary }: { isPrimary: boolean }) => (
       <div
         className="m3-mb-slide-card"
-        style={{
-          background: `radial-gradient(circle at 86% 18%, rgb(237 209 110 / 0.24), transparent 46%), linear-gradient(135deg, ${slide.accent}, #071b13)`,
-        }}
+        style={{ backgroundColor: slide.accent }}
       >
-        <div className="m3-mb-slide-meta">
-          <Icon name={slide.icon} size={24} />
-          <span className="m3-label-large m3-mb-slide-badge">{slide.badge}</span>
-        </div>
+        <img
+          src={slide.imageUrl}
+          alt=""
+          aria-hidden="true"
+          className="m3-mb-slide-bg"
+          loading="lazy"
+        />
+        <div className="m3-mb-slide-scrim" aria-hidden="true" />
 
         <div className="m3-mb-slide-body">
           <h3 className="m3-mb-slide-title" style={{ color: '#ffffff', margin: 0 }}>
             {slide.title}
           </h3>
-          <p className="m3-mb-slide-desc" style={{ color: '#dfeee5', margin: 0 }}>
+          <p className="m3-mb-slide-desc" style={{ color: '#eef5f0', margin: 0 }}>
             {slide.subtitle}
           </p>
           <div className="m3-mb-slide-cta">

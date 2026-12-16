@@ -9,6 +9,7 @@ import { Layout } from './components/Layout';
 import { AccountMenuButton } from './components/AccountMenuButton';
 import { RouteSeoManager } from './components/RouteSeoManager';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { M3LoadingIndicator } from './components/M3LoadingIndicator';
 import { isEnrollmentRenewalNeeded } from './lib/memberCard';
 import { HomePage } from './pages/HomePage';
 import { Icon } from './components/Icon';
@@ -130,8 +131,13 @@ export function App() {
                 <Suspense
                   fallback={
                     <section className="page-section container">
-                      <div className="m3-card" aria-busy="true">
-                        Carregando módulo...
+                      <div
+                        className="m3-card"
+                        aria-busy="true"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}
+                      >
+                        <M3LoadingIndicator contained size="42px" decorative />
+                        <span>Carregando módulo...</span>
                       </div>
                     </section>
                   }

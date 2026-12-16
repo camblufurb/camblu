@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
@@ -25,14 +24,12 @@ export function AdminTransparencyFinancePage() {
   const {
     transparencyEntries,
     transparencyMeta,
-    updateTransparencyMeta,
     syncTransparencySheet,
   } = useAppData();
   const { notify } = useToast();
   const tableCaptionId = useId();
 
   const [sheet, setSheet] = useState('Outubro');
-  const [driveUrl, setDriveUrl] = useState(transparencyMeta.driveMinutesUrl);
   const [sheetUrl, setSheetUrl] = useState(transparencyMeta.spreadsheetUrl || '');
   const [syncingSheet, setSyncingSheet] = useState(false);
 
@@ -41,12 +38,6 @@ export function AdminTransparencyFinancePage() {
       setSheetUrl(transparencyMeta.spreadsheetUrl);
     }
   }, [transparencyMeta.spreadsheetUrl]);
-
-  useEffect(() => {
-    if (transparencyMeta.driveMinutesUrl) {
-      setDriveUrl(transparencyMeta.driveMinutesUrl);
-    }
-  }, [transparencyMeta.driveMinutesUrl]);
 
   const availableSheets = useMemo(() => {
     const extra = Array.from(
@@ -72,9 +63,9 @@ export function AdminTransparencyFinancePage() {
   return (
     <div className="m3-motion-panel" style={{ display: 'grid', gap: '1.5rem' }}>
       <header style={{ display: 'grid', gap: '0.35rem' }}>
-        <h1>Financeiro, Planilha & Atas</h1>
+        <h1>Financeiro</h1>
         <p className="text-muted">
-          Consulte saldos restritos à Diretoria, sincronize a planilha Google oficial com categorização em segundo plano e atualize o Drive das atas.
+          Consulte saldos restritos à Diretoria e sincronize a planilha Google oficial com categorização automática.
         </p>
       </header>
 
@@ -178,56 +169,6 @@ export function AdminTransparencyFinancePage() {
             ))}
           </div>
         )}
-      </div>
-
-      <div
-        className="m3-card m3-card--tonal"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.85rem',
-        }}
-      >
-        <div style={{ display: 'grid', gap: '0.2rem' }}>
-          <strong>Editor Oficial de Atas (ABNT) &amp; Sistema de Chamadas</strong>
-          <span className="text-muted" style={{ fontSize: '0.84rem' }}>
-            Crie atas com pautas formatadas automaticamente, gere PDF em Times New Roman com assinaturas da gestão e publique na Transparência.
-          </span>
-        </div>
-        <Link to="/back/atas" className="minutes-btn-blue-25d">
-          <Icon name="history_edu" size={18} />
-          <span>Abrir Editor de Atas</span>
-        </Link>
-      </div>
-
-      <div className="m3-card" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'end' }}>
-        <div className="m3-field" style={{ flex: '1 1 20rem' }}>
-          <label htmlFor="drive-minutes-url">Link da pasta do Drive com Atas de Reunião</label>
-          <input
-            id="drive-minutes-url"
-            type="url"
-            className="m3-input"
-            value={driveUrl}
-            onChange={(e) => setDriveUrl(e.target.value)}
-          />
-        </div>
-        <button
-          type="button"
-          className="m3-btn m3-btn--filled"
-          onClick={async () => {
-            await updateTransparencyMeta({
-              ...transparencyMeta,
-              driveMinutesUrl: driveUrl.trim(),
-              updatedAt: new Date().toISOString(),
-            });
-            notify('Link das Atas atualizado no portal!');
-          }}
-        >
-          <Icon name="save" size={18} />
-          <span>Salvar Link</span>
-        </button>
       </div>
 
       <article className="m3-card" style={{ display: 'grid', gap: '1rem' }}>

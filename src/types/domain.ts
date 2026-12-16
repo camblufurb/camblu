@@ -332,7 +332,22 @@ export type M3ShapeVariant =
   | 'clover8'
   | 'flower'
   | 'gem'
-  | 'sunny';
+  | 'sunny'
+  | 'very-sunny'
+  | 'cookie-4'
+  | 'cookie-6'
+  | 'cookie-7'
+  | 'cookie-9'
+  | 'cookie-12'
+  | 'soft-burst'
+  | 'puffy'
+  | 'puffy-diamond'
+  | 'bun'
+  | 'heart'
+  | 'diamond'
+  | 'slanted'
+  | 'oval'
+  | 'pentagon';
 
 export interface GestaoMember {
   id: string;
@@ -357,6 +372,7 @@ export interface GestaoTerm {
 export interface GestaoMemberPrivateInfo {
   memberId: string;
   email?: string;
+  cpf?: string;
   signatureUrl?: string;
   signatureStoragePath?: string;
   updatedAt?: string;
@@ -373,7 +389,7 @@ export interface GestaoPrivateMeta {
   updatedAt: string;
 }
 
-export type MeetingAttendanceStatus = 'presente' | 'justificado' | 'ausente';
+export type MeetingAttendanceStatus = 'presente' | 'abonada' | 'justificado' | 'ausente';
 
 export interface MeetingAttendanceEntry {
   memberId: string;

@@ -35,7 +35,9 @@ import type {
   MeetingMinuteType,
 } from '../../types/domain';
 
-type AutosaveState = 'idle' | 'saving' | 'saved' | 'error';
+type AutosaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+
+const AUTOSAVE_DEBOUNCE_MS = 5000;
 
 export function AdminMinutesPage() {
   const {
@@ -43,6 +45,8 @@ export function AdminMinutesPage() {
     gestaoPrivateMeta,
     meetingMinutes,
     demands,
+    transparencyMeta,
+    updateTransparencyMeta,
     saveMeetingMinute,
     publishMeetingMinute,
     deleteMeetingMinute,
@@ -58,6 +62,9 @@ export function AdminMinutesPage() {
   const [draft, setDraft] = useState<MeetingMinute | null>(null);
   const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<string>('');
+  const [forcingSave, setForcingSave] = useState(false);
+  const [driveUrl, setDriveUrl] = useState(transparencyMeta.driveMinutesUrl);
+  const [savingDriveUrl, setSavingDriveUrl] = useState(false);
   const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
   const [publishing, setPublishing] = useState(false);
   const [previewingPdf, setPreviewingPdf] = useState(false);
@@ -68,6 +75,10 @@ export function AdminMinutesPage() {
   const debounceTimerRef = useRef<number | null>(null);
   const latestPendingRef = useRef<MeetingMinute | null>(null);
   const initializedRef = useRef(false);
+
+  useEffect(() => {
+    setDriveUrl(transparencyMeta.driveMinutesUrl || '');
+  }, [transparencyMeta.driveMinutesUrl]);
 
   // Flush any pending debounced autosave immediately
   const flushPendingAutosave = useCallback(async () => {
@@ -90,6 +101,7 @@ export function AdminMinutesPage() {
         }),
       );
     } catch {
+      latestPendingRef.current = pending;
       setAutosaveState('error');
     }
   }, [saveMeetingMinute]);
@@ -103,27 +115,70 @@ export function AdminMinutesPage() {
       };
       setDraft(stamped);
       latestPendingRef.current = stamped;
-      setAutosaveState('saving');
+      setAutosaveState('pending');
 
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
       }
       debounceTimerRef.current = window.setTimeout(() => {
         void flushPendingAutosave();
-      }, 480);
+      }, AUTOSAVE_DEBOUNCE_MS);
     },
     [flushPendingAutosave, profile?.email],
   );
 
-  // Flush pending autosave on unmount
+  const handleForceSaveDraft = async () => {
+    if (!draft || forcingSave) return;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const stamped: MeetingMinute = {
+      ...draft,
+      updatedAt: new Date().toISOString(),
+      ...(profile?.email ? { updatedByEmail: profile.email } : {}),
+    };
+    latestPendingRef.current = null;
+    setDraft(stamped);
+    setForcingSave(true);
+    setAutosaveState('saving');
+    try {
+      await saveMeetingMinute(stamped);
+      setAutosaveState('saved');
+      setLastSavedAt(
+        new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+      notify('Rascunho da ata salvo!');
+    } catch (err) {
+      latestPendingRef.current = stamped;
+      setAutosaveState('error');
+      notify(err instanceof Error ? err.message : 'Erro ao salvar rascunho da ata.', 'error');
+    } finally {
+      setForcingSave(false);
+    }
+  };
+
+  // Flush pending autosave on pagehide/unmount so edits are never lost before the 5s window completes
   useEffect(() => {
-    return () => {
+    const handlePageHide = () => {
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
       if (latestPendingRef.current) {
-        void saveMeetingMinute(latestPendingRef.current).catch(() => undefined);
+        const pending = latestPendingRef.current;
+        latestPendingRef.current = null;
+        void saveMeetingMinute(pending).catch(() => undefined);
       }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      handlePageHide();
     };
   }, [saveMeetingMinute]);
 
@@ -287,12 +342,12 @@ export function AdminMinutesPage() {
     scheduleAutosave({ ...draft, agendas: filtered });
   };
 
-  // Transform a single pauta using Gemini Flash-Lite
+  // Format a single pauta using AI
   const handleFormatSingleAgenda = async (agendaId: string) => {
     if (!draft) return;
     const target = draft.agendas.find((a) => a.id === agendaId);
     if (!target || (!target.notes.trim() && !target.title.trim())) {
-      notify('Escreva anotações na pauta antes de transformar para ata.', 'info');
+      notify('Escreva anotações na pauta antes de arrumar o texto.', 'info');
       return;
     }
 
@@ -551,42 +606,72 @@ export function AdminMinutesPage() {
         }}
       >
         <div style={{ display: 'grid', gap: '0.3rem' }}>
-          <h1>Editor de Atas &amp; Sistema de Chamadas</h1>
+          <h1>Atas de Reunião &amp; Sistema de Chamadas</h1>
           <p className="text-muted" style={{ margin: 0 }}>
-            Registre chamadas da gestão, converta anotações em texto institucional, gere PDFs em Times New Roman nas normas da ABNT com assinaturas e publique na Transparência.
+            Gerencie o acervo e os rascunhos das atas, registre chamadas, organize textos em padrão institucional, gere PDFs nas normas da ABNT com assinaturas e publique na Transparência.
           </p>
         </div>
 
         {draft && (
-          <div className="minutes-autosave-pill" data-status={autosaveState} role="status" aria-live="polite">
+          <button
+            type="button"
+            className="minutes-autosave-pill"
+            data-status={autosaveState}
+            aria-live="polite"
+            onClick={() => void handleForceSaveDraft()}
+            title="Clique para salvar o rascunho imediatamente"
+            style={{ cursor: 'pointer' }}
+          >
             <Icon
               name={
                 autosaveState === 'saving'
                   ? 'sync'
-                  : autosaveState === 'error'
-                    ? 'error'
-                    : 'cloud_done'
+                  : autosaveState === 'pending'
+                    ? 'schedule'
+                    : autosaveState === 'error'
+                      ? 'error'
+                      : 'cloud_done'
               }
               size={16}
             />
             <span>
               {autosaveState === 'saving'
-                ? 'Salvando alterações automaticamente...'
-                : autosaveState === 'error'
-                  ? 'Erro no autosave — clique para reenviar'
-                  : lastSavedAt
-                    ? `Salvo automaticamente às ${lastSavedAt}`
-                    : 'Autosave ativo no /back'}
+                ? 'Salvando alterações...'
+                : autosaveState === 'pending'
+                  ? 'Alterações pendentes — salva em 5s'
+                  : autosaveState === 'error'
+                    ? 'Erro no autosave — clique para reenviar'
+                    : lastSavedAt
+                      ? `Salvo automaticamente às ${lastSavedAt}`
+                      : 'Autosave ativo (5s)'}
             </span>
-          </div>
+          </button>
         )}
       </header>
 
-      {/* Lista de Atas (Rascunhos + Publicadas) + Botão de Certificados */}
+      {/* Lista de Atas (Rascunhos + Publicadas) + Acervo Histórico Drive + Botão de Certificados */}
       <MinutesListSidebar
         minutes={meetingMinutes}
         selectedId={selectedId}
         openDemandsCount={openDemands.length}
+        driveUrl={driveUrl}
+        savingDriveUrl={savingDriveUrl}
+        onChangeDriveUrl={setDriveUrl}
+        onSaveDriveUrl={() => {
+          void (async () => {
+            setSavingDriveUrl(true);
+            try {
+              await updateTransparencyMeta({
+                ...transparencyMeta,
+                driveMinutesUrl: driveUrl.trim(),
+                updatedAt: new Date().toISOString(),
+              });
+              notify('Link do acervo de atas atualizado no portal!');
+            } finally {
+              setSavingDriveUrl(false);
+            }
+          })();
+        }}
         onSelect={(id) => void handleSelectMinute(id)}
         onCreateNew={() => void handleCreateNewMinute(false)}
         onCreateNewWithOpenDemands={() => void handleCreateNewMinute(true)}
@@ -885,7 +970,7 @@ export function AdminMinutesPage() {
             </button>
           </section>
 
-          {/* Barra Inferior Fixa: Arrumar todas + Prévia PDF + Publicar */}
+          {/* Barra Inferior Fixa: Arrumar todas + Salvar Rascunho + Salvar como PDF + Publicar */}
           <div className="minutes-bottom-bar">
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
               <button
@@ -900,13 +985,24 @@ export function AdminMinutesPage() {
 
               <button
                 type="button"
+                className="m3-btn m3-btn--tonal"
+                style={{ minBlockSize: '42px', paddingInline: '1rem' }}
+                disabled={forcingSave || publishing || anyGenerating}
+                onClick={() => void handleForceSaveDraft()}
+              >
+                <Icon name="cloud_sync" size={18} />
+                <span>{forcingSave ? 'Salvando...' : 'Salvar Rascunho'}</span>
+              </button>
+
+              <button
+                type="button"
                 className="m3-btn m3-btn--outlined"
                 style={{ minBlockSize: '42px', paddingInline: '1rem' }}
                 disabled={previewingPdf || publishing || anyGenerating}
                 onClick={() => void handleDownloadPreviewPdf()}
               >
                 <Icon name="download" size={18} />
-                <span>{previewingPdf ? 'Gerando PDF...' : 'Baixar Prévia PDF (ABNT)'}</span>
+                <span>{previewingPdf ? 'Gerando PDF...' : 'Salvar como PDF'}</span>
               </button>
             </div>
 

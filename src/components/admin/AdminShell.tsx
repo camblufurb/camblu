@@ -26,15 +26,14 @@ const ROUTE_LABELS: Record<string, string> = {
   participantes: 'Participantes',
   certificados: 'Certificados',
   qr: 'Ler QR Code',
-  transparencia: 'Financeiro & Transparência',
+  transparencia: 'Financeiro',
   posts: 'Posts Mensais IG',
-  atas: 'Atas & Chamadas',
+  atas: 'Atas',
   gestoes: 'Gestões',
   editais: 'Editais',
   anais: 'Anais SECIMED',
   ligas: 'Ligas Acadêmicas',
-  demandas: 'Demandas & Ouvidoria',
-  diretoria: 'Diretoria & Permissões',
+  demandas: 'Demandas',
 };
 
 export function AdminShell() {
@@ -104,7 +103,7 @@ export function AdminShell() {
           <h1 style={{ marginBlock: '0.6rem 0.4rem' }}>Acesso Restrito à Diretoria</h1>
           <p className="text-muted">
             Você está conectado como <strong>{profile.email}</strong>. Apenas <strong>{ADMIN_EMAIL}</strong> e contas
-            da diretoria cadastradas em <code>/back/diretoria</code> podem acessar este painel.
+            da diretoria cadastradas em <code>/back/gestoes</code> podem acessar este painel.
           </p>
         </div>
       </section>
@@ -241,23 +240,23 @@ export function AdminShell() {
           </div>
 
           <div className="admin-rail-group">
-            <span className="admin-rail-heading">Finanças & Conteúdo</span>
+            <span className="admin-rail-heading">Transparência</span>
             <NavLink to="/back/transparencia" end className="admin-rail-link">
               <Icon name="account_balance_wallet" size={19} />
-              <span>Financeiro & Atas</span>
-            </NavLink>
-            <NavLink to="/back/atas" className="admin-rail-link">
-              <Icon name="history_edu" size={19} />
-              <span>Atas & Chamadas{meetingMinutes.length > 0 ? ` (${meetingMinutes.length})` : ''}</span>
+              <span>Financeiro</span>
             </NavLink>
             <NavLink to="/back/transparencia/posts" className="admin-rail-link admin-rail-link--sub">
               <Icon name="auto_awesome" size={18} />
               <span>Posts Mensais IG</span>
             </NavLink>
-            <NavLink to="/back/gestoes" className="admin-rail-link">
-              <Icon name="groups" size={19} />
-              <span>Gestões</span>
+            <NavLink to="/back/atas" className="admin-rail-link">
+              <Icon name="history_edu" size={19} />
+              <span>Atas{meetingMinutes.length > 0 ? ` (${meetingMinutes.length})` : ''}</span>
             </NavLink>
+          </div>
+
+          <div className="admin-rail-group">
+            <span className="admin-rail-heading">Secretaria</span>
             <NavLink to="/back/editais" className="admin-rail-link">
               <Icon name="description" size={19} />
               <span>Editais</span>
@@ -277,10 +276,10 @@ export function AdminShell() {
           </div>
 
           <div className="admin-rail-group">
-            <span className="admin-rail-heading">Governança</span>
-            <NavLink to="/back/diretoria" className="admin-rail-link">
-              <Icon name="shield_person" size={19} />
-              <span>Diretoria & Permissões</span>
+            <span className="admin-rail-heading">Administração</span>
+            <NavLink to="/back/gestoes" className="admin-rail-link">
+              <Icon name="groups" size={19} />
+              <span>Gestões</span>
             </NavLink>
           </div>
         </aside>

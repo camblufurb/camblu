@@ -161,10 +161,10 @@ export function MinutesAgendaCard({
           className="minutes-btn-ai-25d minutes-btn-ai-icon"
           disabled={isGenerating || (!item.notes.trim() && !item.title.trim())}
           onClick={onFormatWithAi}
-          title="Transformar anotações em descrição formal para ata institucional"
+          title="Arrumar anotações em descrição formal para ata institucional"
         >
           <MagicPenIcon size={18} />
-          <span>{isGenerating ? 'Redigindo ata...' : 'Transformar para Ata'}</span>
+          <span>{isGenerating ? 'Arrumando texto...' : 'Arrumar texto'}</span>
         </button>
       </div>
 

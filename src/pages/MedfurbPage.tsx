@@ -176,6 +176,31 @@ export function MedfurbPage() {
             </ul>
           </div>
         </div>
+
+        <figure
+          className="m3-card m3-card--tonal"
+          style={{ margin: 0, display: 'grid', gap: '0.75rem', padding: '1rem' }}
+        >
+          <div
+            style={{
+              aspectRatio: '21 / 9',
+              maxBlockSize: '20rem',
+              inlineSize: '100%',
+              borderRadius: 'var(--md-sys-shape-corner-lg)',
+              overflow: 'hidden',
+            }}
+          >
+            <img
+              src="/photos/institucional/solenidade-diretoria.webp"
+              alt="Reitoria da FURB, coordenação do curso e diretoria na Solenidade de 35 anos da Medicina FURB"
+              loading="lazy"
+              style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', objectPosition: 'center 25%', display: 'block' }}
+            />
+          </div>
+          <figcaption className="text-muted" style={{ fontSize: '0.88rem' }}>
+            Solenidade comemorativa dos 35 anos da Medicina FURB reunindo Reitoria, Coordenação do curso e lideranças médicas.
+          </figcaption>
+        </figure>
       </section>
 
       {/* 5. Seção Infraestrutura (Showcase em Grade Clean) */}
@@ -190,6 +215,53 @@ export function MedfurbPage() {
               Estrutura distribuída entre o Campus 1, o Campus 5 (Hospital Universitário) e os espaços exclusivos dos
               acadêmicos no Edifício Cristina.
             </p>
+          </div>
+
+          <div className="grid-cards">
+            {[
+              {
+                src: '/photos/manual/campus-bloco-j.webp',
+                title: 'Campus 1 & Bloco J',
+                caption: 'Sede do Departamento de Medicina e áreas de convivência do Campus 1 da FURB.',
+              },
+              {
+                src: '/photos/institucional/furb-escadaria.webp',
+                title: 'Áreas Acadêmicas FURB',
+                caption: 'Acessos e blocos de ensino integrados à rotina da graduação em Blumenau.',
+              },
+              {
+                src: '/photos/institucional/hsa-pediatria.webp',
+                title: 'Campos de Prática Hospitalar',
+                caption: 'Vivência clínica em hospitais parceiros de Blumenau, como o Hospital Santo Antônio.',
+              },
+            ].map((photo) => (
+              <figure
+                key={photo.title}
+                className="m3-card"
+                style={{ margin: 0, padding: '0.85rem', display: 'grid', gap: '0.65rem', alignContent: 'start' }}
+              >
+                <div
+                  style={{
+                    aspectRatio: '16 / 10',
+                    borderRadius: 'var(--md-sys-shape-corner-md)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <img
+                    src={photo.src}
+                    alt={photo.title}
+                    loading="lazy"
+                    style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                </div>
+                <div style={{ display: 'grid', gap: '0.2rem' }}>
+                  <strong style={{ fontSize: '0.96rem' }}>{photo.title}</strong>
+                  <figcaption className="text-muted" style={{ fontSize: '0.84rem' }}>
+                    {photo.caption}
+                  </figcaption>
+                </div>
+              </figure>
+            ))}
           </div>
 
           <div className="grid-cards">

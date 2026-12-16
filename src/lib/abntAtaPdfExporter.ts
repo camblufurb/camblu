@@ -441,9 +441,10 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
   }
 
   // ==========================================================================
-  // 4. Lista de Presença (Presentes, Justificados e Ausentes)
+  // 4. Lista de Presença (Presentes, Abonadas, Justificados e Ausentes)
   // ==========================================================================
   const presentMembers = minute.attendance.filter((a) => a.status === 'presente');
+  const abonadaMembers = minute.attendance.filter((a) => a.status === 'abonada');
   const justifiedMembers = minute.attendance.filter((a) => a.status === 'justificado');
   const absentMembers = minute.attendance.filter((a) => a.status === 'ausente');
 
@@ -454,6 +455,17 @@ export async function generateAbntAtaPdfBytes(params: ExportAbntAtaPdfParams): P
     drawJustifiedBodyText(`Membros presentes (${presentMembers.length}): ${formattedPresent}.`);
   } else {
     drawJustifiedBodyText('Membros presentes: nenhum membro registrado como presente nesta sessão.');
+  }
+
+  if (abonadaMembers.length > 0) {
+    const formattedAbonadas = abonadaMembers
+      .map((m) =>
+        m.justification?.trim()
+          ? `${m.name} (${m.cargo} - abono: ${m.justification.trim()})`
+          : `${m.name} (${m.cargo})`,
+      )
+      .join('; ');
+    drawJustifiedBodyText(`Faltas abonadas (${abonadaMembers.length}): ${formattedAbonadas}.`);
   }
 
   if (justifiedMembers.length > 0) {

@@ -7,6 +7,10 @@ interface MinutesListSidebarProps {
   minutes: MeetingMinute[];
   selectedId: string;
   openDemandsCount: number;
+  driveUrl: string;
+  savingDriveUrl: boolean;
+  onChangeDriveUrl: (nextUrl: string) => void;
+  onSaveDriveUrl: () => void;
   onSelect: (id: string) => void;
   onCreateNew: () => void;
   onCreateNewWithOpenDemands: () => void;
@@ -18,6 +22,10 @@ export function MinutesListSidebar({
   minutes,
   selectedId,
   openDemandsCount,
+  driveUrl,
+  savingDriveUrl,
+  onChangeDriveUrl,
+  onSaveDriveUrl,
   onSelect,
   onCreateNew,
   onCreateNewWithOpenDemands,
@@ -166,6 +174,42 @@ export function MinutesListSidebar({
           })}
         </div>
       )}
+
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.6rem',
+          alignItems: 'end',
+          paddingBlockStart: '0.75rem',
+          borderBlockStart: '1px solid var(--md-sys-color-outline-variant)',
+        }}
+      >
+        <div className="m3-field" style={{ flex: '1 1 18rem', margin: 0 }}>
+          <label htmlFor="drive-minutes-url" style={{ fontSize: '0.8rem' }}>
+            Acervo Histórico no Google Drive (link público exibido na Transparência)
+          </label>
+          <input
+            id="drive-minutes-url"
+            type="url"
+            className="m3-input"
+            style={{ minBlockSize: '38px', fontSize: '0.86rem' }}
+            placeholder="https://drive.google.com/drive/folders/..."
+            value={driveUrl}
+            onChange={(e) => onChangeDriveUrl(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="m3-btn m3-btn--outlined"
+          style={{ minBlockSize: '38px', paddingInline: '0.9rem', fontSize: '0.84rem' }}
+          disabled={savingDriveUrl}
+          onClick={onSaveDriveUrl}
+        >
+          <Icon name="folder_shared" size={17} />
+          <span>{savingDriveUrl ? 'Salvando...' : 'Salvar Link do Drive'}</span>
+        </button>
+      </div>
     </aside>
   );
 }

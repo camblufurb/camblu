@@ -34,6 +34,7 @@ export interface IssueGestaoRecipientInput {
   cargo?: string;
   email?: string;
   presentCount?: number;
+  abonadaCount?: number;
   justifiedCount?: number;
   absentCount?: number;
   totalMeetings?: number;
@@ -176,6 +177,7 @@ export function createMinutesRouter(deps: {
         const emailLower = sanitizeLine(rec.email, 160).toLowerCase();
         const totalHours = Math.round((Number(rec.totalHours) || 0) * 100) / 100;
         const presentCount = Math.max(0, Math.floor(Number(rec.presentCount) || 0));
+        const abonadaCount = Math.max(0, Math.floor(Number(rec.abonadaCount) || 0));
         const totalMeetings = Math.max(0, Math.floor(Number(rec.totalMeetings) || 0));
 
         if (!memberId || cleanName.length < 2) {
@@ -222,20 +224,25 @@ export function createMinutesRouter(deps: {
 
         const certId = `cert-gestao-${gestaoId}-${memberId}`;
         const code = buildGestaoCertificateCode(gestaoYear, gestaoId, memberId);
+        const attendanceSummaryLabel =
+          abonadaCount > 0
+            ? `Gestão ${gestaoYear} · ${presentCount} presença(s) e ${abonadaCount} falta(s) abonada(s) em ${totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`
+            : `Gestão ${gestaoYear} · Presença em ${presentCount} de ${totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`;
+
         const certDoc = {
           id: certId,
           code,
           ticketId: `gestao-${gestaoId}-${memberId}`,
           eventId: `gestao-${gestaoId}`,
           eventTitle: `${gestaoName} (${gestaoYear}) — ${cleanCargo}`,
-          eventDateLabel: `Gestão ${gestaoYear} · Presença em ${presentCount} de ${totalMeetings} reuniões (${hoursPerMeeting}h/reunião)`,
+          eventDateLabel: attendanceSummaryLabel,
           ownerUid: resolvedUid,
           ownerName: cleanName,
           ownerCpf: resolvedCpf,
           ownerEmail: emailLower,
           memberCargo: cleanCargo,
           certificateKind: 'gestao' as const,
-          meetingsPresentCount: presentCount,
+          meetingsPresentCount: presentCount + abonadaCount,
           meetingsTotalCount: totalMeetings,
           hoursPerMeeting,
           totalHours,

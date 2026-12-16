@@ -689,22 +689,61 @@
   }
 
   .m3-mb-slide-card {
+    position: relative;
+    isolation: isolate;
     inline-size: 100%;
     block-size: 100%;
     padding: clamp(1rem, 2.8vw, 2.25rem);
     color: #ffffff;
     display: grid;
-    align-content: space-between;
+    align-content: end;
     gap: 0.85rem;
     overflow: hidden;
   }
 
+  .m3-mb-slide-bg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    z-index: -2;
+    transition: transform 420ms var(--m3-spring-spatial-fast);
+  }
+
+  .m3-mb-frame:hover .m3-mb-slide-bg {
+    transform: scale(1.035);
+  }
+
+  .m3-mb-slide-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      180deg,
+      rgb(7 27 19 / 0.14) 0%,
+      rgb(7 27 19 / 0.36) 40%,
+      rgb(7 27 19 / 0.9) 100%
+    );
+    transition: opacity 220ms ease;
+  }
+
+  .m3-mb-frame[data-size-role='small'] .m3-mb-slide-scrim {
+    opacity: 0.35;
+  }
+
   .m3-mb-slide-meta {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    justify-self: start;
+    gap: 0.45rem;
+    padding: 0.32rem 0.78rem;
+    border-radius: 9999px;
+    background: rgb(7 27 19 / 0.62);
+    border: 1px solid rgb(255 255 255 / 0.16);
     color: #f1de97;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .m3-mb-slide-badge {
@@ -985,6 +1024,132 @@
 
   .promo-progress-fill--goal {
     background: linear-gradient(90deg, #16a34a, #22c55e);
+  }
+
+  /* Material Design 3 Switch (https://m3.material.io/components/switch/) */
+  .m3-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    inline-size: 52px;
+    block-size: 32px;
+    padding: 0;
+    border-radius: 9999px;
+    border: 2px solid var(--md-sys-color-outline, #747775);
+    background: var(--md-sys-color-surface-container-highest, #e6e0e9);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      background-color 200ms cubic-bezier(0.2, 0, 0, 1),
+      border-color 200ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 160ms ease;
+  }
+
+  .m3-switch[aria-checked='true'] {
+    background: #3b82f7;
+    border-color: #3b82f7;
+  }
+
+  .m3-switch[data-tone='rose'][aria-checked='true'] {
+    background: #be123c;
+    border-color: #be123c;
+  }
+
+  .m3-switch:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  .m3-switch-thumb {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 9999px;
+    background: var(--md-sys-color-outline, #747775);
+    color: #ffffff;
+    transform: translateX(6px);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+    transition:
+      transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      inline-size 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      block-size 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .m3-switch-thumb::before {
+    content: '';
+    position: absolute;
+    inset: 50%;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 9999px;
+    transform: translate(-50%, -50%) scale(0.75);
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .m3-switch:not(:disabled):hover .m3-switch-thumb::before {
+    opacity: 0.08;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .m3-switch:not(:disabled):focus-visible {
+    outline: 2px solid #3b82f7;
+    outline-offset: 3px;
+  }
+
+  .m3-switch[aria-checked='true'] .m3-switch-thumb {
+    inline-size: 24px;
+    block-size: 24px;
+    background: #ffffff;
+    color: #3b82f7;
+    transform: translateX(22px);
+  }
+
+  .m3-switch[data-tone='rose'][aria-checked='true'] .m3-switch-thumb {
+    color: #be123c;
+  }
+
+  .m3-switch:not(:disabled):active .m3-switch-thumb {
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  .m3-switch:not(:disabled):active[aria-checked='false'] .m3-switch-thumb {
+    transform: translateX(0px);
+  }
+
+  .m3-switch:not(:disabled):active[aria-checked='true'] .m3-switch-thumb {
+    transform: translateX(20px);
+  }
+
+  .m3-switch-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.5);
+    transition: opacity 150ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .m3-switch[aria-checked='true'] .m3-switch-icon {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m3-switch,
+    .m3-switch-thumb,
+    .m3-switch-thumb::before,
+    .m3-switch-icon {
+      transition: none !important;
+    }
   }
 
 }

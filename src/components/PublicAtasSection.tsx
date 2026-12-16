@@ -137,6 +137,7 @@ export function PublicAtasSection({ atas, driveMinutesUrl }: PublicAtasSectionPr
           {filteredAtas.map((ata) => {
             const pdfFileName = `ata-${String(ata.ataNumber).padStart(2, '0')}-${ata.meetingDate || ata.gestaoYear}.pdf`;
             const isDataPdf = Boolean(ata.pdfUrl?.startsWith('data:application/pdf'));
+            const abonadaCount = (ata.attendanceSummary || []).filter((a) => a.status === 'abonada').length;
 
             return (
               <section
@@ -169,6 +170,11 @@ export function PublicAtasSection({ atas, driveMinutesUrl }: PublicAtasSectionPr
                       <span className="m3-badge m3-badge--success">
                         {ata.presentCount} presentes
                       </span>
+                      {abonadaCount > 0 && (
+                        <span className="m3-badge m3-badge--gold">
+                          {abonadaCount} abonada(s)
+                        </span>
+                      )}
                       {ata.justifiedCount > 0 && (
                         <span className="m3-badge m3-badge--blue">
                           {ata.justifiedCount} justificado(s)
