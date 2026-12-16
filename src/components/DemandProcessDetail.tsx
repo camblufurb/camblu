@@ -1,5 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import { Icon } from './Icon';
+import { M3Dialog } from './M3Dialog';
 import { useToast } from './ToastProvider';
 import {
   canUserEvaluate,
@@ -17,16 +18,31 @@ import {
   validateAttachmentFile,
 } from '../lib/demands';
 import {
+  deleteDemandEventAdmin,
   evaluateDemandProcess,
   openDemandAttachment,
   reopenDemandForRevision,
   respondToDemand,
+  updateDemandEventAdmin,
   updateDemandPublicConsent,
   type AnonymousCredentials,
 } from '../lib/demandsService';
 import { computeRetentionExpiryIso, exportDemandProcessPdf } from '../lib/demandPdfExporter';
 import { getCanonicalSiteOrigin } from '../lib/validators';
-import type { DemandAttachment, DemandSubmission } from '../types/domain';
+import type { DemandAttachment, DemandEvent, DemandSubmission } from '../types/domain';
+
+function renderWithRedactions(text: string) {
+  const parts = String(text || '').split(/(\[REDACTED\])/g);
+  return parts.map((part, idx) =>
+    part === '[REDACTED]' ? (
+      <span key={idx} className="eproc-redacted-tag" title="Informação ocultada para proteção de privacidade">
+        [REDACTED]
+      </span>
+    ) : (
+      <Fragment key={idx}>{part}</Fragment>
+    ),
+  );
+}
 
 interface DemandProcessDetailProps {
   demand: DemandSubmission;
@@ -71,6 +87,73 @@ export function DemandProcessDetail({
   const [downloadingAttId, setDownloadingAttId] = useState<string | null>(null);
   const [updatingConsent, setUpdatingConsent] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+
+  // Edição e exclusão de eventos no /back
+  const [editingEvent, setEditingEvent] = useState<DemandEvent | null>(null);
+  const [editEventTitle, setEditEventTitle] = useState('');
+  const [editEventMessage, setEditEventMessage] = useState('');
+  const [editEventDueDate, setEditEventDueDate] = useState('');
+  const [editEventItemsText, setEditEventItemsText] = useState('');
+  const [savingEventEdit, setSavingEventEdit] = useState(false);
+
+  const [deletingEvent, setDeletingEvent] = useState<DemandEvent | null>(null);
+  const [deletingEventPending, setDeletingEventPending] = useState(false);
+
+  const openEditEventDialog = (ev: DemandEvent) => {
+    setEditingEvent(ev);
+    setEditEventTitle(ev.title);
+    setEditEventMessage(ev.message);
+    setEditEventDueDate(ev.dueDate || '');
+    setEditEventItemsText((ev.requestedItems || []).join('\n'));
+  };
+
+  const handleSaveEventEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEvent) return;
+    setSavingEventEdit(true);
+    try {
+      const requestedItems =
+        editingEvent.type === 'solicitacao'
+          ? editEventItemsText
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean)
+          : undefined;
+      const updated = await updateDemandEventAdmin({
+        demand,
+        eventId: editingEvent.id,
+        title: editEventTitle,
+        message: editEventMessage,
+        dueDate: editingEvent.type === 'solicitacao' ? editEventDueDate.trim() || null : undefined,
+        requestedItems,
+      });
+      onDemandUpdated(updated);
+      setEditingEvent(null);
+      notify('Evento atualizado com sucesso!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Falha ao atualizar o evento.', 'error');
+    } finally {
+      setSavingEventEdit(false);
+    }
+  };
+
+  const handleConfirmDeleteEvent = async () => {
+    if (!deletingEvent) return;
+    setDeletingEventPending(true);
+    try {
+      const updated = await deleteDemandEventAdmin({
+        demand,
+        eventId: deletingEvent.id,
+      });
+      onDemandUpdated(updated);
+      setDeletingEvent(null);
+      notify('Evento excluído do processo.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Falha ao excluir o evento.', 'error');
+    } finally {
+      setDeletingEventPending(false);
+    }
+  };
 
   const statusMeta = DEMAND_STATUS_META[demand.status];
   const latestRevisionEvent = [...demand.events].reverse().find((ev) => ev.type === 'revisao');
@@ -750,7 +833,9 @@ export function DemandProcessDetail({
                   <div className="eproc-timeline-head">
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem' }}>
                       <span className="eproc-seq-pill">#{ev.sequence}</span>
-                      <strong className="eproc-event-title">{ev.title}</strong>
+                      <strong className="eproc-event-title">
+                        {viewerRole === 'admin' ? ev.title : renderWithRedactions(ev.title)}
+                      </strong>
                       <span className={`m3-badge m3-badge--${evMeta.tone}`} style={{ fontSize: '0.74rem' }}>
                         {evMeta.label}
                       </span>
@@ -771,7 +856,17 @@ export function DemandProcessDetail({
 
                   <div className="eproc-event-author">
                     <Icon name={isBoard ? 'verified_user' : 'person'} size={15} />
-                    <span>{ev.authorLabel}</span>
+                    <span>
+                      {viewerRole !== 'admin' && ev.authorRole === 'solicitante' ? (
+                        <span className="eproc-redacted-tag" title="Autoria ocultada para preservação de privacidade">
+                          [REDACTED]
+                        </span>
+                      ) : viewerRole === 'admin' ? (
+                        ev.authorLabel
+                      ) : (
+                        renderWithRedactions(ev.authorLabel)
+                      )}
+                    </span>
                     {ev.notifiedByEmail && (
                       <span className="eproc-email-pill">
                         <Icon name="mark_email_read" size={13} />
@@ -780,7 +875,9 @@ export function DemandProcessDetail({
                     )}
                   </div>
 
-                  <p className="eproc-event-body">{ev.message}</p>
+                  <p className="eproc-event-body">
+                    {viewerRole === 'admin' ? ev.message : renderWithRedactions(ev.message)}
+                  </p>
 
                   {ev.requestedItems && ev.requestedItems.length > 0 && (
                     <div className="eproc-requested-box">
@@ -820,6 +917,36 @@ export function DemandProcessDetail({
                           <Icon name="download" size={16} />
                         </button>
                       ))}
+                    </div>
+                  )}
+
+                  {viewerRole === 'admin' && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', justifyContent: 'flex-end', paddingTop: '0.25rem' }}>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn--text"
+                        style={{ minBlockSize: '32px', padding: '0.2rem 0.6rem', fontSize: '0.8rem' }}
+                        onClick={() => openEditEventDialog(ev)}
+                      >
+                        <Icon name="edit" size={15} />
+                        <span>Editar</span>
+                      </button>
+                      {ev.type !== 'abertura' && demand.events.length > 1 && (
+                        <button
+                          type="button"
+                          className="m3-btn m3-btn--text"
+                          style={{
+                            minBlockSize: '32px',
+                            padding: '0.2rem 0.6rem',
+                            fontSize: '0.8rem',
+                            color: 'var(--md-sys-color-error)',
+                          }}
+                          onClick={() => setDeletingEvent(ev)}
+                        >
+                          <Icon name="delete" size={15} />
+                          <span>Excluir</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -999,6 +1126,120 @@ export function DemandProcessDetail({
           </span>
         </section>
       )}
+
+      <M3Dialog
+        open={Boolean(editingEvent)}
+        title={editingEvent ? `Editar Evento #${editingEvent.sequence}` : 'Editar Evento'}
+        onClose={() => setEditingEvent(null)}
+      >
+        {editingEvent && (
+          <form onSubmit={handleSaveEventEdit} style={{ display: 'grid', gap: '1rem' }}>
+            <div className="m3-field">
+              <label htmlFor="edit-event-title">Título do evento</label>
+              <input
+                id="edit-event-title"
+                type="text"
+                className="m3-input"
+                required
+                minLength={2}
+                maxLength={160}
+                value={editEventTitle}
+                onChange={(e) => setEditEventTitle(e.target.value)}
+              />
+            </div>
+            <div className="m3-field">
+              <label htmlFor="edit-event-message">Conteúdo / despacho</label>
+              <textarea
+                id="edit-event-message"
+                className="m3-textarea"
+                required
+                minLength={2}
+                maxLength={4000}
+                style={{ minBlockSize: '7.5rem' }}
+                value={editEventMessage}
+                onChange={(e) => setEditEventMessage(e.target.value)}
+              />
+            </div>
+            {editingEvent.type === 'solicitacao' && (
+              <>
+                <div className="m3-field">
+                  <label htmlFor="edit-event-items">Itens solicitados (um por linha)</label>
+                  <textarea
+                    id="edit-event-items"
+                    className="m3-textarea"
+                    style={{ minBlockSize: '4.5rem' }}
+                    value={editEventItemsText}
+                    onChange={(e) => setEditEventItemsText(e.target.value)}
+                  />
+                </div>
+                <div className="m3-field">
+                  <label htmlFor="edit-event-due">Prazo sugerido (opcional)</label>
+                  <input
+                    id="edit-event-due"
+                    type="date"
+                    className="m3-input"
+                    value={editEventDueDate}
+                    onChange={(e) => setEditEventDueDate(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+              <button
+                type="button"
+                className="m3-btn m3-btn--outlined"
+                onClick={() => setEditingEvent(null)}
+                disabled={savingEventEdit}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="m3-btn m3-btn--filled btn-primary-25d"
+                disabled={savingEventEdit}
+              >
+                <Icon name="save" size={18} />
+                <span>{savingEventEdit ? 'Salvando...' : 'Salvar alterações'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </M3Dialog>
+
+      <M3Dialog
+        open={Boolean(deletingEvent)}
+        title={deletingEvent ? `Excluir Evento #${deletingEvent.sequence}` : 'Excluir Evento'}
+        onClose={() => setDeletingEvent(null)}
+      >
+        {deletingEvent && (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            <p style={{ margin: 0 }}>
+              Tem certeza que deseja excluir o evento <strong>#{deletingEvent.sequence} — {deletingEvent.title}</strong>?
+              Os eventos restantes serão renumerados automaticamente.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+              <button
+                type="button"
+                className="m3-btn m3-btn--outlined"
+                onClick={() => setDeletingEvent(null)}
+                disabled={deletingEventPending}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="m3-btn m3-btn--filled"
+                style={{ background: 'var(--md-sys-color-error)', color: 'var(--md-sys-color-on-error)' }}
+                disabled={deletingEventPending}
+                onClick={() => void handleConfirmDeleteEvent()}
+              >
+                <Icon name="delete" size={18} />
+                <span>{deletingEventPending ? 'Excluindo...' : 'Excluir evento'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </M3Dialog>
     </article>
   );
 }

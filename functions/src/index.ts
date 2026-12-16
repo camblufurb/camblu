@@ -4235,6 +4235,235 @@ app.post('/api/demands/:id/admin-action', async (req, res) => {
   }
 });
 
+// Edição de evento/movimentação registrada no processo pela diretoria (/back)
+app.post('/api/demands/:id/events/:eventId/update', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode editar eventos do processo.' });
+    return;
+  }
+
+  const demandId = String(req.params.id || '').trim();
+  const eventId = String(req.params.eventId || '').trim();
+  const { title, message, dueDate, requestedItems } = req.body as {
+    title?: string;
+    message?: string;
+    dueDate?: string | null;
+    requestedItems?: string[];
+  };
+
+  const cleanTitle = sanitizeHeaderString(title || '', 160);
+  const cleanMessage = String(message || '').trim().slice(0, 4000);
+  if (cleanTitle.length < 2 || cleanMessage.length < 2) {
+    res.status(400).json({ error: 'Informe um título e uma descrição válidos para o evento.' });
+    return;
+  }
+  const cleanDueDate = dueDate ? sanitizeHeaderString(dueDate, 32) : undefined;
+  const cleanItems = Array.isArray(requestedItems)
+    ? requestedItems.map((i) => sanitizeHeaderString(i, 200)).filter(Boolean).slice(0, 12)
+    : undefined;
+
+  try {
+    const found = await findDemandById(demandId);
+    if (!found) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+    const { ref: demandRef, snap: preSnap } = found;
+    const preDemand = normalizeStoredDemand(preSnap.id, preSnap.data()!);
+    if (preDemand.confidential && !access.canAccessCambluMulher) {
+      res.status(403).json({ error: 'Sem permissão para editar eventos deste processo sigiloso.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, 'admin', preDemand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(demandRef);
+      if (!snap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(snap.id, snap.data()!);
+
+      let foundEv = false;
+      const nextEvents = fresh.events.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        foundEv = true;
+        const nextEv: ServerDemandEvent = {
+          ...ev,
+          title: cleanTitle,
+          message: cleanMessage,
+        };
+        if (dueDate === null || cleanDueDate === '') {
+          delete nextEv.dueDate;
+        } else if (cleanDueDate) {
+          nextEv.dueDate = cleanDueDate;
+        }
+        if (requestedItems !== undefined) {
+          if (cleanItems && cleanItems.length > 0) {
+            nextEv.requestedItems = cleanItems;
+          } else {
+            delete nextEv.requestedItems;
+          }
+        }
+        return nextEv;
+      });
+
+      if (!foundEv) {
+        throw new Error('Evento não encontrado nos autos deste processo.');
+      }
+
+      const nextPublicEvents = Array.isArray(fresh.publicEvents)
+        ? fresh.publicEvents.map((pubEv) => {
+            const matched = nextEvents.find((e) => e.id === pubEv.id);
+            if (!matched || matched.id !== eventId) return pubEv;
+            return {
+              ...pubEv,
+              title: redactServerText(matched.title, [fresh.senderName, fresh.senderEmail]),
+              message: redactServerText(matched.message, [fresh.senderName, fresh.senderEmail]),
+              ...(matched.requestedItems
+                ? {
+                    requestedItems: matched.requestedItems.map((i) =>
+                      redactServerText(i, [fresh.senderName, fresh.senderEmail]),
+                    ),
+                  }
+                : {}),
+              ...(matched.dueDate ? { dueDate: matched.dueDate } : {}),
+            };
+          })
+        : undefined;
+
+      updatedDemand = {
+        ...fresh,
+        events: nextEvents,
+        ...(nextPublicEvents ? { publicEvents: nextPublicEvents } : {}),
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        events: nextEvents,
+        ...(nextPublicEvents ? { publicEvents: nextPublicEvents } : {}),
+        updatedAt: nowIso,
+      });
+
+      if (!fresh.confidential && fresh.isPublic) {
+        tx.set(db.collection('publicDiary').doc(demandId), buildServerPublicDiaryEntry(updatedDemand));
+      }
+    });
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(updatedDemand, 'admin') });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/events/:eventId/update', {
+      origin: 'functions -> /api/demands/:id/events/:eventId/update',
+      demandId,
+      eventId,
+      message: (err as Error)?.message,
+    });
+    res.status(400).json({ error: (err as Error)?.message || 'Não foi possível editar o evento.' });
+  }
+});
+
+// Exclusão de evento/movimentação registrada no processo pela diretoria (/back)
+app.post('/api/demands/:id/events/:eventId/delete', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autenticada pode excluir eventos do processo.' });
+    return;
+  }
+
+  const demandId = String(req.params.id || '').trim();
+  const eventId = String(req.params.eventId || '').trim();
+
+  try {
+    const found = await findDemandById(demandId);
+    if (!found) {
+      res.status(404).json({ error: 'Processo não encontrado.' });
+      return;
+    }
+    const { ref: demandRef, snap: preSnap } = found;
+    const preDemand = normalizeStoredDemand(preSnap.id, preSnap.data()!);
+    if (preDemand.confidential && !access.canAccessCambluMulher) {
+      res.status(403).json({ error: 'Sem permissão para excluir eventos deste processo sigiloso.' });
+      return;
+    }
+    const unlockCheck = await ensureMulherUnlockedForAdmin(req, 'admin', preDemand);
+    if (!unlockCheck.ok) {
+      res.status(403).json({ error: unlockCheck.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedDemand!: ServerDemandDoc;
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(demandRef);
+      if (!snap.exists) throw new Error('Processo não encontrado.');
+      const fresh = normalizeStoredDemand(snap.id, snap.data()!);
+
+      const targetEv = fresh.events.find((ev) => ev.id === eventId);
+      if (!targetEv) {
+        throw new Error('Evento não encontrado nos autos deste processo.');
+      }
+      if (fresh.events.length <= 1 || targetEv.type === 'abertura') {
+        throw new Error('Não é possível excluir a autuação inicial do processo.');
+      }
+
+      const nextEvents = fresh.events
+        .filter((ev) => ev.id !== eventId)
+        .map((ev, idx) => ({ ...ev, sequence: idx + 1 }));
+      const pendingRequestCount = nextEvents.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled).length;
+      const hasFinalization = nextEvents.some((ev) => ev.type === 'finalizacao');
+      const nextStatus: ServerDemandStatus =
+        fresh.status === 'finalizada' && !hasFinalization ? 'em_analise' : fresh.status;
+      const nextClosedAt = nextStatus === 'finalizada' ? fresh.closedAt || nowIso : null;
+      const nextPublicEvents = Array.isArray(fresh.publicEvents)
+        ? fresh.publicEvents
+            .filter((ev) => ev.id !== eventId)
+            .map((ev, idx) => ({ ...ev, sequence: idx + 1 }))
+        : undefined;
+
+      updatedDemand = {
+        ...fresh,
+        status: nextStatus,
+        closedAt: nextClosedAt,
+        pendingRequestCount,
+        events: nextEvents,
+        ...(nextPublicEvents ? { publicEvents: nextPublicEvents } : {}),
+        updatedAt: nowIso,
+      };
+
+      tx.update(demandRef, {
+        status: nextStatus,
+        closedAt: nextClosedAt,
+        pendingRequestCount,
+        events: nextEvents,
+        ...(nextPublicEvents ? { publicEvents: nextPublicEvents } : {}),
+        updatedAt: nowIso,
+      });
+
+      if (!fresh.confidential && fresh.isPublic) {
+        tx.set(db.collection('publicDiary').doc(demandId), buildServerPublicDiaryEntry(updatedDemand));
+      }
+    });
+
+    res.json({ ok: true, demand: sanitizeDemandForClient(updatedDemand, 'admin') });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em POST /api/demands/:id/events/:eventId/delete', {
+      origin: 'functions -> /api/demands/:id/events/:eventId/delete',
+      demandId,
+      eventId,
+      message: (err as Error)?.message,
+    });
+    res.status(400).json({ error: (err as Error)?.message || 'Não foi possível excluir o evento.' });
+  }
+});
+
 // Unifica múltiplas demandas sobre o mesmo assunto em um único processo acessível por todos os solicitantes
 app.post('/api/demands/merge', async (req, res) => {
   const decoded = await verifyBearerToken(req);

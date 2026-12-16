@@ -1026,6 +1026,111 @@ export async function dispatchAdminDemandAction(
   return { demand: updated, notifiedByEmail: false };
 }
 
+export async function updateDemandEventAdmin(params: {
+  demand: DemandSubmission;
+  eventId: string;
+  title: string;
+  message: string;
+  dueDate?: string | null;
+  requestedItems?: string[];
+}): Promise<DemandSubmission> {
+  const cleanTitle = params.title.trim().slice(0, 160);
+  const cleanMsg = params.message.trim().slice(0, 4000);
+  if (cleanTitle.length < 2 || cleanMsg.length < 2) {
+    throw new Error('Informe título e descrição válidos para o evento.');
+  }
+
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/events/${encodeURIComponent(params.eventId)}/update`,
+    {
+      method: 'POST',
+      includeAuth: true,
+      includeMulherUnlock: Boolean(params.demand.confidential),
+      body: {
+        title: cleanTitle,
+        message: cleanMsg,
+        ...(params.dueDate !== undefined ? { dueDate: params.dueDate } : {}),
+        ...(params.requestedItems !== undefined ? { requestedItems: params.requestedItems } : {}),
+      },
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  // Fallback local
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  const nowIso = new Date().toISOString();
+  const nextEvents = base.events.map((ev) => {
+    if (ev.id !== params.eventId) return ev;
+    const nextEv: DemandEvent = { ...ev, title: cleanTitle, message: cleanMsg };
+    if (params.dueDate === null || params.dueDate === '') {
+      delete nextEv.dueDate;
+    } else if (params.dueDate) {
+      nextEv.dueDate = params.dueDate;
+    }
+    if (params.requestedItems !== undefined) {
+      nextEv.requestedItems = params.requestedItems.length > 0 ? params.requestedItems : undefined;
+    }
+    return nextEv;
+  });
+  const updated: DemandSubmission = { ...base, events: nextEvents, updatedAt: nowIso };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
+export async function deleteDemandEventAdmin(params: {
+  demand: DemandSubmission;
+  eventId: string;
+}): Promise<DemandSubmission> {
+  const apiRes = await tryApiJson<{ ok: boolean; demand: DemandSubmission }>(
+    `/demands/${params.demand.id}/events/${encodeURIComponent(params.eventId)}/delete`,
+    {
+      method: 'POST',
+      includeAuth: true,
+      includeMulherUnlock: Boolean(params.demand.confidential),
+      body: {},
+    },
+  );
+
+  if (apiRes.status === 'http_error') {
+    throw new Error(apiRes.message);
+  }
+  if (apiRes.status === 'ok') {
+    return normalizeDemand(apiRes.data.demand);
+  }
+
+  // Fallback local
+  const localList = readLocalDemands();
+  const base = localList.find((d) => d.id === params.demand.id) || params.demand;
+  const target = base.events.find((ev) => ev.id === params.eventId);
+  if (!target) throw new Error('Evento não encontrado.');
+  if (base.events.length <= 1 || target.type === 'abertura') {
+    throw new Error('Não é possível excluir a autuação inicial do processo.');
+  }
+  const nowIso = new Date().toISOString();
+  const nextEvents = base.events
+    .filter((ev) => ev.id !== params.eventId)
+    .map((ev, idx) => ({ ...ev, sequence: idx + 1 }));
+  const hasFinalization = nextEvents.some((ev) => ev.type === 'finalizacao');
+  const nextStatus: DemandStatus = base.status === 'finalizada' && !hasFinalization ? 'em_analise' : base.status;
+  const updated: DemandSubmission = {
+    ...base,
+    status: nextStatus,
+    closedAt: nextStatus === 'finalizada' ? base.closedAt || nowIso : null,
+    pendingRequestCount: countOpenSolicitations(nextEvents),
+    events: nextEvents,
+    updatedAt: nowIso,
+  };
+  upsertLocalDemand(updated);
+  return updated;
+}
+
 export async function mergeDemandsAdmin(params: {
   target: DemandSubmission;
   sources: DemandSubmission[];

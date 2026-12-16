@@ -447,7 +447,16 @@ export function sanitizeDemandForClient(
   );
 
   if (!isUnified) {
-    return rest;
+    return {
+      ...rest,
+      events: doc.events.map((ev) => ({
+        ...ev,
+        authorLabel:
+          ev.authorRole === 'diretoria' || ev.authorRole === 'sistema'
+            ? ev.authorLabel
+            : '[REDACTED]',
+      })),
+    };
   }
 
   // Em processos unificados, usuários veem todo o conteúdo, exceto nomes e identificações ([REDACTED])

@@ -413,6 +413,17 @@ describe('Rotas HTTP Express de Governança e Atas (/api)', () => {
     expect(forAdmin.senderEmail).toBe('maria@furb.br');
     expect(forAdmin.participantUids).toEqual(['uid-maria', 'uid-joao']);
     expect(forAdmin.events[0].authorLabel).toBe('Maria Silva');
+
+    const singleUserDoc: ServerDemandDoc = {
+      ...unifiedDoc,
+      mergedProtocols: undefined,
+      mergedSourceIds: undefined,
+      participantUids: ['uid-maria'],
+      participantEmails: ['maria@furb.br'],
+    };
+    const singleForRequester = sanitizeDemandForClient(singleUserDoc, 'requester');
+    expect(singleForRequester.events[0].authorLabel).toBe('[REDACTED]');
+    expect(singleForRequester.events[1].authorLabel).toBe('Diretoria CAMBLU');
   });
 
   it('buildServerPublicDiaryEntry inclui autos completos do processo com [REDACTED] em todos os eventos publicados', () => {
