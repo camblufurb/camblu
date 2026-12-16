@@ -232,7 +232,7 @@ export function buildPublicMeetingMinute(
 }
 
 /**
- * Local institutional prose formatter used only in offline demo mode (`!isFirebaseConfigured`)
+ * Local simple-prose formatter used only in offline demo mode (`!isFirebaseConfigured`)
  * so localhost testing experiences the full AI workflow without requiring cloud credentials.
  */
 export function formatNotesLocallyForDemo(title: string, notes: string): string {
@@ -245,7 +245,7 @@ export function formatNotesLocallyForDemo(title: string, notes: string): string 
 
   if (fragments.length === 0) {
     return cleanTitle
-      ? `Em relação à pauta "${cleanTitle}", o assunto foi apresentado aos membros presentes para conhecimento institucional, registrando-se anuência da diretoria sem ressalvas adicionais.`
+      ? `Sobre a pauta "${cleanTitle}", o assunto foi apresentado aos presentes, sem novos encaminhamentos.`
       : '';
   }
 
@@ -255,10 +255,10 @@ export function formatNotesLocallyForDemo(title: string, notes: string): string 
   });
 
   const lead = cleanTitle
-    ? `Passando-se à apreciação da pauta "${cleanTitle}", foram expostos e debatidos pela diretoria os seguintes pontos: `
-    : 'Em prosseguimento à ordem do dia, registrou-se a discussão acerca de: ';
+    ? `Na pauta "${cleanTitle}", foram tratados os seguintes pontos: `
+    : 'Na reunião, foram tratados os seguintes pontos: ';
 
-  return `${lead}${normalized.join('; ')}. Após deliberação colegiada entre os membros presentes, restaram aprovados por unanimidade os encaminhamentos estabelecidos.`;
+  return `${lead}${normalized.join('; ')}. Após a conversa, os encaminhamentos foram aprovados pelos presentes.`;
 }
 
 export async function requestInstitutionalMinutesFormatting(params: {

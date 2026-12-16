@@ -36,7 +36,7 @@ function sanitizePlainProse(raw: string): string {
 }
 
 /**
- * Deterministic formal converter used as a safety fallback if an external LLM call is unavailable.
+ * Deterministic simple-prose converter used as a safety fallback if an external LLM call is unavailable.
  */
 export function buildDeterministicInstitutionalFallback(title: string, notes: string): string {
   const cleanTitle = String(title || '').trim();
@@ -48,7 +48,7 @@ export function buildDeterministicInstitutionalFallback(title: string, notes: st
 
   if (cleanNotes.length === 0) {
     return cleanTitle
-      ? `Em relação à pauta "${cleanTitle}", o tema foi submetido à apreciação dos membros presentes, registrando-se ciência da diretoria sem encaminhamentos adicionais.`
+      ? `Sobre a pauta "${cleanTitle}", o assunto foi apresentado aos presentes, sem novos encaminhamentos.`
       : '';
   }
 
@@ -59,16 +59,25 @@ export function buildDeterministicInstitutionalFallback(title: string, notes: st
   });
 
   const prefix = cleanTitle
-    ? `Passando-se à tratativa da pauta "${cleanTitle}", procedeu-se à exposição e deliberação acerca dos seguintes pontos: `
-    : 'Em continuidade à ordem do dia, tratou-se do seguinte ponto: ';
+    ? `Na pauta "${cleanTitle}", foram tratados os seguintes pontos: `
+    : 'Na reunião, foram tratados os seguintes pontos: ';
 
   const joined = normalizedSentences.join('; ');
-  return `${prefix}${joined}. Após discussão entre os membros presentes, restaram aprovados os encaminhamentos pertinentes pela gestão.`;
+  return `${prefix}${joined}. Após a conversa, a diretoria aprovou os encaminhamentos.`;
 }
 
+const MINUTES_SHARED_RULES = [
+  '- Escreva em terceira pessoa com linguagem simples, direta, clara e objetiva, sem uso excessivo da norma culta, sem rebuscamento e sem juridiquês.',
+  '- Prefira construções naturais de ata (ex.: "Discutiu-se sobre...", "Ficou decidido que...", "A diretoria aprovou...", "Ficou combinado que...") em vez de expressões empoladas ou arcaicas (como "acerca de", "restou deliberado", "procedeu-se à", "submetido à apreciação", "anuência").',
+  '- Preserve rigorosamente todos os fatos, valores, datas, responsáveis, prazos e decisões presentes nas anotações.',
+  '- NÃO invente informações, votos, valores ou nomes que não constem nas anotações.',
+  '- NÃO repita o cabeçalho de abertura ou encerramento geral da reunião (escreva apenas o texto referente à pauta).',
+  '- NÃO utilize Markdown, asteriscos, negrito, listas com marcadores, títulos numerados, hashtags ou emojis. Retorne apenas texto corrido puro.',
+];
+
 /**
- * Transforms one or multiple raw meeting agenda notes into formal Brazilian institutional ata prose
- * (3rd person, impersonal, ABNT-ready, zero Markdown or invented facts) using `gemini-3.5-flash-lite`.
+ * Transforms one or multiple raw meeting agenda notes into clear, direct, objective ata prose
+ * (3rd person, simple language without excessive formal norm, zero Markdown or invented facts) using `gemini-3.5-flash-lite`.
  */
 export async function formatAgendasWithFlashLite(
   input: FormatMinutesBatchInput,
@@ -90,7 +99,7 @@ export async function formatAgendasWithFlashLite(
     const single = validItems[0];
     const promptLines = [
       'Você é o(a) Secretário(a) Geral do CAMBLU (Centro Acadêmico de Medicina de Blumenau — FURB).',
-      'Transforme as anotações brutas da pauta abaixo em um parágrafo (ou parágrafos coesos) redigido em linguagem formal, impessoal e institucional, no formato padrão de Atas Acadêmicas brasileiras e normas da ABNT.',
+      'Transforme as anotações brutas da pauta abaixo em um parágrafo (ou parágrafos coesos) para ata de reunião, usando linguagem simples, direta e objetiva, em português claro e sem uso excessivo da norma culta.',
       input.meetingTitle ? `Reunião: ${input.meetingTitle}` : '',
       input.gestaoName ? `Gestão: ${input.gestaoName}` : '',
       input.meetingDate ? `Data: ${input.meetingDate}` : '',
@@ -98,11 +107,7 @@ export async function formatAgendasWithFlashLite(
       `Anotações brutas da pauta:\n${single.notes}`,
       '',
       'REGRAS OBRIGATÓRIAS:',
-      '- Escreva em terceira pessoa e voz passiva/impessoal própria de atas (ex.: "Passou-se à discussão acerca de...", "Restou deliberado que...", "Ficou acordado entre os diretores...").',
-      '- Preserve rigorosamente todos os fatos, valores, datas, responsáveis, prazos e decisões presentes nas anotações.',
-      '- NÃO invente informações, votos, valores ou nomes que não constem nas anotações.',
-      '- NÃO repita o cabeçalho de abertura ou encerramento geral da reunião (escreva apenas o texto referente a esta pauta específica).',
-      '- NÃO utilize Markdown, asteriscos, negrito, listas com marcadores, títulos numerados, hashtags ou emojis. Retorne apenas texto corrido puro.',
+      ...MINUTES_SHARED_RULES,
     ].filter(Boolean);
 
     const { payload } = await callGeminiGenerateContent({
@@ -144,17 +149,13 @@ export async function formatAgendasWithFlashLite(
 
   const batchPrompt = [
     'Você é o(a) Secretário(a) Geral do CAMBLU (Centro Acadêmico de Medicina de Blumenau — FURB).',
-    'Transforme as anotações brutas de CADA pauta listada abaixo em redação formal, impessoal e institucional no padrão de Atas Acadêmicas brasileiras (ABNT).',
+    'Transforme as anotações brutas de CADA pauta listada abaixo em texto corrido de ata de reunião, usando linguagem simples, direta e objetiva, em português claro e sem uso excessivo da norma culta.',
     input.meetingTitle ? `Reunião: ${input.meetingTitle}` : '',
     input.gestaoName ? `Gestão: ${input.gestaoName}` : '',
     input.meetingDate ? `Data: ${input.meetingDate}` : '',
     '',
     'REGRAS OBRIGATÓRIAS PARA CADA PAUTA:',
-    '- Escreva em terceira pessoa e linguagem formal de ata ("Trataram-se dos encaminhamentos...", "Deliberou-se por...", "Registrou-se que...").',
-    '- Mantenha 100% de fidelidade aos fatos, datas, valores, nomes e decisões informados nas anotações.',
-    '- Não invente informações não mencionadas.',
-    '- Não inclua cabeçalho ou encerramento geral da ata; gere apenas o texto formal correspondente a cada pauta.',
-    '- Não use Markdown, asteriscos, bullets, títulos ou emojis; cada `formattedText` deve ser texto corrido puro.',
+    ...MINUTES_SHARED_RULES,
     '- Responda EXCLUSIVAMENTE com um JSON válido no formato: {"items": [{"id": string, "formattedText": string}]} contendo exatamente os mesmos IDs recebidos.',
     '',
     `PAUTAS_JSON:\n${JSON.stringify(serializedItems, null, 2)}`,

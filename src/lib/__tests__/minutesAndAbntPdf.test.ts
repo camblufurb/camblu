@@ -27,9 +27,11 @@ import {
 } from '../gestaoAttendanceReportExporter';
 import { normalizeDemand } from '../demands';
 import {
+  buildDeterministicInstitutionalFallback,
   formatAgendasWithFlashLite,
   GEMINI_MINUTES_MODEL,
 } from '../../../functions/src/minutesFormatter';
+import { formatNotesLocallyForDemo } from '../minutesService';
 import { GESTOES_SEED } from '../../data/gestoes';
 import type { DemandSubmission, GestaoPrivateMeta } from '../../types/domain';
 
@@ -68,8 +70,10 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
 
   it('transforma anotações individuais e em lote ("Arrumar todas") usando gemini-3.5-flash-lite', async () => {
     const requestedUrls: string[] = [];
-    const mockFetch = vi.fn(async (url: string | URL | Request) => {
+    const requestedBodies: string[] = [];
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       requestedUrls.push(String(url));
+      requestedBodies.push(String(init?.body || ''));
       return new Response(
         JSON.stringify({
           candidates: [
@@ -82,12 +86,12 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
                         {
                           id: 'p1',
                           formattedText:
-                            'Passou-se à deliberação acerca do cronograma da XXIII SECIMED, restando aprovada a abertura de editais científicos para o mês de agosto.',
+                            'Na pauta sobre o cronograma da XXIII SECIMED, ficou definido que os editais científicos serão abertos em agosto.',
                         },
                         {
                           id: 'p2',
                           formattedText:
-                            'Registrou-se a prestação de contas mensal da tesouraria, com aprovação unânime dos demonstrativos apresentados.',
+                            'A tesouraria apresentou a prestação de contas do mês e os presentes aprovaram os valores.',
                         },
                       ],
                     }),
@@ -115,10 +119,20 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
 
     expect(GEMINI_MINUTES_MODEL).toBe('gemini-3.5-flash-lite');
     expect(requestedUrls[0]).toContain('gemini-3.5-flash-lite:generateContent');
+    expect(requestedBodies[0]).toContain('linguagem simples, direta e objetiva');
+    expect(requestedBodies[0]).toContain('sem uso excessivo da norma culta');
     expect(batchRes.usedAi).toBe(true);
     expect(batchRes.items).toHaveLength(2);
     expect(batchRes.items[0].formattedText).toContain('XXIII SECIMED');
     expect(batchRes.items[1].formattedText).toContain('tesouraria');
+
+    const fallbackText = buildDeterministicInstitutionalFallback('SECIMED', 'definimos abrir edital em agosto');
+    expect(fallbackText).not.toContain('restaram aprovados');
+    expect(fallbackText).not.toContain('procedeu-se');
+
+    const localDemoText = formatNotesLocallyForDemo('SECIMED', 'definimos abrir edital em agosto');
+    expect(localDemoText).not.toContain('deliberação colegiada');
+    expect(localDemoText).not.toContain('restaram aprovados');
   });
 
   it('gera PDF nas dimensões e margens ABNT NBR 14724 com logo monocromática e assinaturas dos presentes', async () => {
