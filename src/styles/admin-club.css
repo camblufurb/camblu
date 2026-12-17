@@ -1,0 +1,274 @@
+@layer components {
+  /* ======================================================================
+     Configurador de Planos & Benefícios do Clube CAMBLU (/back/clube/planos)
+     ====================================================================== */
+  .club-admin-policy-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.9rem 1.1rem;
+    border-radius: var(--md-sys-shape-corner-lg);
+    background: var(--camblu-action-blue-container, #dbe9ff);
+    border: 1px solid rgb(59 130 247 / 0.28);
+    color: var(--md-sys-color-on-surface);
+  }
+
+  .club-admin-policy-banner .material-symbols-rounded {
+    color: var(--camblu-action-blue, #3b82f7);
+    flex-shrink: 0;
+    margin-block-start: 0.1rem;
+  }
+
+  .club-admin-tier-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.6rem;
+  }
+
+  .club-admin-tier-tab {
+    position: relative;
+    display: grid;
+    gap: 0.25rem;
+    text-align: start;
+    padding: 0.8rem 0.95rem;
+    border-radius: var(--md-sys-shape-corner-lg);
+    border: 2px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface);
+    cursor: pointer;
+    transition:
+      transform 220ms var(--m3-spring-spatial-fast, cubic-bezier(0.34, 1.56, 0.64, 1)),
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .club-admin-tier-tab:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--elevation-1);
+  }
+
+  .club-admin-tier-tab[aria-selected='true'] {
+    border-color: var(--tier-color, #3b82f7);
+    background: color-mix(in srgb, var(--tier-color, #3b82f7) 8%, var(--md-sys-color-surface-container-lowest));
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--tier-color, #3b82f7) 18%, transparent);
+  }
+
+  .club-admin-tier-tab__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .club-admin-tier-tab__name {
+    font-weight: 720;
+    font-size: 0.98rem;
+  }
+
+  .club-admin-tier-tab__price {
+    font-size: 0.82rem;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .club-admin-editor-grid {
+    display: grid;
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  @media (min-width: 68rem) {
+    .club-admin-editor-grid {
+      grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.85fr);
+    }
+  }
+
+  .club-admin-preview-sticky {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  @media (min-width: 68rem) {
+    .club-admin-preview-sticky {
+      position: sticky;
+      inset-block-start: calc(var(--header-block-size, 72px) + 1.25rem);
+    }
+  }
+
+  .club-admin-discount-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.85rem;
+  }
+
+  .club-admin-discount-box {
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.9rem 1rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low, rgb(15 23 42 / 0.03));
+    border: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .club-admin-preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .club-admin-preset-btn {
+    padding: 0.25rem 0.6rem;
+    border-radius: var(--md-sys-shape-corner-full);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.76rem;
+    font-weight: 650;
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      border-color 150ms ease,
+      transform 160ms ease;
+  }
+
+  .club-admin-preset-btn:hover {
+    border-color: var(--camblu-action-blue, #3b82f7);
+    color: var(--camblu-action-blue, #3b82f7);
+  }
+
+  .club-admin-preset-btn[aria-pressed='true'] {
+    background: var(--camblu-action-blue, #3b82f7);
+    border-color: var(--camblu-action-blue, #3b82f7);
+    color: #ffffff;
+  }
+
+  .club-admin-perk-list {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .club-admin-perk-row {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low, rgb(15 23 42 / 0.03));
+    border: 1px solid var(--md-sys-color-outline-variant);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  .club-admin-perk-row:focus-within {
+    border-color: var(--camblu-action-blue, #3b82f7);
+    box-shadow: 0 0 0 2px rgb(59 130 247 / 0.14);
+  }
+
+  .club-admin-perk-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .club-admin-perk-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .club-admin-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+    gap: 0.45rem;
+  }
+
+  .club-admin-icon-option {
+    display: grid;
+    place-items: center;
+    min-block-size: 42px;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-on-surface);
+    cursor: pointer;
+    transition: transform 160ms ease, background-color 150ms ease, border-color 150ms ease;
+  }
+
+  .club-admin-icon-option:hover {
+    transform: scale(1.06);
+    border-color: var(--camblu-action-blue, #3b82f7);
+    color: var(--camblu-action-blue, #3b82f7);
+  }
+
+  .club-admin-icon-option[aria-pressed='true'] {
+    background: var(--camblu-action-blue, #3b82f7);
+    border-color: var(--camblu-action-blue, #3b82f7);
+    color: #ffffff;
+  }
+
+  .club-admin-compare-row {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: var(--md-sys-color-surface-container-low, rgb(15 23 42 / 0.03));
+    border: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .club-admin-compare-cells {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.65rem;
+  }
+
+  .club-admin-compare-cell {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--md-sys-shape-corner-sm);
+    background: var(--md-sys-color-surface-container-lowest);
+    border: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  /* Barra flutuante One UI frosted pill para alterações não salvas */
+  .club-admin-save-bar {
+    position: sticky;
+    inset-block-end: 1rem;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1.15rem;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: rgb(255 255 255 / 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgb(59 130 247 / 0.35);
+    box-shadow: 0 12px 32px rgb(15 23 42 / 0.16);
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+    pointer-events: none;
+    transition:
+      opacity 220ms cubic-bezier(0.2, 0, 0, 1),
+      transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .club-admin-save-bar[data-visible='true'] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .club-admin-tier-tab,
+    .club-admin-preset-btn,
+    .club-admin-icon-option,
+    .club-admin-save-bar {
+      transition: none;
+    }
+  }
+}

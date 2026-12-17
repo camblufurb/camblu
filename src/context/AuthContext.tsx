@@ -57,7 +57,7 @@ interface AuthContextValue {
   uploadEnrollmentSummaryPdf: (file: File) => Promise<EnrollmentUploadResult>;
   verifyEnrollmentSummary: () => Promise<EnrollmentVerifyResult>;
   removeEnrollmentSummaryPdf: () => Promise<void>;
-  updateMembershipLocal: (tier: MembershipTier, cycle: MembershipCycle) => Promise<void>;
+  updateMembershipLocal: (tier: MembershipTier, cycle: MembershipCycle, priceCents?: number | null) => Promise<void>;
   cancelClubMembership: () => Promise<void>;
   findDemoUserByCpf: (cpf: string) => UserProfile | null;
   allDemoUsers: UserProfile[];
@@ -822,7 +822,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const updateMembershipLocal = async (tier: MembershipTier, cycle: MembershipCycle) => {
+  const updateMembershipLocal = async (
+    tier: MembershipTier,
+    cycle: MembershipCycle,
+    priceCents?: number | null,
+  ) => {
     if (!profile) return;
     const months = cycle === 'mensal' ? 1 : 6;
     const nowIso = new Date().toISOString();
@@ -831,6 +835,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...profile,
       membershipTier: tier,
       membershipCycle: cycle,
+      membershipPriceCents: tier === 'none' ? null : (typeof priceCents === 'number' ? priceCents : profile.membershipPriceCents ?? null),
       membershipActive: tier !== 'none',
       membershipSubscribedAt: tier === 'none' ? null : nowIso,
       membershipValidUntil: tier === 'none' ? null : valid.toISOString(),
@@ -881,6 +886,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 membershipActive: false,
                 membershipTier: 'none',
                 membershipCycle: undefined,
+                membershipPriceCents: null,
                 membershipValidUntil: null,
                 updatedAt,
               }
@@ -900,6 +906,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       membershipActive: false,
       membershipTier: 'none',
       membershipCycle: undefined,
+      membershipPriceCents: null,
       membershipValidUntil: null,
       updatedAt,
     });
@@ -979,7 +986,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
   const stableUpdateMembership = useCallback(
-    (tier: MembershipTier, cycle: MembershipCycle) => latestActionsRef.current.updateMembershipLocal(tier, cycle),
+    (tier: MembershipTier, cycle: MembershipCycle, priceCents?: number | null) =>
+      latestActionsRef.current.updateMembershipLocal(tier, cycle, priceCents),
     [],
   );
   const stableCancelMembership = useCallback(

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { calculateShopPrice } from '../lib/clubPricing';
+import { calculateShopPrice, getTierBenefitsConfig } from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import { isSafeCheckoutRedirectUrl } from '../lib/validators';
@@ -36,6 +36,7 @@ interface ShopCartContextValue {
   totalItemsCount: number;
   subtotalCents: number;
   discountCents: number;
+  discountPercent: number;
   totalCents: number;
   addToCart: (product: ShopProduct, size: string, colorName?: string, extraOptionSelected?: boolean) => boolean;
   updateQuantity: (
@@ -67,7 +68,7 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 export function ShopCartProvider({ children }: { children: React.ReactNode }) {
-  const { addOrder } = useAppData();
+  const { addOrder, clubConfig } = useAppData();
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
   const { notify } = useToast();
 
@@ -89,7 +90,12 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     subtotalCents,
     profile?.membershipTier || 'none',
     Boolean(profile?.membershipActive),
+    clubConfig,
   );
+  const discountPercent =
+    profile?.membershipActive && profile.membershipTier !== 'none'
+      ? getTierBenefitsConfig(profile.membershipTier, clubConfig).shopDiscountPercent
+      : 0;
   const totalItemsCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
   const addToCart = (
@@ -290,6 +296,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         totalItemsCount,
         subtotalCents,
         discountCents,
+        discountPercent,
         totalCents,
         addToCart,
         updateQuantity,

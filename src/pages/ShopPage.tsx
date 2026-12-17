@@ -18,7 +18,7 @@ import { formatBrlFromCents } from '../lib/validators';
  * e catálogo completo com cartões clicáveis.
  */
 export function ShopPage() {
-  const { products, orders } = useAppData();
+  const { products, orders, clubConfig } = useAppData();
   const { profile } = useAuth();
   const { totalItemsCount, setCartOpen, clearCart } = useShopCart();
   const { notify } = useToast();
@@ -174,6 +174,7 @@ export function ShopPage() {
               prod.priceCents,
               profile?.membershipTier || 'none',
               Boolean(profile?.membershipActive),
+              clubConfig,
             );
             const spanClass =
               idx % 4 === 0
@@ -296,6 +297,7 @@ export function ShopPage() {
               prod.priceCents,
               profile?.membershipTier || 'none',
               Boolean(profile?.membershipActive),
+              clubConfig,
             );
             return (
               <Link

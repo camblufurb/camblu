@@ -6,12 +6,12 @@ import { computeClubStats, computeEventStats, computeShopStats } from '../../lib
 import { formatBrlFromCents } from '../../lib/validators';
 
 export function AdminDashboardPage() {
-  const { products, orders, adminMembers, tickets, events, certificates, transparencyMeta, demands } = useAppData();
+  const { products, orders, adminMembers, tickets, events, certificates, transparencyMeta, demands, clubConfig } = useAppData();
 
   const shopStats = useMemo(() => computeShopStats(products, orders), [products, orders]);
   const clubStats = useMemo(
-    () => computeClubStats(adminMembers, orders, tickets),
-    [adminMembers, orders, tickets],
+    () => computeClubStats(adminMembers, orders, tickets, undefined, clubConfig),
+    [adminMembers, orders, tickets, clubConfig],
   );
 
   const maxProductUnits = Math.max(1, ...shopStats.topProducts.map((p) => p.unitsSold));

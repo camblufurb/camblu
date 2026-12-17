@@ -7,8 +7,57 @@ export type TShirtSize = 'PP' | 'P' | 'M' | 'G' | 'GG' | 'XG' | 'XXG' | 'Baby Lo
 /** Nível de assinatura vigente no Clube CAMBLU. */
 export type MembershipTier = 'none' | 'comum' | 'raro' | 'epico' | 'lendario';
 
+/** Níveis pagos configuráveis do Clube CAMBLU. */
+export type PaidMembershipTier = Exclude<MembershipTier, 'none'>;
+
 /** Ciclo de cobrança da assinatura do Clube CAMBLU. */
 export type MembershipCycle = 'mensal' | 'semestral';
+
+/** Item de benefício exibido no cartão de um nível do Clube CAMBLU. */
+export interface ClubPerkEntry {
+  text: string;
+  icon: string;
+  isNewAtTier?: boolean;
+}
+
+/** Linha da tabela comparativa lado a lado exibida em `/clube`. */
+export interface ClubComparisonRow {
+  feature: string;
+  comum: string | boolean;
+  raro: string | boolean;
+  epico: string | boolean;
+  lendario: string | boolean;
+}
+
+/** Regras automáticas de desconto aplicadas no site e no checkout Stripe para um nível do Clube. */
+export interface ClubTierBenefitsConfig {
+  /** Percentual de desconto na Lojinha Oficial (0 a 100). */
+  shopDiscountPercent: number;
+  /** Percentual de desconto em eventos regulares do CAMBLU (0 a 100; 100 = gratuito). */
+  regularEventDiscountPercent: number;
+  /** Percentual de desconto na SECIMED (0 a 100; 100 = gratuito). */
+  secimedDiscountPercent: number;
+}
+
+/** Configuração editável de um nível específico do Clube CAMBLU. */
+export interface ClubPlanConfigEntry {
+  tier: PaidMembershipTier;
+  name: string;
+  levelLabel: string;
+  tagline: string;
+  monthlyCents: number;
+  semesterCents: number;
+  popular?: boolean;
+  benefitsConfig: ClubTierBenefitsConfig;
+  perks: ClubPerkEntry[];
+}
+
+/** Documento de configuração global do Clube CAMBLU (`clubConfig/plans` — sem PII). */
+export interface ClubConfig {
+  plans: Record<PaidMembershipTier, ClubPlanConfigEntry>;
+  comparisonRows: ClubComparisonRow[];
+  updatedAt: string;
+}
 
 /**
  * Perfil completo do estudante ou integrante da diretoria armazenado em `users/{uid}`.
@@ -41,6 +90,8 @@ export interface UserProfile {
   enrollmentVerificationReason?: string;
   membershipTier: MembershipTier;
   membershipCycle?: MembershipCycle;
+  /** Valor (em centavos) contratado na assinatura ativa vigente; preservado para assinantes antigos e limpo no cancelamento. */
+  membershipPriceCents?: number | null;
   /** Data/hora limite (ISO 8601) da vigência atual do Clube CAMBLU. */
   membershipValidUntil?: string | null;
   membershipSubscribedAt?: string | null;

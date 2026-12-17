@@ -23,7 +23,7 @@ import { formatBrlFromCents } from '../lib/validators';
 export function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const { products } = useAppData();
+  const { products, clubConfig } = useAppData();
   const { profile } = useAuth();
   const { addToCart, totalItemsCount, setCartOpen } = useShopCart();
   const { notify } = useToast();
@@ -226,6 +226,7 @@ export function ProductDetailPage() {
     effectiveUnitPriceCents,
     profile?.membershipTier || 'none',
     Boolean(profile?.membershipActive),
+    clubConfig,
   );
 
   const relatedProducts = products

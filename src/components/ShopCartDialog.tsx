@@ -15,6 +15,7 @@ export function ShopCartDialog() {
     submitting,
     subtotalCents,
     discountCents,
+    discountPercent,
     totalCents,
     updateQuantity,
     removeFromCart,
@@ -117,7 +118,7 @@ export function ShopCartDialog() {
             </div>
             {discountCents > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--md-sys-color-success)' }}>
-                <span>Desconto Clube CAMBLU (10%)</span>
+                <span>Desconto Clube CAMBLU ({discountPercent}%)</span>
                 <strong>-{formatBrlFromCents(discountCents)}</strong>
               </div>
             )}

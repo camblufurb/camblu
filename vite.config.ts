@@ -1,8 +1,36 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fetchCambluGoogleCalendarEvents } from './functions/src/googleCalendar';
+
+function localGoogleCalendarApiPlugin(): Plugin {
+  return {
+    name: 'camblu-local-google-calendar-api',
+    configureServer(server) {
+      server.middlewares.use('/api/calendar/google-events', async (_req, res) => {
+        try {
+          const events = await fetchCambluGoogleCalendarEvents();
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'public, max-age=300');
+          res.end(JSON.stringify({ ok: true, events }));
+        } catch (err) {
+          res.statusCode = 502;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              ok: false,
+              events: [],
+              error: err instanceof Error ? err.message : 'Falha ao consultar Google Agenda.',
+            }),
+          );
+        }
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), localGoogleCalendarApiPlugin()],
   build: {
     outDir: 'dist',
     rollupOptions: {

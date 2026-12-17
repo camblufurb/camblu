@@ -1,7 +1,8 @@
-import { CLUB_PLANS, getPlanPriceCents } from './clubPricing';
+import { CLUB_MIN_PRICE_CENTS, getLegacyPlanPriceCents, resolveClubPlans } from './clubPricing';
 import type {
   CambluEvent,
   CertificateRecord,
+  ClubConfig,
   MembershipTier,
   ShopOrder,
   ShopProduct,
@@ -218,9 +219,11 @@ export function computeClubStats(
   orders: ShopOrder[],
   tickets: Ticket[],
   referenceTimeMs = Date.now(),
+  clubConfig?: ClubConfig | null,
 ): ClubStats {
+  const resolvedPlans = resolveClubPlans(clubConfig);
   const tierMap = new Map<Exclude<MembershipTier, 'none'>, ClubTierBreakdown>();
-  for (const plan of CLUB_PLANS) {
+  for (const plan of resolvedPlans) {
     tierMap.set(plan.tier, {
       tier: plan.tier,
       name: plan.name,
@@ -245,7 +248,12 @@ export function computeClubStats(
 
     activeSubscribers += 1;
     const cycle = member.membershipCycle || 'mensal';
-    const cyclePrice = getPlanPriceCents(tier, cycle);
+    const cyclePrice =
+      typeof member.membershipPriceCents === 'number' &&
+      Number.isFinite(member.membershipPriceCents) &&
+      member.membershipPriceCents >= CLUB_MIN_PRICE_CENTS
+        ? Math.round(member.membershipPriceCents)
+        : getLegacyPlanPriceCents(tier, cycle);
     const monthlyEquivalent = cycle === 'semestral' ? Math.round(cyclePrice / 6) : cyclePrice;
     mrrCents += monthlyEquivalent;
 

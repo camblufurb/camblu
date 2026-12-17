@@ -1,21 +1,30 @@
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { CambluCrest } from '../components/SponsorLogos';
 import { useToast } from '../components/ToastProvider';
+import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
-import { CLUB_COMPARISON_ROWS, CLUB_PLANS, getPlanPriceCents } from '../lib/clubPricing';
+import {
+  resolveClubComparisonRows,
+  resolveClubPlans,
+  resolveSubscriberPlanPrice,
+} from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import { formatBrlFromCents, isSafeCheckoutRedirectUrl } from '../lib/validators';
 import type { MembershipCycle, MembershipTier } from '../types/domain';
 
 export function ClubPage() {
+  const { clubConfig } = useAppData();
   const { profile, signInWithGoogle, updateMembershipLocal, isDemoMode } = useAuth();
   const { notify } = useToast();
   const [cycle, setCycle] = useState<MembershipCycle>('mensal');
   const [submittingTier, setSubmittingTier] = useState<string | null>(null);
+
+  const resolvedPlans = useMemo(() => resolveClubPlans(clubConfig), [clubConfig]);
+  const comparisonRows = useMemo(() => resolveClubComparisonRows(clubConfig), [clubConfig]);
 
   const handleSubscribe = async (tier: Exclude<MembershipTier, 'none'>) => {
     if (!profile) {
@@ -54,7 +63,8 @@ export function ClubPage() {
         throw new Error('Sessão de assinatura não retornada pelo servidor.');
       }
 
-      await updateMembershipLocal(tier, cycle);
+      const { priceCents } = resolveSubscriberPlanPrice(tier, cycle, profile, clubConfig);
+      await updateMembershipLocal(tier, cycle, priceCents);
       notify(`Assinatura Clube CAMBLU ${tier.toUpperCase()} (${cycle}) ativada!`);
     } catch (err) {
       logError('Clube', 'ClubPage.handleSubscribe -> POST /api/checkout/membership', err, { tier, cycle });
@@ -129,10 +139,15 @@ export function ClubPage() {
         </div>
       </div>
 
-      {/* Cards de Raridade em Escada Progressiva (4 -> 6 -> 8 -> 10 benefícios) */}
+      {/* Cards de Raridade em Escada Progressiva */}
       <div className="club-tiers-grid">
-        {CLUB_PLANS.map((plan, idx) => {
-          const priceCents = getPlanPriceCents(plan.tier, cycle);
+        {resolvedPlans.map((plan, idx) => {
+          const { priceCents, isGrandfathered, currentConfigPriceCents } = resolveSubscriberPlanPrice(
+            plan.tier,
+            cycle,
+            profile,
+            clubConfig,
+          );
           const monthlyEquivalent = cycle === 'semestral' ? Math.round(priceCents / 6) : priceCents;
           const isCurrent = profile?.membershipActive && profile.membershipTier === plan.tier;
 
@@ -171,6 +186,11 @@ export function ClubPage() {
                       / {cycle === 'mensal' ? 'mês' : 'semestre'}
                     </span>
                   </div>
+                  {isGrandfathered && (
+                    <span style={{ fontSize: '0.78rem', color: '#fef08a', display: 'block', marginBlockStart: '0.2rem', fontWeight: 650 }}>
+                      Valor antigo garantido na sua assinatura ativa (novas assinaturas: {formatBrlFromCents(currentConfigPriceCents)})
+                    </span>
+                  )}
                   {cycle === 'semestral' && (
                     <span style={{ fontSize: '0.78rem', color: 'rgb(255 255 255 / 0.84)', display: 'block', marginBlockStart: '0.2rem' }}>
                       Equivalente a {formatBrlFromCents(monthlyEquivalent)}/mês
@@ -186,9 +206,9 @@ export function ClubPage() {
                 </div>
 
                 <ul className="club-perk-list">
-                  {plan.perks.map((perk) => (
+                  {plan.perks.map((perk, perkIdx) => (
                     <li
-                      key={perk.text}
+                      key={`${perkIdx}-${perk.text}`}
                       className="club-perk-item"
                       data-highlight={perk.isNewAtTier ? 'true' : 'false'}
                     >
@@ -253,19 +273,20 @@ export function ClubPage() {
             <thead>
               <tr>
                 <th>Benefício / Vantagem</th>
-                <th style={{ color: '#22a06b' }}>Comum</th>
-                <th style={{ color: '#3b82f7' }}>Raro</th>
-                <th style={{ color: '#7c3aed' }}>Épico</th>
-                <th style={{ color: '#9c7206' }}>Lendário</th>
+                {resolvedPlans.map((p) => (
+                  <th key={p.tier} style={{ color: p.tier === 'lendario' ? '#9c7206' : p.themeColor }}>
+                    {p.name}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {CLUB_COMPARISON_ROWS.map((row) => (
-                <tr key={row.feature}>
+              {comparisonRows.map((row, rowIdx) => (
+                <tr key={`${rowIdx}-${row.feature}`}>
                   <th>{row.feature}</th>
                   {(['comum', 'raro', 'epico', 'lendario'] as const).map((tierKey, colIdx) => {
                     const cell = row[tierKey];
-                    const planColor = CLUB_PLANS[colIdx].themeColor;
+                    const planColor = resolvedPlans[colIdx].themeColor;
                     return (
                       <td key={tierKey}>
                         {typeof cell === 'string' ? (
@@ -289,13 +310,13 @@ export function ClubPage() {
         </div>
 
         <div className="club-compare-mobile" aria-label="Comparação dos planos no celular">
-          {CLUB_COMPARISON_ROWS.map((row) => (
-            <div key={row.feature} className="m3-card m3-card--tonal" style={{ padding: '0.9rem', display: 'grid', gap: '0.6rem' }}>
+          {comparisonRows.map((row, rowIdx) => (
+            <div key={`${rowIdx}-${row.feature}`} className="m3-card m3-card--tonal" style={{ padding: '0.9rem', display: 'grid', gap: '0.6rem' }}>
               <strong style={{ fontSize: '0.92rem' }}>{row.feature}</strong>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.45rem' }}>
                 {(['comum', 'raro', 'epico', 'lendario'] as const).map((tierKey, colIdx) => {
                   const cell = row[tierKey];
-                  const planInfo = CLUB_PLANS[colIdx];
+                  const planInfo = resolvedPlans[colIdx];
                   return (
                     <div
                       key={tierKey}

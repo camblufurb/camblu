@@ -14,7 +14,7 @@ import type { EventLot, Ticket } from '../types/domain';
 export function EventDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const { events, tickets, addTicket, saveEvent } = useAppData();
+  const { events, tickets, addTicket, saveEvent, clubConfig } = useAppData();
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
   const { notify } = useToast();
 
@@ -51,6 +51,7 @@ export function EventDetailPage() {
         event,
         profile?.membershipTier || 'none',
         Boolean(profile?.membershipActive),
+        clubConfig,
       )
     : { finalCents: 0, discountCents: 0 };
 

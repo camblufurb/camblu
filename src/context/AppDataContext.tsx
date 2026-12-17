@@ -19,11 +19,13 @@ import {
 import { ANAIS_SEED, EDITAIS_SEED, EVENTS_SEED, ORDERS_SEED, PRODUCTS_SEED } from '../data/catalogSeeds';
 import { GESTOES_SEED } from '../data/gestoes';
 import { LIGAS_SEED } from '../data/ligas';
+import { buildDefaultClubConfig, DEFAULT_CLUB_CONFIG, normalizeClubConfig } from '../lib/clubPricing';
 import { TRANSPARENCY_ENTRIES_SEED, TRANSPARENCY_META_SEED } from '../data/transparencySeed';
 import type {
   AnaisEdition,
   CambluEvent,
   CertificateRecord,
+  ClubConfig,
   ClubPromotion,
   DemandSubmission,
   EditalItem,
@@ -61,6 +63,7 @@ interface AppDataState {
   demands: DemandSubmission[];
   publicDiary: PublicDiaryEntry[];
   clubPromotions: ClubPromotion[];
+  clubConfig: ClubConfig;
 }
 
 const DEFAULT_TICKETS: Ticket[] = [
@@ -348,6 +351,7 @@ const EMPTY_LIVE_STATE: AppDataState = {
   demands: [],
   publicDiary: [],
   clubPromotions: [],
+  clubConfig: DEFAULT_CLUB_CONFIG,
 };
 
 const INITIAL_STATE: AppDataState = {
@@ -368,6 +372,7 @@ const INITIAL_STATE: AppDataState = {
   demands: DEFAULT_DEMO_DEMANDS,
   publicDiary: [],
   clubPromotions: [],
+  clubConfig: DEFAULT_CLUB_CONFIG,
 };
 
 interface AppDataContextValue extends AppDataState {
@@ -418,6 +423,8 @@ interface AppDataContextValue extends AppDataState {
   upsertDemandLocal: (demand: DemandSubmission) => void;
   saveClubPromotion: (promo: ClubPromotion) => Promise<void>;
   deleteClubPromotion: (id: string) => Promise<void>;
+  saveClubConfig: (config: ClubConfig) => Promise<void>;
+  resetClubConfig: () => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -484,6 +491,7 @@ function loadState(): AppDataState {
     const gestaoPrivateMeta = parsed.gestaoPrivateMeta || DEFAULT_DEMO_GESTAO_PRIVATE_META;
     const meetingMinutes = Array.isArray(parsed.meetingMinutes) ? parsed.meetingMinutes : [];
     const publicAtas = Array.isArray(parsed.publicAtas) ? parsed.publicAtas : [];
+    const clubConfig = normalizeClubConfig(parsed.clubConfig);
     return {
       ...INITIAL_STATE,
       ...parsed,
@@ -497,6 +505,7 @@ function loadState(): AppDataState {
       publicAtas,
       transparencyMeta,
       demands,
+      clubConfig,
     };
   } catch {
     return INITIAL_STATE;
@@ -1013,6 +1022,28 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       },
     );
     unsubs.push(unsubPublicAtas);
+
+    const unsubClubConfig = onSnapshot(
+      doc(db, 'clubConfig', 'plans'),
+      (snap) => {
+        if (snap.exists()) {
+          logInfo('Firestore', 'Documento clubConfig/plans carregado');
+          setState((prev) => ({
+            ...prev,
+            clubConfig: normalizeClubConfig(snap.data() as Partial<ClubConfig>),
+          }));
+        } else {
+          setState((prev) => ({
+            ...prev,
+            clubConfig: DEFAULT_CLUB_CONFIG,
+          }));
+        }
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura de clubConfig/plans aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubClubConfig);
 
     return () => unsubs.forEach((u) => u());
   }, []);
@@ -1649,6 +1680,30 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [isAdmin],
   );
 
+  const saveClubConfig = useCallback(
+    async (config: ClubConfig) => {
+      const normalized = normalizeClubConfig({
+        ...config,
+        updatedAt: new Date().toISOString(),
+      });
+      setState((p) => ({ ...p, clubConfig: normalized }));
+      await persistDoc('clubConfig', 'plans', normalized);
+    },
+    [persistDoc],
+  );
+
+  const resetClubConfig = useCallback(async () => {
+    const defaults = buildDefaultClubConfig();
+    const nextConfig: ClubConfig = {
+      ...defaults,
+      updatedAt: new Date().toISOString(),
+    };
+    setState((p) => ({ ...p, clubConfig: nextConfig }));
+    if (isFirebaseConfigured && db && isAdmin) {
+      await persistDoc('clubConfig', 'plans', nextConfig);
+    }
+  }, [isAdmin, persistDoc]);
+
   const resetDemoData = useCallback(() => {
     localStorage.removeItem(STORE_KEY);
     localStorage.removeItem('camblu.eproc.localDemands.v1');
@@ -1695,6 +1750,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       upsertDemandLocal,
       saveClubPromotion,
       deleteClubPromotion,
+      saveClubConfig,
+      resetClubConfig,
       resetDemoData,
     }),
     [
@@ -1732,6 +1789,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       upsertDemandLocal,
       saveClubPromotion,
       deleteClubPromotion,
+      saveClubConfig,
+      resetClubConfig,
       resetDemoData,
     ],
   );

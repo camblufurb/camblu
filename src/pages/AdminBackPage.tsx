@@ -6,6 +6,7 @@ import { M3LoadingIndicator } from '../components/M3LoadingIndicator';
 
 const AdminAnaisPage = lazy(() => import('./back/AdminAnaisPage').then((m) => ({ default: m.AdminAnaisPage })));
 const AdminClubPage = lazy(() => import('./back/AdminClubPage').then((m) => ({ default: m.AdminClubPage })));
+const AdminClubPlansPage = lazy(() => import('./back/AdminClubPlansPage').then((m) => ({ default: m.AdminClubPlansPage })));
 const AdminDashboardPage = lazy(() => import('./back/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
 const AdminDemandsPage = lazy(() => import('./back/AdminDemandsPage').then((m) => ({ default: m.AdminDemandsPage })));
 const AdminEditaisPage = lazy(() => import('./back/AdminEditaisPage').then((m) => ({ default: m.AdminEditaisPage })));
@@ -78,6 +79,7 @@ export function AdminBackPage() {
           <Route path="lojinha/entregas" element={<AdminShopDeliveriesPage />} />
           <Route path="lojinha/historico" element={<AdminShopOrdersHistoryPage />} />
           <Route path="clube" element={<AdminClubPage />} />
+          <Route path="clube/planos" element={<AdminClubPlansPage />} />
           <Route path="eventos" element={<AdminEventsIndexPage />} />
           <Route path="eventos/novo" element={<AdminEventCreatePage />} />
           <Route path="eventos/historico" element={<AdminTicketPurchasesHistoryPage />} />

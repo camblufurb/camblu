@@ -25,7 +25,7 @@ function getModeLabel(mode: CambluEvent['mode']): string {
  * Catálogo público de eventos acadêmicos do CAMBLU separando vendas ativas do arquivo de eventos passados.
  */
 export function EventsPage() {
-  const { events } = useAppData();
+  const { events, clubConfig } = useAppData();
   const { profile } = useAuth();
   const [filter, setFilter] = useState<'todos' | 'presencial' | 'virtual' | 'misto' | 'secimed'>('todos');
 
@@ -112,6 +112,7 @@ export function EventsPage() {
                     ev,
                     profile?.membershipTier || 'none',
                     Boolean(profile?.membershipActive),
+                    clubConfig,
                   )
                 : null;
               const maxHours = baseLot

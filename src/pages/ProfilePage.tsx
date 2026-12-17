@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useAppData } from '../context/AppDataContext';
 import { useToast } from '../components/ToastProvider';
 import { ClubTierWaveChip } from '../components/ClubTierWaveChip';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
+import { resolveClubPlans } from '../lib/clubPricing';
 import { isEnrollmentRenewalNeeded, isEnrollmentVerifiedActive } from '../lib/memberCard';
-import { formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf, safeExternalUrl } from '../lib/validators';
+import { formatBrlFromCents, formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf, safeExternalUrl } from '../lib/validators';
 import { logError, logInfo } from '../lib/logger';
 import type { TShirtSize, UserAffiliation } from '../types/domain';
 
@@ -34,7 +36,9 @@ export function ProfilePage() {
     signInWithGoogle,
     isDemoMode,
   } = useAuth();
+  const { clubConfig } = useAppData();
   const { notify } = useToast();
+  const lowestMonthlyCents = Math.min(...resolveClubPlans(clubConfig).map((p) => p.monthlyCents));
 
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
@@ -555,7 +559,7 @@ export function ProfilePage() {
             <p style={{ color: '#d7ece0', marginBlockEnd: '1rem' }}>
               {profile.membershipActive
                 ? `Seus descontos na Lojinha e benefícios em eventos são aplicados automaticamente.`
-                : 'Assine a partir de R$ 3,50/mês para apoiar o CAMBLU e desbloquear descontos e eventos gratuitos.'}
+                : `Assine a partir de ${formatBrlFromCents(lowestMonthlyCents)}/mês para apoiar o CAMBLU e desbloquear descontos e eventos gratuitos.`}
             </p>
             <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <Link to={profile.membershipActive ? '/clube/cartao' : '/clube'} className="m3-btn m3-btn--gold btn-primary-25d">

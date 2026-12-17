@@ -1,0 +1,144 @@
+@layer components {
+  /* ======================================================================
+     Calendário Acadêmico — Lista "Próximas Datas" (Google Agenda + Marcos do Portal)
+     ====================================================================== */
+  .calendar-dates-list {
+    display: grid;
+    gap: 0.7rem;
+  }
+
+  /* Cartão em destaque visual para Marcos do Portal (Eventos CAMBLU e Editais) */
+  .calendar-date-card--portal {
+    position: relative;
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.95rem 1.05rem 0.95rem 1.15rem;
+    border-radius: var(--md-sys-shape-corner-lg);
+    text-decoration: none;
+    color: var(--md-sys-color-on-surface);
+    background: linear-gradient(
+      135deg,
+      rgb(59 130 247 / 0.11) 0%,
+      rgb(15 51 37 / 0.05) 60%,
+      var(--md-sys-color-surface-container-lowest) 100%
+    );
+    border: 1.5px solid rgb(59 130 247 / 0.42);
+    border-inline-start: 5px solid var(--camblu-action-blue, #3b82f7);
+    box-shadow: 0 4px 14px rgb(59 130 247 / 0.1);
+    transition:
+      transform 220ms var(--m3-spring-spatial-fast, cubic-bezier(0.34, 1.56, 0.64, 1)),
+      box-shadow 180ms ease,
+      border-color 180ms ease;
+  }
+
+  .calendar-date-card--portal:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 22px rgb(59 130 247 / 0.18);
+    border-color: var(--camblu-action-blue, #3b82f7);
+    text-decoration: none;
+  }
+
+  .calendar-date-card--portal .calendar-date-card__title {
+    font-size: 1rem;
+    font-weight: 720;
+    color: var(--md-sys-color-on-surface);
+  }
+
+  .calendar-date-card__portal-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: var(--camblu-action-blue, #3b82f7);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 720;
+    letter-spacing: 0.02em;
+  }
+
+  /* Cartão secundário limpo para eventos vindos do Google Agenda */
+  .calendar-date-card--google {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.8rem 0.95rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    text-decoration: none;
+    color: var(--md-sys-color-on-surface);
+    background: var(--md-sys-color-surface-container-low, rgb(15 23 42 / 0.03));
+    border: 1px solid var(--md-sys-color-outline-variant);
+    transition:
+      transform 200ms var(--m3-spring-spatial-fast, cubic-bezier(0.34, 1.56, 0.64, 1)),
+      border-color 160ms ease,
+      background-color 160ms ease;
+  }
+
+  .calendar-date-card--google:hover {
+    transform: translateY(-1px);
+    border-color: rgb(59 130 247 / 0.4);
+    background: var(--md-sys-color-surface-container);
+    text-decoration: none;
+  }
+
+  .calendar-date-card__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .calendar-date-card__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .calendar-date-card__date {
+    font-size: 0.84rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .calendar-date-card__footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-start: 0.1rem;
+  }
+
+  .calendar-date-skeleton {
+    block-size: 4.4rem;
+    border-radius: var(--md-sys-shape-corner-md);
+    background: linear-gradient(
+      90deg,
+      var(--md-sys-color-surface-container-low, #f1f5f9) 25%,
+      var(--md-sys-color-surface-container-high, #e2e8f0) 50%,
+      var(--md-sys-color-surface-container-low, #f1f5f9) 75%
+    );
+    background-size: 200% 100%;
+    animation: calendar-shimmer 1.3s ease-in-out infinite;
+  }
+
+  @keyframes calendar-shimmer {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .calendar-date-card--portal,
+    .calendar-date-card--google {
+      transition: none;
+    }
+    .calendar-date-skeleton {
+      animation: none;
+    }
+  }
+}

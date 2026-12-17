@@ -36,9 +36,12 @@ import {
   computeShopPricing,
   getMembershipTierCode,
   MEMBERSHIP_TIER_NAME_MAP,
+  resolveServerCheckoutMembershipPrice,
   type MembershipCycle,
   type MembershipTier,
 } from './pricing.js';
+import { loadServerClubConfig } from './clubConfig.js';
+import { fetchCambluGoogleCalendarEvents } from './googleCalendar.js';
 import {
   buildEventSeoMeta,
   buildProductSeoMeta,
@@ -659,10 +662,19 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
             });
         }
 
+        const metaPriceCents = Number(meta.priceCents);
+        const resolvedPaidPriceCents =
+          Number.isFinite(metaPriceCents) && metaPriceCents >= 50
+            ? Math.round(metaPriceCents)
+            : typeof session.amount_total === 'number' && session.amount_total >= 50
+              ? Math.round(session.amount_total)
+              : null;
+
         await userRef.set(
           {
             membershipTier: meta.tier,
             membershipCycle: cycle,
+            ...(resolvedPaidPriceCents !== null ? { membershipPriceCents: resolvedPaidPriceCents } : {}),
             membershipActive: true,
             membershipSubscribedAt: nowIso,
             membershipValidUntil: resolveMembershipPeriodEndIso(stripePeriodEndSec, cycle),
@@ -742,6 +754,9 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
         await snap.docs[0].ref.update({
           membershipActive: false,
           membershipTier: 'none',
+          membershipCycle: null,
+          membershipPriceCents: null,
+          membershipValidUntil: null,
           stripeSubscriptionId: null,
           updatedAt: new Date().toISOString(),
         });
@@ -783,6 +798,25 @@ app.use((req, res, next) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'camblu-api' });
+});
+
+/**
+ * Lê o feed iCalendar público do Google Agenda oficial do CAMBLU (`camblufurb@gmail.com`)
+ * e devolve os próximos compromissos já normalizados em JSON (com cache de 5 min no servidor).
+ */
+app.get('/api/calendar/google-events', async (_req, res) => {
+  try {
+    const events = await fetchCambluGoogleCalendarEvents();
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.json({ ok: true, events });
+  } catch (err) {
+    console.warn('[CAMBLU-API] Falha ao consultar Google Agenda público', {
+      origin: 'functions -> /api/calendar/google-events',
+      message: (err as Error)?.message,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(502).json({ ok: false, events: [], error: 'Não foi possível sincronizar o Google Agenda agora.' });
+  }
 });
 
 function getServerGeminiAuth(): GeminiAuthInput {
@@ -2051,11 +2085,13 @@ app.post('/api/checkout/event', async (req, res) => {
     }
 
     const membershipValid = isMembershipCurrentlyValid(userData);
+    const serverClubConfig = await loadServerClubConfig(db);
     const pricing = computeEventPricing(
       lot.priceCents,
       evData,
       (userData.membershipTier || 'none') as MembershipTier,
       membershipValid,
+      serverClubConfig,
     );
 
     // Gratuidade pelo Clube (Raro nos eventos regulares, Épico/Lendário em todos incluindo SECIMED) — transação atômica e única por usuário
@@ -2287,11 +2323,17 @@ app.post('/api/checkout/shop', async (req, res) => {
     }
 
     const membershipValid = isMembershipCurrentlyValid(userData);
+    const serverClubConfig = await loadServerClubConfig(db);
     const pricing = computeShopPricing(
       subtotalCents,
       (userData.membershipTier || 'none') as MembershipTier,
       membershipValid,
+      serverClubConfig,
     );
+    if (pricing.totalCents < 50) {
+      res.status(400).json({ error: 'Valor mínimo para pagamento via Stripe na Lojinha é R$ 0,50.' });
+      return;
+    }
 
     const draftId = `draft-${randomUUID()}`;
     await db.collection('checkoutDrafts').doc(draftId).set({
@@ -2368,7 +2410,24 @@ app.post('/api/checkout/membership', async (req, res) => {
   }
 
   try {
-    const unitAmount = CLUB_PRICE_MAP[tier][cycle];
+    const [serverClubConfig, userSnap] = await Promise.all([
+      loadServerClubConfig(db),
+      db.collection('users').doc(decoded.uid).get(),
+    ]);
+    const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+    const membershipCurrentlyValid = isMembershipCurrentlyValid(userData);
+    const { unitAmount } = resolveServerCheckoutMembershipPrice(
+      tier,
+      cycle,
+      userData,
+      membershipCurrentlyValid,
+      serverClubConfig,
+    );
+    if (!unitAmount || unitAmount < 50) {
+      res.status(400).json({ error: 'Valor do plano inválido para cobrança no Stripe.' });
+      return;
+    }
+    const planDisplayName = serverClubConfig.plans[tier]?.name || tier.toUpperCase();
     const isMonthly = cycle === 'mensal';
     const siteOrigin = resolveSiteOrigin(req);
     const stripe = getStripeClient();
@@ -2385,7 +2444,7 @@ app.post('/api/checkout/membership', async (req, res) => {
             unit_amount: unitAmount,
             ...(isMonthly ? { recurring: { interval: 'month' } } : {}),
             product_data: {
-              name: `Clube CAMBLU — Plano ${tier.toUpperCase()} (${cycle})`,
+              name: `Clube CAMBLU — Plano ${planDisplayName} (${cycle})`,
             },
           },
         },
@@ -2395,6 +2454,7 @@ app.post('/api/checkout/membership', async (req, res) => {
         uid: decoded.uid,
         tier,
         cycle,
+        priceCents: String(unitAmount),
       },
       success_url: `${siteOrigin}/clube/cartao?assinatura=sucesso`,
       cancel_url: `${siteOrigin}/clube?assinatura=cancelada`,
@@ -2460,6 +2520,7 @@ app.post('/api/club/cancel', async (req, res) => {
         membershipActive: false,
         membershipTier: 'none',
         membershipCycle: null,
+        membershipPriceCents: null,
         membershipValidUntil: null,
         stripeSubscriptionId: null,
         updatedAt,

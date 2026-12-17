@@ -17,7 +17,7 @@ import type { ClubPromotion, MembershipTier } from '../../types/domain';
 type ClubAdminTab = 'members' | 'promotions';
 
 export function AdminClubPage() {
-  const { adminMembers, orders, tickets, clubPromotions, saveClubPromotion, deleteClubPromotion } =
+  const { adminMembers, orders, tickets, clubPromotions, clubConfig, saveClubPromotion, deleteClubPromotion } =
     useAppData();
   const { notify } = useToast();
 
@@ -42,7 +42,10 @@ export function AdminClubPage() {
   const [txtPreviewPromo, setTxtPreviewPromo] = useState<ClubPromotion | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ClubPromotion | null>(null);
 
-  const stats = useMemo(() => computeClubStats(adminMembers, orders, tickets), [adminMembers, orders, tickets]);
+  const stats = useMemo(
+    () => computeClubStats(adminMembers, orders, tickets, undefined, clubConfig),
+    [adminMembers, orders, tickets, clubConfig],
+  );
   const availableTurmas = useMemo(() => extractAvailableTurmas(adminMembers), [adminMembers]);
 
   const filteredMembers = useMemo(() => {
@@ -215,40 +218,47 @@ export function AdminClubPage() {
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Seções do Clube CAMBLU"
-          className="m3-segmented-track"
-          style={
-            {
-              '--seg-count': 2,
-              '--seg-index': activeTab === 'members' ? 0 : 1,
-            } as CSSProperties
-          }
-        >
-          <span className="m3-segmented-pill" aria-hidden="true" />
-          <button
-            type="button"
-            role="tab"
-            id="tab-club-members"
-            className="m3-segmented-tab"
-            aria-selected={activeTab === 'members'}
-            onClick={() => setActiveTab('members')}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.65rem' }}>
+          <Link to="/back/clube/planos" className="m3-btn m3-btn--tonal" style={{ minBlockSize: '40px' }}>
+            <Icon name="tune" size={18} />
+            <span>Planos & Benefícios</span>
+          </Link>
+
+          <div
+            role="tablist"
+            aria-label="Seções do Clube CAMBLU"
+            className="m3-segmented-track"
+            style={
+              {
+                '--seg-count': 2,
+                '--seg-index': activeTab === 'members' ? 0 : 1,
+              } as CSSProperties
+            }
           >
-            <Icon name="group" size={18} />
-            <span>Sócios ({adminMembers.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-club-promotions"
-            className="m3-segmented-tab"
-            aria-selected={activeTab === 'promotions'}
-            onClick={() => setActiveTab('promotions')}
-          >
-            <Icon name="emoji_events" size={18} />
-            <span>Promoção por turma ({clubPromotions.length})</span>
-          </button>
+            <span className="m3-segmented-pill" aria-hidden="true" />
+            <button
+              type="button"
+              role="tab"
+              id="tab-club-members"
+              className="m3-segmented-tab"
+              aria-selected={activeTab === 'members'}
+              onClick={() => setActiveTab('members')}
+            >
+              <Icon name="group" size={18} />
+              <span>Sócios ({adminMembers.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-club-promotions"
+              className="m3-segmented-tab"
+              aria-selected={activeTab === 'promotions'}
+              onClick={() => setActiveTab('promotions')}
+            >
+              <Icon name="emoji_events" size={18} />
+              <span>Promoção por turma ({clubPromotions.length})</span>
+            </button>
+          </div>
         </div>
       </header>
 

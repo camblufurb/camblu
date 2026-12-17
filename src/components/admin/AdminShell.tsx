@@ -21,6 +21,7 @@ const ROUTE_LABELS: Record<string, string> = {
   entregas: 'Entregas',
   historico: 'Histórico de Compras',
   clube: 'Clube CAMBLU',
+  planos: 'Planos & Benefícios',
   eventos: 'Eventos',
   novo: 'Novo Evento',
   lotes: 'Lotes',
@@ -235,9 +236,13 @@ export function AdminShell() {
 
           <div className="admin-rail-group">
             <span className="admin-rail-heading">Clube CAMBLU</span>
-            <NavLink to="/back/clube" className="admin-rail-link">
+            <NavLink to="/back/clube" end className="admin-rail-link">
               <Icon name="workspace_premium" size={19} />
               <span>Clube & Sócios</span>
+            </NavLink>
+            <NavLink to="/back/clube/planos" className="admin-rail-link admin-rail-link--sub">
+              <Icon name="tune" size={18} />
+              <span>Planos & Benefícios</span>
             </NavLink>
           </div>
 

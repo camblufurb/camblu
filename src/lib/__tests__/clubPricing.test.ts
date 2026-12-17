@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildDefaultClubConfig,
   CLUB_COMPARISON_ROWS,
   CLUB_PLANS,
   calculateEventTicketPrice,
   calculateShopPrice,
   getMembershipTierCode,
+  getPlanPriceCents,
+  normalizeClubConfig,
+  resolveClubComparisonRows,
+  resolveClubPlans,
+  resolveSubscriberPlanPrice,
 } from '../clubPricing';
+import {
+  computeEventPricing,
+  computeShopPricing,
+  normalizeServerClubConfig,
+  resolveServerCheckoutMembershipPrice,
+} from '../../../functions/src/pricing';
 
 describe('clubPricing', () => {
   const secimedEvent = { isSecimed: true, hasCoffee: true, category: 'secimed' as const };
@@ -83,5 +95,182 @@ describe('clubPricing', () => {
     expect(getMembershipTierCode('raro', true)).toBe(2);
     expect(getMembershipTierCode('epico', true)).toBe(3);
     expect(getMembershipTierCode('lendario', true)).toBe(4);
+  });
+
+  it('applies custom clubConfig prices, discounts, perks and comparison rows on client and server', () => {
+    const customConfig = buildDefaultClubConfig();
+    customConfig.plans.comum.monthlyCents = 590;
+    customConfig.plans.comum.semesterCents = 3200;
+    customConfig.plans.comum.benefitsConfig = {
+      shopDiscountPercent: 15,
+      regularEventDiscountPercent: 25,
+      secimedDiscountPercent: 20,
+    };
+    customConfig.plans.raro.benefitsConfig = {
+      shopDiscountPercent: 20,
+      regularEventDiscountPercent: 50,
+      secimedDiscountPercent: 100,
+    };
+    customConfig.plans.comum.perks = [{ text: 'Benefício personalizado', icon: 'star', isNewAtTier: true }];
+    customConfig.comparisonRows = [
+      { feature: 'Benefício customizado', comum: '15% off', raro: true, epico: true, lendario: true },
+    ];
+
+    expect(getPlanPriceCents('comum', 'mensal', customConfig)).toBe(590);
+    expect(getPlanPriceCents('comum', 'semestral', customConfig)).toBe(3200);
+    expect(calculateShopPrice(10000, 'comum', true, customConfig)).toEqual({
+      totalCents: 8500,
+      discountCents: 1500,
+    });
+    expect(calculateEventTicketPrice(4000, coffeeEvent, 'comum', true, customConfig).finalCents).toBe(3000);
+    expect(calculateEventTicketPrice(6000, secimedEvent, 'comum', true, customConfig).finalCents).toBe(4800);
+    expect(calculateEventTicketPrice(4000, coffeeEvent, 'raro', true, customConfig).finalCents).toBe(2000);
+    expect(calculateEventTicketPrice(6000, secimedEvent, 'raro', true, customConfig).finalCents).toBe(0);
+
+    expect(resolveClubPlans(customConfig).find((p) => p.tier === 'comum')?.perks[0].text).toBe(
+      'Benefício personalizado',
+    );
+    expect(resolveClubComparisonRows(customConfig)).toHaveLength(1);
+
+    // Espelho no servidor (Cloud Functions)
+    const serverConfig = normalizeServerClubConfig(customConfig as unknown as Record<string, unknown>);
+    expect(computeShopPricing(10000, 'comum', true, serverConfig)).toEqual({
+      totalCents: 8500,
+      discountCents: 1500,
+    });
+    expect(computeEventPricing(4000, coffeeEvent, 'raro', true, serverConfig).finalCents).toBe(2000);
+    expect(computeEventPricing(6000, secimedEvent, 'raro', true, serverConfig).finalCents).toBe(0);
+  });
+
+  it('preserves grandfathered price for active subscribers and charges new price for new/canceled/expired returns', () => {
+    const now = new Date('2026-12-17T12:00:00.000Z').getTime();
+    const updatedConfig = buildDefaultClubConfig();
+    updatedConfig.plans.comum.monthlyCents = 990;
+    updatedConfig.plans.comum.semesterCents = 5500;
+    const serverConfig = normalizeServerClubConfig(updatedConfig as unknown as Record<string, unknown>);
+
+    // 1. Nova assinatura (nunca assinou) -> preço novo
+    expect(resolveSubscriberPlanPrice('comum', 'mensal', null, updatedConfig, now)).toEqual({
+      priceCents: 990,
+      isGrandfathered: false,
+      currentConfigPriceCents: 990,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'mensal', null, false, serverConfig)).toEqual({
+      unitAmount: 990,
+      isGrandfathered: false,
+    });
+
+    // 2. Assinante ativo legado (sem membershipPriceCents gravado) no mesmo plano/ciclo -> preço antigo legado (350)
+    const legacyActive = {
+      membershipActive: true,
+      membershipTier: 'comum' as const,
+      membershipCycle: 'mensal' as const,
+      membershipValidUntil: '2027-01-17T12:00:00.000Z',
+    };
+    expect(resolveSubscriberPlanPrice('comum', 'mensal', legacyActive, updatedConfig, now)).toEqual({
+      priceCents: 350,
+      isGrandfathered: true,
+      currentConfigPriceCents: 990,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'mensal', legacyActive, true, serverConfig)).toEqual({
+      unitAmount: 350,
+      isGrandfathered: true,
+    });
+
+    // 3. Assinante ativo com valor travado customizado (ex. 450) -> mantém 450
+    const lockedActive = {
+      membershipActive: true,
+      membershipTier: 'comum' as const,
+      membershipCycle: 'mensal' as const,
+      membershipPriceCents: 450,
+      membershipValidUntil: '2027-01-17T12:00:00.000Z',
+    };
+    expect(resolveSubscriberPlanPrice('comum', 'mensal', lockedActive, updatedConfig, now)).toEqual({
+      priceCents: 450,
+      isGrandfathered: true,
+      currentConfigPriceCents: 990,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'mensal', lockedActive, true, serverConfig)).toEqual({
+      unitAmount: 450,
+      isGrandfathered: true,
+    });
+
+    // 4. Assinante ativo trocando de ciclo (mensal -> semestral) -> paga o novo preço semestral (5500)
+    expect(resolveSubscriberPlanPrice('comum', 'semestral', lockedActive, updatedConfig, now)).toEqual({
+      priceCents: 5500,
+      isGrandfathered: false,
+      currentConfigPriceCents: 5500,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'semestral', lockedActive, true, serverConfig)).toEqual({
+      unitAmount: 5500,
+      isGrandfathered: false,
+    });
+
+    // 5. Quem assinou, cancelou e voltou -> paga o novo preço (990)
+    const canceledUser = {
+      membershipActive: false,
+      membershipTier: 'none' as const,
+      membershipCycle: null,
+      membershipPriceCents: null,
+      membershipValidUntil: null,
+    };
+    expect(resolveSubscriberPlanPrice('comum', 'mensal', canceledUser, updatedConfig, now)).toEqual({
+      priceCents: 990,
+      isGrandfathered: false,
+      currentConfigPriceCents: 990,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'mensal', canceledUser, false, serverConfig)).toEqual({
+      unitAmount: 990,
+      isGrandfathered: false,
+    });
+
+    // 6. Assinatura expirada voltando -> paga o novo preço (990)
+    const expiredUser = {
+      membershipActive: true,
+      membershipTier: 'comum' as const,
+      membershipCycle: 'mensal' as const,
+      membershipPriceCents: 350,
+      membershipValidUntil: '2026-11-01T00:00:00.000Z',
+    };
+    expect(resolveSubscriberPlanPrice('comum', 'mensal', expiredUser, updatedConfig, now)).toEqual({
+      priceCents: 990,
+      isGrandfathered: false,
+      currentConfigPriceCents: 990,
+    });
+    expect(resolveServerCheckoutMembershipPrice('comum', 'mensal', expiredUser, false, serverConfig)).toEqual({
+      unitAmount: 990,
+      isGrandfathered: false,
+    });
+  });
+
+  it('sanitizes out-of-range prices and percentages safely via normalizeClubConfig', () => {
+    const broken = {
+      plans: {
+        comum: {
+          tier: 'comum' as const,
+          name: '   ',
+          levelLabel: 'Nível 1',
+          tagline: 'Desc',
+          monthlyCents: 10, // abaixo do mínimo Stripe (50) -> cai no fallback 350
+          semesterCents: 9_999_999, // acima do máximo -> cai no fallback 2000
+          benefitsConfig: {
+            shopDiscountPercent: 180,
+            regularEventDiscountPercent: -5,
+            secimedDiscountPercent: 50,
+          },
+          perks: [],
+        },
+      },
+    };
+    const normalized = normalizeClubConfig(broken as unknown as Parameters<typeof normalizeClubConfig>[0]);
+    expect(normalized.plans.comum.name).toBe('Comum');
+    expect(normalized.plans.comum.monthlyCents).toBe(350);
+    expect(normalized.plans.comum.semesterCents).toBe(2000);
+    expect(normalized.plans.comum.benefitsConfig).toEqual({
+      shopDiscountPercent: 100,
+      regularEventDiscountPercent: 0,
+      secimedDiscountPercent: 50,
+    });
+    expect(normalized.plans.comum.perks.length).toBeGreaterThan(0);
   });
 });

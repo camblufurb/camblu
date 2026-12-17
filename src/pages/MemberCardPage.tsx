@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
+import { useAppData } from '../context/AppDataContext';
 import { useToast } from '../components/ToastProvider';
-import { CLUB_PLANS, getMembershipTierCode } from '../lib/clubPricing';
+import { getMembershipTierCode, resolveClubPlans } from '../lib/clubPricing';
 import {
   buildMemberCardValidationUrl,
   getMemberCardAppearance,
@@ -30,6 +31,7 @@ const NEUTRAL_TILT: CardTilt = { x: 0, y: 0 };
  */
 export function MemberCardPage() {
   const { profile, signInWithGoogle, isDemoMode } = useAuth();
+  const { clubConfig } = useAppData();
   const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -193,7 +195,7 @@ export function MemberCardPage() {
     );
   }
 
-  const plan = CLUB_PLANS.find((p) => p.tier === profile.membershipTier);
+  const plan = resolveClubPlans(clubConfig).find((p) => p.tier === profile.membershipTier);
   const appearance = getMemberCardAppearance(plan?.tier, profile.membershipActive);
   const avatarInitial = profile.name.trim().charAt(0).toUpperCase() || 'C';
   const validationPath = `/clube/cartao/validar/${encodeURIComponent(profile.uid)}`;
