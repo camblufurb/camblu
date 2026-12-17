@@ -148,6 +148,15 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
     indexable: true,
   },
   {
+    path: '/atas',
+    title: 'Atas de Reunião | CAMBLU Medicina FURB',
+    description:
+      'Consulte as atas oficiais das reuniões do CAMBLU, pautas debatidas, presenças e documentos assinados em padrão ABNT.',
+    priority: '0.7',
+    changefreq: 'weekly',
+    indexable: true,
+  },
+  {
     path: '/sobre',
     title: 'Sobre o CAMBLU & Espaços na FURB | Medicina FURB',
     description:
@@ -213,6 +222,12 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
 ];
 
 const NON_INDEXABLE_PREFIXES: Array<{ prefix: string; title: string; description: string }> = [
+  {
+    prefix: '/clube/promocao',
+    title: 'Promoção por Turma | Clube CAMBLU',
+    description:
+      'Acompanhe em tempo real o placar e o progresso das turmas de Medicina FURB na competição do Clube CAMBLU.',
+  },
   {
     prefix: '/clube/cartao/validar',
     title: 'Validação Pública de Carteirinha de Estudante | CAMBLU FURB',
