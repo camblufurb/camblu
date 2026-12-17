@@ -8,7 +8,12 @@ import { onRequest } from 'firebase-functions/v2/https';
 import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import Stripe from 'stripe';
-import nodemailer from 'nodemailer';
+import {
+  DEFAULT_NOREPLY_FROM,
+  sendTransactionalEmail,
+  sendTransactionalEmailBestEffort,
+  type SendTransactionalEmailParams,
+} from './emailService';
 import {
   addMonthsClamped,
   aggregateShopItemQuantities,
@@ -21,6 +26,7 @@ import {
   isValidCpfServer,
   isValidEmailStrict,
   maskCpfServer,
+  sanitizeHeaderString,
   verifyMulherUnlockToken,
   verifyPinHashServer,
 } from './securityHelpers.js';
@@ -131,6 +137,7 @@ function resolveSiteOrigin(req: { headers: Record<string, string | string[] | un
 const stripeRestrictedKey = defineSecret('STRIPE_RESTRICTED_KEY');
 const stripeWebhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 const smtpPass = defineSecret('SMTP_PASS');
+const resendApiKey = defineSecret('RESEND_API_KEY');
 
 let cachedStripe: Stripe | null = null;
 function getStripeClient(): Stripe {
@@ -244,13 +251,6 @@ async function clearPinFailures(lockKey: string): Promise<void> {
 
 function digitsOnly(v: string): string {
   return String(v || '').replace(/\D+/g, '');
-}
-
-function sanitizeHeaderString(v: unknown, maxLen = 140): string {
-  return String(v || '')
-    .replace(/[\r\n]+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
 }
 
 /**
@@ -2772,70 +2772,33 @@ app.post('/api/tickets/checkin', async (req, res) => {
 // Central de Ouvidoria, Demandas, Diário Oficial e CAMBLU Mulher
 // ============================================================================
 
-let cachedPooledTransporter: {
-  pass: string;
-  transporter: ReturnType<typeof nodemailer.createTransport>;
-} | null = null;
-
-function getPooledMailTransporter(pass: string): ReturnType<typeof nodemailer.createTransport> {
-  if (cachedPooledTransporter && cachedPooledTransporter.pass === pass) {
-    return cachedPooledTransporter.transporter;
+function readOptionalSecret(secret: { value(): string }): string {
+  try {
+    return secret.value() || '';
+  } catch {
+    return '';
   }
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    pool: true,
-    maxConnections: 5,
-    maxMessages: 100,
-    auth: { user: ADMIN_EMAIL, pass },
-  });
-  cachedPooledTransporter = { pass, transporter };
-  return transporter;
 }
 
-async function sendDemandEmail(params: {
-  to: string | string[];
-  replyTo?: string;
-  subject: string;
-  text: string;
-}): Promise<boolean> {
-  try {
-    const pass = smtpPass.value();
-    if (!pass) return false;
-    const transporter = getPooledMailTransporter(pass);
-    await transporter.sendMail({
-      from: `"Portal CAMBLU" <${ADMIN_EMAIL}>`,
-      to: params.to,
-      replyTo: params.replyTo || undefined,
-      subject: sanitizeHeaderString(params.subject, 160),
-      text: params.text,
-    });
-    return true;
-  } catch (err) {
-    console.error('[CAMBLU-API] Erro SMTP em sendDemandEmail', {
-      origin: 'functions -> sendDemandEmail -> nodemailer.sendMail',
-      to: params.to,
-      message: (err as Error)?.message,
-      code: (err as { code?: string })?.code,
-    });
-    return false;
-  }
+function getEmailTransportConfig() {
+  return {
+    resendApiKey: readOptionalSecret(resendApiKey),
+    smtpUser: ADMIN_EMAIL,
+    smtpPass: readOptionalSecret(smtpPass),
+    fromAddress: process.env.EMAIL_FROM || DEFAULT_NOREPLY_FROM,
+    defaultReplyTo: ADMIN_EMAIL,
+  };
+}
+
+async function sendDemandEmail(params: SendTransactionalEmailParams): Promise<boolean> {
+  return sendTransactionalEmail(params, getEmailTransportConfig());
 }
 
 async function sendEmailBestEffort(
-  params: Parameters<typeof sendDemandEmail>[0],
+  params: SendTransactionalEmailParams,
   timeoutMs = 5000,
 ): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeoutPromise = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
-    });
-    return await Promise.race([sendDemandEmail(params), timeoutPromise]);
-  } catch {
-    return false;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  return sendTransactionalEmailBestEffort(params, getEmailTransportConfig(), timeoutMs);
 }
 
 type DemandCallerRole = 'admin' | 'owner' | 'anonymous';
@@ -5672,7 +5635,7 @@ export const api = onRequest(
   {
     region: 'southamerica-east1',
     timeoutSeconds: 180,
-    secrets: [stripeRestrictedKey, stripeWebhookSecret, smtpPass],
+    secrets: [stripeRestrictedKey, stripeWebhookSecret, smtpPass, resendApiKey],
   },
   app,
 );

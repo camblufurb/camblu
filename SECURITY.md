@@ -14,7 +14,7 @@ Responderemos o mais rápido possível para coordenar a correção antes da divu
 ## Boas Práticas Implementadas neste Repositório
 
 1. **Segredos e Chaves de API:**
-   - A chave restrita do Stripe (`STRIPE_RESTRICTED_KEY`), o segredo de webhook (`STRIPE_WEBHOOK_SECRET`) e credenciais SMTP (`SMTP_PASS`) residem exclusivamente no **Google Cloud Secret Manager** utilizado pelas Cloud Functions v2.
+   - A chave restrita do Stripe (`STRIPE_RESTRICTED_KEY`), o segredo de webhook (`STRIPE_WEBHOOK_SECRET`), a chave da API transacional de e-mail (`RESEND_API_KEY`) e credenciais SMTP de fallback (`SMTP_PASS`) residem exclusivamente no **Google Cloud Secret Manager** utilizado pelas Cloud Functions v2.
    - As chamadas de IA (verificação de matrícula, transparência, atas e Lojinha) executam exclusivamente no servidor via **Vertex AI com ADC** da Service Account — nenhuma chave secreta de IA existe no frontend.
    - Apenas chaves públicas (`pk_live_*` do Stripe e configuração pública do Web App Firebase) ficam no cliente.
 2. **Controle de Acesso (RBAC Dinâmico) e Sigilo:**

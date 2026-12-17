@@ -24,8 +24,10 @@ Especificação técnica dos serviços em nuvem, variáveis, segredos e comandos
 - **Segredos serverless (Google Cloud Secret Manager — declarados em `functions/src/index.ts`):**
   - `STRIPE_RESTRICTED_KEY` — chave restrita para criação de sessões Checkout e consulta/cancelamento de assinaturas.
   - `STRIPE_WEBHOOK_SECRET` — segredo (`whsec_*`) para verificação criptográfica da assinatura do webhook em `POST /api/stripe/webhook`.
-  - `SMTP_PASS` — senha de aplicativo SMTP para envio de notificações institucionais (demandas, recuperação de PIN do CAMBLU Mulher e emissão de certificados de gestão).
+  - `RESEND_API_KEY` — chave de API do Resend para envio transacional via HTTPS com remetente `no-reply@camblu.org` (exige registros DNS SPF/DKIM no domínio `camblu.org`).
+  - `SMTP_PASS` — senha de aplicativo SMTP (fallback opcional de transição via Gmail) para envio de notificações institucionais (demandas, recuperação de PIN do CAMBLU Mulher e emissão de certificados de gestão).
 - **Variáveis opcionais de ambiente das Functions:**
+  - `EMAIL_FROM` (padrão `"Portal CAMBLU" <no-reply@camblu.org>`)
   - `STORAGE_BUCKET` (padrão `camblu.firebasestorage.app`)
   - `SITE_ORIGIN` (padrão `https://camblu.org`; domínio canônico principal centralizado em `camblu.org`, aceitando também origens CORS permitidas de `www.camblu.org`, `camblu.web.app` e `camblu.firebaseapp.com`)
 

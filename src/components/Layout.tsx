@@ -430,6 +430,15 @@ export function Layout({ children, userSlot }: LayoutProps) {
                 <li>
                   <a href="mailto:camblufurb@gmail.com">camblufurb@gmail.com</a>
                 </li>
+                <li>
+                  <a
+                    href="https://github.com/camblufurb/camblu"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    GitHub do projeto
+                  </a>
+                </li>
               </ul>
             </div>
           </div>

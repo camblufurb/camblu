@@ -244,3 +244,13 @@ export function aggregateShopItemQuantities(
   }
   return Array.from(aggregated.values());
 }
+
+/**
+ * Remove quebras de linha e limita tamanho de strings usadas em cabeçalhos ou campos curtos.
+ */
+export function sanitizeHeaderString(v: unknown, maxLen = 140): string {
+  return String(v || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
