@@ -125,13 +125,7 @@ export function CalendarPage() {
         </div>
 
         <div className="m3-card" style={{ display: 'grid', gap: '0.9rem', alignContent: 'start' }}>
-          <div>
-            <h2>Próximas Datas</h2>
-            <p className="text-muted" style={{ fontSize: '0.84rem' }}>
-              Eventos do Google Agenda e marcos oficiais do portal (em destaque), ordenados do mais próximo ao mais
-              distante.
-            </p>
-          </div>
+          <h2>Próximas Datas</h2>
 
           {agendaItems.length === 0 && !loadingGoogle ? (
             <div className="m3-card m3-card--tonal" style={{ padding: '1rem' }}>

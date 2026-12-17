@@ -415,35 +415,23 @@ service cloud.firestore {
 
     function isValidClubPlanEntry(p, expectedTier) {
       return p is map &&
-             p.keys().hasAll([
-               'tier', 'name', 'levelLabel', 'tagline',
-               'monthlyCents', 'semesterCents', 'benefitsConfig', 'perks'
-             ]) &&
-             p.keys().hasOnly([
-               'tier', 'name', 'levelLabel', 'tagline',
-               'monthlyCents', 'semesterCents', 'popular', 'benefitsConfig', 'perks'
-             ]) &&
-             p.tier == expectedTier &&
-             validStr(p.name, 1, 60) &&
-             validStr(p.levelLabel, 1, 80) &&
-             p.tagline is string && p.tagline.size() <= 260 &&
-             p.monthlyCents is int && p.monthlyCents >= 50 && p.monthlyCents <= 1000000 &&
-             p.semesterCents is int && p.semesterCents >= 50 && p.semesterCents <= 1000000 &&
+             p.size() == (('popular' in p) ? 9 : 8) &&
              (!('popular' in p) || p.popular is bool) &&
+             p.tier == expectedTier &&
+             p.name is string && p.name.size() >= 1 && p.name.size() <= 60 &&
+             p.levelLabel is string && p.levelLabel.size() >= 1 && p.levelLabel.size() <= 80 &&
+             p.tagline is string && p.tagline.size() <= 260 &&
+             p.monthlyCents is number && p.monthlyCents >= 50 && p.monthlyCents <= 1000000 &&
+             p.semesterCents is number && p.semesterCents >= 50 && p.semesterCents <= 1000000 &&
              p.benefitsConfig is map &&
-             p.benefitsConfig.keys().hasAll([
-               'shopDiscountPercent', 'regularEventDiscountPercent', 'secimedDiscountPercent'
-             ]) &&
-             p.benefitsConfig.keys().hasOnly([
-               'shopDiscountPercent', 'regularEventDiscountPercent', 'secimedDiscountPercent'
-             ]) &&
-             p.benefitsConfig.shopDiscountPercent is int &&
+             p.benefitsConfig.size() == 3 &&
+             p.benefitsConfig.shopDiscountPercent is number &&
              p.benefitsConfig.shopDiscountPercent >= 0 &&
              p.benefitsConfig.shopDiscountPercent <= 100 &&
-             p.benefitsConfig.regularEventDiscountPercent is int &&
+             p.benefitsConfig.regularEventDiscountPercent is number &&
              p.benefitsConfig.regularEventDiscountPercent >= 0 &&
              p.benefitsConfig.regularEventDiscountPercent <= 100 &&
-             p.benefitsConfig.secimedDiscountPercent is int &&
+             p.benefitsConfig.secimedDiscountPercent is number &&
              p.benefitsConfig.secimedDiscountPercent >= 0 &&
              p.benefitsConfig.secimedDiscountPercent <= 100 &&
              p.perks is list && p.perks.size() >= 1 && p.perks.size() <= 20;
@@ -451,17 +439,15 @@ service cloud.firestore {
 
     function isValidClubConfig() {
       let d = request.resource.data;
-      return hasRequiredFields(['plans', 'comparisonRows', 'updatedAt']) &&
-             hasOnlyAllowedFields(['plans', 'comparisonRows', 'updatedAt']) &&
+      return d.size() == 3 &&
              d.plans is map &&
-             d.plans.keys().hasAll(['comum', 'raro', 'epico', 'lendario']) &&
-             d.plans.keys().hasOnly(['comum', 'raro', 'epico', 'lendario']) &&
+             d.plans.size() == 4 &&
              isValidClubPlanEntry(d.plans.comum, 'comum') &&
              isValidClubPlanEntry(d.plans.raro, 'raro') &&
              isValidClubPlanEntry(d.plans.epico, 'epico') &&
              isValidClubPlanEntry(d.plans.lendario, 'lendario') &&
              d.comparisonRows is list && d.comparisonRows.size() <= 30 &&
-             validStr(d.updatedAt, 1, 50);
+             d.updatedAt is string && d.updatedAt.size() >= 1 && d.updatedAt.size() <= 50;
     }
 
     match /clubPromotions/{promoId} {
