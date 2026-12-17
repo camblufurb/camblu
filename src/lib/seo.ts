@@ -117,7 +117,14 @@ export const PUBLIC_ROUTE_SEO_LIST: StaticRouteSeoEntry[] = [
     path: '/transparencia',
     title: 'Portal da Transparência | CAMBLU Medicina FURB',
     description:
-      'Prestação de contas pública, movimentações financeiras e atas de reuniões do CAMBLU — Medicina FURB.',
+      'Prestação de contas pública e movimentações financeiras do CAMBLU — Medicina FURB.',
+    indexable: true,
+  },
+  {
+    path: '/atas',
+    title: 'Atas de Reunião | CAMBLU Medicina FURB',
+    description:
+      'Consulte as atas oficiais das reuniões do CAMBLU, pautas debatidas, presenças e documentos assinados em padrão ABNT.',
     indexable: true,
   },
   {

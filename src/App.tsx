@@ -37,6 +37,7 @@ const MemberCardValidationPage = lazy(() =>
   import('./pages/MemberCardValidationPage').then((m) => ({ default: m.MemberCardValidationPage })),
 );
 const TransparencyPage = lazy(() => import('./pages/TransparencyPage').then((m) => ({ default: m.TransparencyPage })));
+const AtasPage = lazy(() => import('./pages/AtasPage').then((m) => ({ default: m.AtasPage })));
 const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
 const EditaisPage = lazy(() => import('./pages/EditaisPage').then((m) => ({ default: m.EditaisPage })));
 const DemandsPage = lazy(() => import('./pages/DemandsPage').then((m) => ({ default: m.DemandsPage })));
@@ -168,6 +169,7 @@ function AppShellWithErrorBoundary() {
             <Route path="/clube/cartao/validar" element={<MemberCardValidationPage />} />
             <Route path="/clube/cartao/validar/:uid" element={<MemberCardValidationPage />} />
             <Route path="/transparencia" element={<TransparencyPage />} />
+            <Route path="/atas" element={<AtasPage />} />
             <Route path="/calendario" element={<CalendarPage />} />
             <Route path="/editais" element={<EditaisPage />} />
             <Route path="/demandas" element={<DemandsPage />} />

@@ -2,13 +2,12 @@ import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
-import { PublicAtasSection } from '../components/PublicAtasSection';
 import { aggregateDirectionCategories } from '../lib/transparencyPosterGenerator';
 import { buildTransparencyPeriodSummary } from '../lib/transparencyStats';
 import { formatBrlFromCents, safeExternalUrl } from '../lib/validators';
 
 export function TransparencyPage() {
-  const { transparencyEntries, transparencyMeta, publicAtas } = useAppData();
+  const { transparencyEntries, transparencyMeta } = useAppData();
   const [selectedPeriod, setSelectedPeriod] = useState('Todos');
   const [selectedType, setSelectedType] = useState<'todos' | 'receita' | 'despesa'>('todos');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
@@ -73,40 +72,15 @@ export function TransparencyPage() {
     <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '2rem' }}>
       <div className="m3-card m3-card--forest page-hero-card">
         <div className="page-hero-inner">
-          <AnimatedClimateTitle tone="light" accessibleHeading="Transparência & Atas de Reunião">
+          <AnimatedClimateTitle tone="light" accessibleHeading="Portal da Transparência">
             TRANSPARÊNCIA
           </AnimatedClimateTitle>
           <p className="page-hero-desc">
             Acompanhe mensalmente todas as receitas, investimentos em projetos, gastos por categoria e mapa de calor das
             movimentações do CAMBLU e da SECIMED.
           </p>
-
-          <div className="page-hero-actions">
-            <a
-              href="#atas-publicadas"
-              className="m3-btn m3-btn--gold btn-primary-25d"
-            >
-              <Icon name="history_edu" size={19} />
-              <span>Atas de Reunião{publicAtas.length > 0 ? ` (${publicAtas.length})` : ''}</span>
-            </a>
-            {transparencyMeta.driveMinutesUrl && (
-              <a
-                href={safeExternalUrl(transparencyMeta.driveMinutesUrl)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="m3-btn m3-btn--outlined"
-                style={{ color: '#ffffff', borderColor: 'rgb(255 255 255 / 0.36)' }}
-              >
-                <Icon name="folder_shared" size={19} />
-                <span>Pasta do Drive</span>
-              </a>
-            )}
-          </div>
         </div>
       </div>
-
-      {/* Atas de Reunião Publicadas na Plataforma (ABNT + Assinaturas) */}
-      <PublicAtasSection atas={publicAtas} driveMinutesUrl={transparencyMeta.driveMinutesUrl} />
 
       {/* KPIs principais da transparência financeira */}
       <div className="grid-cards">

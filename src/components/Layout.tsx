@@ -101,6 +101,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
     { to: '/medfurb/instituicoes', label: 'Instituições Estudantis', icon: 'handshake' },
     { to: '/gestoes', label: t('nav.gestoes'), icon: 'groups' },
     { to: '/transparencia', label: t('nav.transparency'), icon: 'monitoring' },
+    { to: '/atas', label: t('nav.atas'), icon: 'history_edu' },
     { to: '/diario-oficial', label: t('nav.officialDiary'), icon: 'newspaper' },
   ];
 
@@ -410,7 +411,8 @@ export function Layout({ children, userSlot }: LayoutProps) {
                 <li><Link to="/eventos">Eventos e Ingressos</Link></li>
                 <li><Link to="/clube">Clube CAMBLU</Link></li>
                 <li><Link to="/lojinha">Lojinha</Link></li>
-                <li><Link to="/transparencia">Transparência e Atas</Link></li>
+                <li><Link to="/transparencia">Transparência</Link></li>
+                <li><Link to="/atas">Atas de Reunião</Link></li>
                 <li><Link to="/manual-do-calouro">Manual do Calouro</Link></li>
               </ul>
             </div>

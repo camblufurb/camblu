@@ -12,6 +12,7 @@ const dictionary = {
     'nav.shop': 'Lojinha',
     'nav.club': 'Clube CAMBLU',
     'nav.transparency': 'Transparência',
+    'nav.atas': 'Atas de Reunião',
     'nav.academic': 'Acadêmico',
     'nav.more': 'Institucional',
     'nav.apps': 'Apps',
