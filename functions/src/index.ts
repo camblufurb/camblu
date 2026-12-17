@@ -848,6 +848,17 @@ app.use(
     getServerGeminiAuth,
     sendNotificationEmail: (params) => sendDemandEmail(params),
     resolveSiteOrigin,
+    downloadStorageFile: async (storagePath: string) => {
+      try {
+        const bucket = storageAdmin.bucket(STORAGE_BUCKET);
+        const [bytes] = await bucket.file(storagePath).download();
+        return bytes;
+      } catch (err) {
+        const code = (err as { code?: number | string })?.code;
+        if (code === 404 || code === '404') return null;
+        throw err;
+      }
+    },
   }),
 );
 

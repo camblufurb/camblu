@@ -41,6 +41,34 @@ export interface IssueGestaoRecipientInput {
   totalHours?: number;
 }
 
+function resolveGestaoSignatureStoragePath(rawStoragePath: unknown, rawSignatureUrl: unknown): string | null {
+  let candidate = typeof rawStoragePath === 'string' ? rawStoragePath.trim() : '';
+
+  if (!candidate && typeof rawSignatureUrl === 'string') {
+    const trimmedUrl = rawSignatureUrl.trim();
+    const match = trimmedUrl.match(
+      /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/([^?]+)/i,
+    );
+    if (match?.[1]) {
+      try {
+        candidate = decodeURIComponent(match[1]);
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  if (!candidate || candidate.includes('..') || candidate.includes('\0')) {
+    return null;
+  }
+
+  if (!/^admin\/gestao-signatures\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+\.(png|jpe?g|webp)$/i.test(candidate)) {
+    return null;
+  }
+
+  return candidate;
+}
+
 export function createMinutesRouter(deps: {
   db: Firestore;
   authAdmin: Auth;
@@ -53,6 +81,7 @@ export function createMinutesRouter(deps: {
     text: string;
   }) => Promise<boolean>;
   resolveSiteOrigin?: (req: Request) => string;
+  downloadStorageFile?: (storagePath: string) => Promise<Buffer | null>;
 }): Router {
   const {
     db,
@@ -62,6 +91,7 @@ export function createMinutesRouter(deps: {
     getServerGeminiAuth,
     sendNotificationEmail,
     resolveSiteOrigin,
+    downloadStorageFile,
   } = deps;
 
   const router = installAsyncErrorWrapper(Router());
@@ -338,6 +368,61 @@ export function createMinutesRouter(deps: {
         message: (err as Error)?.message,
       });
       res.status(500).json({ error: 'Não foi possível concluir a emissão dos certificados da gestão.' });
+    }
+  });
+
+  // Proxy autenticado de assinaturas manuscritas (admin/gestao-signatures/*) para evitar bloqueio CORS ao gerar PDF ABNT
+  router.post('/minutes/signature-bytes', async (req: Request, res: Response) => {
+    const decoded = await verifyBearerToken(req);
+    const access = await resolveAdminAccess(db, decoded);
+    if (!access.isAdmin) {
+      res.status(403).json({ error: 'Apenas a diretoria autorizada pode acessar assinaturas.' });
+      return;
+    }
+
+    const allowed = await enforceRateLimit(`minutesSigDownload_${decoded?.uid || 'admin'}`, 200, 10 * 60 * 1000);
+    if (!allowed) {
+      res.status(429).json({ error: 'Limite temporário de downloads de assinatura atingido.' });
+      return;
+    }
+
+    const body = (req.body || {}) as { storagePath?: string; signatureUrl?: string };
+    const resolvedPath = resolveGestaoSignatureStoragePath(body.storagePath, body.signatureUrl);
+    if (!resolvedPath) {
+      res.status(400).json({ error: 'Caminho de assinatura inválido.' });
+      return;
+    }
+
+    if (!downloadStorageFile) {
+      res.status(503).json({ error: 'Serviço de armazenamento indisponível.' });
+      return;
+    }
+
+    try {
+      const bytes = await downloadStorageFile(resolvedPath);
+      if (!bytes || bytes.length === 0) {
+        res.status(404).json({ error: 'Assinatura não encontrada.' });
+        return;
+      }
+
+      const lower = resolvedPath.toLowerCase();
+      const contentType =
+        lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+          ? 'image/jpeg'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/png';
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(bytes);
+    } catch (err) {
+      console.error('[CAMBLU-API] Erro em POST /api/minutes/signature-bytes', {
+        resolvedPath,
+        message: (err as Error)?.message,
+      });
+      res.status(500).json({ error: 'Não foi possível carregar a assinatura.' });
     }
   });
 

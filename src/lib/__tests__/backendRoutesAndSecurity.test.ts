@@ -341,6 +341,76 @@ describe('Rotas HTTP Express de Governança e Atas (/api)', () => {
     });
   });
 
+  it('POST /api/minutes/signature-bytes valida permissão admin, previne path traversal e retorna PNG da assinatura', async () => {
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    let callerIsAdmin = true;
+
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api',
+      createMinutesRouter({
+        db: {
+          collection: () => ({
+            doc: () => ({
+              get: async () => ({ exists: false, data: () => ({}) }),
+            }),
+          }),
+        } as unknown as Parameters<typeof createMinutesRouter>[0]['db'],
+        authAdmin: {} as unknown as Parameters<typeof createMinutesRouter>[0]['authAdmin'],
+        verifyBearerToken: async () =>
+          callerIsAdmin
+            ? ({ uid: 'admin-1', email: 'camblufurb@gmail.com', email_verified: true } as never)
+            : ({ uid: 'user-1', email: 'aluno@furb.br', email_verified: true } as never),
+        enforceRateLimit: async () => true,
+        getServerGeminiAuth: () => 'fake-key',
+        downloadStorageFile: async (storagePath) => {
+          if (storagePath === 'admin/gestao-signatures/gestao-2027/gm-1.png') {
+            return fakePng;
+          }
+          return null;
+        },
+      }),
+    );
+
+    await withExpressServer(app, async (baseUrl) => {
+      const okByPath = await fetch(`${baseUrl}/api/minutes/signature-bytes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storagePath: 'admin/gestao-signatures/gestao-2027/gm-1.png' }),
+      });
+      expect(okByPath.status).toBe(200);
+      expect(okByPath.headers.get('content-type')).toContain('image/png');
+      const buf = new Uint8Array(await okByPath.arrayBuffer());
+      expect(Array.from(buf)).toEqual(Array.from(fakePng));
+
+      const okByUrl = await fetch(`${baseUrl}/api/minutes/signature-bytes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          signatureUrl:
+            'https://firebasestorage.googleapis.com/v0/b/camblu.firebasestorage.app/o/admin%2Fgestao-signatures%2Fgestao-2027%2Fgm-1.png?alt=media',
+        }),
+      });
+      expect(okByUrl.status).toBe(200);
+
+      const badTraversal = await fetch(`${baseUrl}/api/minutes/signature-bytes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storagePath: 'admin/gestao-signatures/../secret/gm-1.png' }),
+      });
+      expect(badTraversal.status).toBe(400);
+
+      callerIsAdmin = false;
+      const forbidden = await fetch(`${baseUrl}/api/minutes/signature-bytes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storagePath: 'admin/gestao-signatures/gestao-2027/gm-1.png' }),
+      });
+      expect(forbidden.status).toBe(403);
+    });
+  });
+
   it('sanitizeDemandForClient redige nomes/identificações em processos unificados para solicitantes mantendo conteúdo legível (Proteção 1)', () => {
     const unifiedDoc: ServerDemandDoc = {
       id: 'dem-unified',

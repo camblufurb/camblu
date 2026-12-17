@@ -1,5 +1,5 @@
 import { deleteObject, getBytes, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { isFirebaseConfigured, storage } from './firebase';
+import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured, storage } from './firebase';
 import { dataUrlToBlob } from './storageUpload';
 import type { GestaoMemberPrivateInfo } from '../types/domain';
 
@@ -183,6 +183,74 @@ export async function persistAdminSignatureDataUrl(
   };
 }
 
+function decodePngDataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function isPngBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  );
+}
+
+function extractGestaoSignatureStoragePath(info: GestaoMemberPrivateInfo): string | null {
+  const direct = info.signatureStoragePath?.trim();
+  if (direct && direct.startsWith('admin/gestao-signatures/')) {
+    return direct;
+  }
+  const src = info.signatureUrl?.trim() || '';
+  const match = src.match(/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/([^?]+)/i);
+  if (!match?.[1]) return null;
+  try {
+    const decoded = decodeURIComponent(match[1]);
+    return decoded.startsWith('admin/gestao-signatures/') ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSignatureBytesViaApi(
+  storagePath: string,
+  signatureUrl?: string,
+): Promise<Uint8Array | null> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_BASE_URL}/minutes/signature-bytes`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      storagePath,
+      ...(signatureUrl ? { signatureUrl } : {}),
+    }),
+  });
+  if (!res.ok) return null;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.startsWith('image/')) return null;
+
+  const rawBytes = new Uint8Array(await res.arrayBuffer());
+  if (rawBytes.length === 0) return null;
+  if (isPngBytes(rawBytes)) return rawBytes;
+
+  const objectUrl = URL.createObjectURL(new Blob([rawBytes], { type: contentType }));
+  try {
+    const normalizedPngDataUrl = await processSignatureImageToTransparentPng(objectUrl, {
+      removeWhiteBackground: false,
+    });
+    return decodePngDataUrlToBytes(normalizedPngDataUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 /**
  * Carrega os bytes PNG brutos da assinatura de um membro para incorporação via `pdf-lib` no PDF ABNT publicado.
  */
@@ -192,35 +260,29 @@ export async function loadMemberSignaturePngBytes(
   if (!info) return null;
 
   try {
+    const src = info.signatureUrl?.trim();
+    if (src?.startsWith('data:image/png;base64,')) {
+      return decodePngDataUrlToBytes(src);
+    }
+
+    const gestaoSigPath = extractGestaoSignatureStoragePath(info);
+    if (isFirebaseConfigured && gestaoSigPath) {
+      const apiBytes = await fetchSignatureBytesViaApi(gestaoSigPath, src).catch(() => null);
+      if (apiBytes) return apiBytes;
+    }
+
     if (info.signatureStoragePath && isFirebaseConfigured && storage) {
       const buf = await getBytes(storageRef(storage, info.signatureStoragePath));
       return new Uint8Array(buf);
     }
 
-    const src = info.signatureUrl?.trim();
     if (!src) return null;
-
-    if (src.startsWith('data:image/png;base64,')) {
-      const base64 = src.split(',')[1] || '';
-      const bin = atob(base64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) {
-        bytes[i] = bin.charCodeAt(i);
-      }
-      return bytes;
-    }
 
     // Converte qualquer data URL ou imagem remota não-PNG em bytes PNG via Canvas
     const normalizedPngDataUrl = await processSignatureImageToTransparentPng(src, {
       removeWhiteBackground: false,
     });
-    const base64 = normalizedPngDataUrl.split(',')[1] || '';
-    const bin = atob(base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      bytes[i] = bin.charCodeAt(i);
-    }
-    return bytes;
+    return decodePngDataUrlToBytes(normalizedPngDataUrl);
   } catch {
     return null;
   }
