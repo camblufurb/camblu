@@ -40,7 +40,12 @@ jobs:
           VITE_STRIPE_PUBLISHABLE_KEY: ${{ vars.VITE_STRIPE_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: /api
           VITE_ADMIN_EMAIL: camblufurb@gmail.com
-        run: npm run build
+        run: |
+          if [ -z "$VITE_FIREBASE_API_KEY" ] || [ -z "$VITE_FIREBASE_APP_ID" ] || [ -z "$VITE_STRIPE_PUBLISHABLE_KEY" ]; then
+            echo "Erro crítico: VITE_FIREBASE_API_KEY, VITE_FIREBASE_APP_ID e VITE_STRIPE_PUBLISHABLE_KEY são obrigatórios no deploy de produção (evita ativação acidental de modo demo)." >&2
+            exit 1
+          fi
+          npm run build
 
       - name: Build Cloud Functions
         run: npm --prefix functions run build

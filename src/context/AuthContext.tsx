@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth';
 import { deleteField, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { ADMIN_EMAIL, API_BASE_URL, auth, db, getAuthHeaders, googleProvider, isFirebaseConfigured, storage } from '../lib/firebase';
+import { ADMIN_EMAIL, API_BASE_URL, auth, db, getAuthHeaders, googleProvider, isFirebaseConfigured, isProductionHostname, storage } from '../lib/firebase';
 import { clearMulherUnlockToken } from '../lib/demandsService';
 import { readDemoDirectors } from '../lib/directorsService';
 import { logError, logInfo, logWarn } from '../lib/logger';
@@ -998,7 +998,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAdmin,
       isPrimaryAdmin,
       canAccessCambluMulher,
-      isDemoMode: !isFirebaseConfigured,
+      isDemoMode: !isFirebaseConfigured && !isProductionHostname,
       signInWithGoogle: stableSignIn,
       signOut,
       saveProfile: stableSaveProfile,

@@ -17,6 +17,16 @@ export const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'camblufurb@gmai
 export const STRIPE_PUBLISHABLE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
+const PRODUCTION_HOSTNAMES = new Set([
+  'camblu.org',
+  'www.camblu.org',
+  'camblu.web.app',
+  'camblu.firebaseapp.com',
+]);
+
+export const isProductionHostname =
+  typeof window !== 'undefined' && PRODUCTION_HOSTNAMES.has(window.location.hostname.toLowerCase());
+
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
 );
@@ -45,6 +55,17 @@ if (isFirebaseConfigured) {
       projectId: firebaseConfig.projectId,
     });
   }
+} else if (isProductionHostname) {
+  logError(
+    'Firebase',
+    'firebase.ts -> config',
+    new Error('Configuração do Firebase ausente em domínio de produção; modo demonstração bloqueado.'),
+    {
+      hasApiKey: Boolean(firebaseConfig.apiKey),
+      hasProjectId: Boolean(firebaseConfig.projectId),
+      hasAppId: Boolean(firebaseConfig.appId),
+    },
+  );
 } else {
   logWarn('Firebase', 'Firebase não configurado (.env sem apiKey/appId); executando em modo demonstração local', {
     hasApiKey: Boolean(firebaseConfig.apiKey),
