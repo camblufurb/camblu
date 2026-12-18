@@ -442,6 +442,83 @@ export function getTierBenefitsConfig(
   );
 }
 
+/** Retorna os benefícios percentuais padrão originais (legado) de um nível antes de customizações no `/back`. */
+export function getLegacyTierBenefitsConfig(tier: MembershipTier): ClubTierBenefitsConfig {
+  if (tier === 'none') {
+    return {
+      shopDiscountPercent: 0,
+      regularEventDiscountPercent: 0,
+      secimedDiscountPercent: 0,
+    };
+  }
+  const base = CLUB_PLANS.find((p) => p.tier === tier);
+  return (
+    base?.benefitsConfig ?? {
+      shopDiscountPercent: 0,
+      regularEventDiscountPercent: 0,
+      secimedDiscountPercent: 0,
+    }
+  );
+}
+
+export interface SubscriberBenefitSubject {
+  membershipActive?: boolean;
+  membershipTier?: MembershipTier | string | null;
+  membershipValidUntil?: string | null;
+  membershipBenefitsConfig?: Partial<ClubTierBenefitsConfig> | null;
+}
+
+/**
+ * Resolve os benefícios efetivos para um usuário no seu plano:
+ * - Assinantes ativos e vigentes no plano nunca perdem benefícios garantidos no plano legado
+ *   (ou no snapshot contratado) caso a gestão reduza descontos no `/back`.
+ * - Se a gestão aumentar o benefício no `/back`, o assinante também aproveita o maior percentual.
+ */
+export function resolveSubscriberBenefitsConfig(
+  tier: MembershipTier,
+  subscriber?: SubscriberBenefitSubject | null,
+  clubConfig?: ClubConfig | null,
+  referenceTimeMs = Date.now(),
+): ClubTierBenefitsConfig {
+  const currentConfig = getTierBenefitsConfig(tier, clubConfig);
+  if (tier === 'none' || !subscriber || !subscriber.membershipActive) {
+    return currentConfig;
+  }
+
+  const normalizedSubscriberTier = String(subscriber.membershipTier ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (normalizedSubscriberTier !== tier) {
+    return currentConfig;
+  }
+
+  if (subscriber.membershipValidUntil) {
+    const validMs = new Date(subscriber.membershipValidUntil).getTime();
+    if (!Number.isNaN(validMs) && validMs <= referenceTimeMs) {
+      return currentConfig;
+    }
+  }
+
+  const legacyBase = getLegacyTierBenefitsConfig(tier);
+  const locked = subscriber.membershipBenefitsConfig;
+  return {
+    shopDiscountPercent: Math.max(
+      currentConfig.shopDiscountPercent,
+      clampPercent(locked?.shopDiscountPercent, legacyBase.shopDiscountPercent),
+    ),
+    regularEventDiscountPercent: Math.max(
+      currentConfig.regularEventDiscountPercent,
+      clampPercent(locked?.regularEventDiscountPercent, legacyBase.regularEventDiscountPercent),
+    ),
+    secimedDiscountPercent: Math.max(
+      currentConfig.secimedDiscountPercent,
+      clampPercent(locked?.secimedDiscountPercent, legacyBase.secimedDiscountPercent),
+    ),
+  };
+}
+
 export function getPlanPriceCents(
   tier: PaidMembershipTier,
   cycle: MembershipCycle,
@@ -514,6 +591,7 @@ export function calculateEventTicketPrice(
   tier: MembershipTier,
   membershipActive: boolean,
   clubConfig?: ClubConfig | null,
+  subscriber?: SubscriberBenefitSubject | null,
 ): { finalCents: number; discountCents: number; discountPercent?: number; reason?: string } {
   if (!membershipActive || tier === 'none') {
     return { finalCents: basePriceCents, discountCents: 0, discountPercent: 0 };
@@ -525,9 +603,13 @@ export function calculateEventTicketPrice(
     return { finalCents: basePriceCents, discountCents: 0, discountPercent: 0 };
   }
 
+  const effectiveBenefits = subscriber
+    ? resolveSubscriberBenefitsConfig(tier, subscriber, clubConfig)
+    : plan.benefitsConfig;
+
   const discountPercent = event.isSecimed
-    ? plan.benefitsConfig.secimedDiscountPercent
-    : plan.benefitsConfig.regularEventDiscountPercent;
+    ? effectiveBenefits.secimedDiscountPercent
+    : effectiveBenefits.regularEventDiscountPercent;
 
   if (discountPercent <= 0) {
     return { finalCents: basePriceCents, discountCents: 0, discountPercent: 0 };
@@ -558,11 +640,14 @@ export function calculateShopPrice(
   tier: MembershipTier,
   membershipActive: boolean,
   clubConfig?: ClubConfig | null,
+  subscriber?: SubscriberBenefitSubject | null,
 ): { totalCents: number; discountCents: number } {
   if (!membershipActive || tier === 'none') {
     return { totalCents: subtotalCents, discountCents: 0 };
   }
-  const { shopDiscountPercent } = getTierBenefitsConfig(tier, clubConfig);
+  const { shopDiscountPercent } = subscriber
+    ? resolveSubscriberBenefitsConfig(tier, subscriber, clubConfig)
+    : getTierBenefitsConfig(tier, clubConfig);
   if (shopDiscountPercent <= 0) {
     return { totalCents: subtotalCents, discountCents: 0 };
   }

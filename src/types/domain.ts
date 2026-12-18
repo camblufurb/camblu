@@ -93,6 +93,8 @@ export interface UserProfile {
   membershipCycle?: MembershipCycle;
   /** Valor (em centavos) contratado na assinatura ativa vigente; preservado para assinantes antigos e limpo no cancelamento. */
   membershipPriceCents?: number | null;
+  /** Benefícios percentuais garantidos na contratação da assinatura vigente; preservados mesmo se o plano for editado no `/back`. */
+  membershipBenefitsConfig?: ClubTierBenefitsConfig | null;
   /** Data/hora limite (ISO 8601) da vigência atual do Clube CAMBLU. */
   membershipValidUntil?: string | null;
   membershipSubscribedAt?: string | null;

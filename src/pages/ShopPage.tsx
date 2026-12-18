@@ -175,6 +175,7 @@ export function ShopPage() {
               profile?.membershipTier || 'none',
               Boolean(profile?.membershipActive),
               clubConfig,
+              profile,
             );
             const spanClass =
               idx % 4 === 0
@@ -298,6 +299,7 @@ export function ShopPage() {
               profile?.membershipTier || 'none',
               Boolean(profile?.membershipActive),
               clubConfig,
+              profile,
             );
             return (
               <Link

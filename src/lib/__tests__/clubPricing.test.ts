@@ -10,6 +10,7 @@ import {
   normalizeClubConfig,
   resolveClubComparisonRows,
   resolveClubPlans,
+  resolveSubscriberBenefitsConfig,
   resolveSubscriberPlanPrice,
 } from '../clubPricing';
 import {
@@ -17,6 +18,7 @@ import {
   computeShopPricing,
   normalizeServerClubConfig,
   resolveServerCheckoutMembershipPrice,
+  resolveServerSubscriberBenefitsConfig,
 } from '../../../functions/src/pricing';
 
 describe('clubPricing', () => {
@@ -318,5 +320,59 @@ describe('clubPricing', () => {
     ]);
     expect(lendario.perks[1].isNewAtTier).toBe(false);
     expect(lendario.perks[2].isNewAtTier).toBe(false);
+  });
+
+  it('preserves legacy and contracted benefits for active subscribers when management reduces discounts in /back', () => {
+    const now = Date.parse('2026-11-15T12:00:00.000Z');
+    const downgradedConfig = buildDefaultClubConfig();
+    downgradedConfig.plans.epico.benefitsConfig = {
+      shopDiscountPercent: 5,
+      regularEventDiscountPercent: 50,
+      secimedDiscountPercent: 25,
+    };
+
+    const legacyEpicoSubscriber = {
+      membershipActive: true,
+      membershipTier: 'epico' as const,
+      membershipValidUntil: '2027-01-17T12:00:00.000Z',
+    };
+
+    // Sem snapshot salvo, garante os percentuais do plano Épico legado (10% lojinha, 100% eventos, 100% SECIMED)
+    expect(resolveSubscriberBenefitsConfig('epico', legacyEpicoSubscriber, downgradedConfig, now)).toEqual({
+      shopDiscountPercent: 10,
+      regularEventDiscountPercent: 100,
+      secimedDiscountPercent: 100,
+    });
+    expect(calculateShopPrice(10000, 'epico', true, downgradedConfig, legacyEpicoSubscriber)).toEqual({
+      totalCents: 9000,
+      discountCents: 1000,
+    });
+    expect(calculateEventTicketPrice(6500, secimedEvent, 'epico', true, downgradedConfig, legacyEpicoSubscriber).finalCents).toBe(0);
+
+    // Se a gestão aumentar o desconto (ex.: 20% na lojinha), o assinante também recebe o maior benefício
+    const upgradedConfig = buildDefaultClubConfig();
+    upgradedConfig.plans.epico.benefitsConfig = {
+      shopDiscountPercent: 20,
+      regularEventDiscountPercent: 50,
+      secimedDiscountPercent: 25,
+    };
+    expect(resolveSubscriberBenefitsConfig('epico', legacyEpicoSubscriber, upgradedConfig, now)).toEqual({
+      shopDiscountPercent: 20,
+      regularEventDiscountPercent: 100,
+      secimedDiscountPercent: 100,
+    });
+
+    // Backend (functions/src/pricing.ts) espelha a mesma proteção
+    const serverDowngraded = normalizeServerClubConfig(downgradedConfig as unknown as Record<string, unknown>);
+    expect(resolveServerSubscriberBenefitsConfig('epico', true, serverDowngraded, legacyEpicoSubscriber)).toEqual({
+      shopDiscountPercent: 10,
+      regularEventDiscountPercent: 100,
+      secimedDiscountPercent: 100,
+    });
+    expect(computeShopPricing(10000, 'epico', true, serverDowngraded, legacyEpicoSubscriber)).toEqual({
+      totalCents: 9000,
+      discountCents: 1000,
+    });
+    expect(computeEventPricing(6500, secimedEvent, 'epico', true, serverDowngraded, legacyEpicoSubscriber).finalCents).toBe(0);
   });
 });

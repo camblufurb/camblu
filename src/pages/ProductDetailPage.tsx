@@ -227,6 +227,7 @@ export function ProductDetailPage() {
     profile?.membershipTier || 'none',
     Boolean(profile?.membershipActive),
     clubConfig,
+    profile,
   );
 
   const relatedProducts = products

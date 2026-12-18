@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
 import { useAppData } from '../context/AppDataContext';
 import { useToast } from '../components/ToastProvider';
-import { getMembershipTierCode, resolveClubPlans } from '../lib/clubPricing';
+import { CLUB_PLANS, getMembershipTierCode, resolveClubPlans } from '../lib/clubPricing';
 import {
   buildMemberCardValidationUrl,
   getMemberCardAppearance,
@@ -21,6 +21,35 @@ import { logError, logInfo } from '../lib/logger';
 
 interface DeviceOrientationConstructorWithPermission {
   requestPermission?: () => Promise<'granted' | 'denied'>;
+}
+
+function normalizeTier(tier: string | undefined | null): string {
+  return String(tier ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function parseValidUntilMs(value: unknown): number | null {
+  if (!value) return null;
+  if (typeof value === 'object' && value !== null) {
+    if ('toDate' in value && typeof (value as { toDate: () => Date }).toDate === 'function') {
+      const ms = (value as { toDate: () => Date }).toDate().getTime();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    const seconds =
+      'seconds' in value && typeof (value as { seconds: unknown }).seconds === 'number'
+        ? (value as { seconds: number }).seconds
+        : '_seconds' in value && typeof (value as { _seconds: unknown })._seconds === 'number'
+          ? (value as { _seconds: number })._seconds
+          : null;
+    if (seconds !== null) {
+      return seconds * 1000;
+    }
+  }
+  const ms = new Date(value as string | number).getTime();
+  return Number.isFinite(ms) ? ms : null;
 }
 
 const NEUTRAL_TILT: CardTilt = { x: 0, y: 0 };
@@ -76,10 +105,10 @@ export function MemberCardPage() {
     return () => mediaQuery.removeEventListener('change', syncPreference);
   }, []);
 
-  const isWithinValidity =
-    !profile?.membershipValidUntil || new Date(profile.membershipValidUntil).getTime() > Date.now();
+  const normalizedTier = normalizeTier(profile?.membershipTier);
+  const validUntilMs = parseValidUntilMs(profile?.membershipValidUntil);
   const isCardActive = Boolean(
-    profile && isWithinValidity && getMembershipTierCode(profile.membershipTier, profile.membershipActive) >= 1,
+    profile && getMembershipTierCode(normalizedTier, profile.membershipActive) >= 1,
   );
   const hasValidatedEnrollment = isEnrollmentVerifiedActive(profile);
   const enrollmentExpired = isEnrollmentRenewalNeeded(profile);
@@ -195,7 +224,10 @@ export function MemberCardPage() {
     );
   }
 
-  const plan = resolveClubPlans(clubConfig).find((p) => p.tier === profile.membershipTier);
+  const plan =
+    resolveClubPlans(clubConfig).find((p) => p.tier === normalizedTier) ??
+    CLUB_PLANS.find((p) => p.tier === normalizedTier);
+  const validUntilLabel = validUntilMs !== null ? new Date(validUntilMs).toLocaleDateString('pt-BR') : null;
   const appearance = getMemberCardAppearance(plan?.tier, profile.membershipActive);
   const avatarInitial = profile.name.trim().charAt(0).toUpperCase() || 'C';
   const validationPath = `/clube/cartao/validar/${encodeURIComponent(profile.uid)}`;
@@ -300,8 +332,8 @@ export function MemberCardPage() {
                     {profile.affiliation === 'FURB' ? `FURB · Medicina · Turma ${profile.turma || '—'}` : 'Externo'}
                   </span>
                   <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
-                    {profile.membershipValidUntil
-                      ? `Válido até ${new Date(profile.membershipValidUntil).toLocaleDateString('pt-BR')}`
+                    {validUntilLabel
+                      ? `Válido até ${validUntilLabel}`
                       : `Plano ${plan.name} ativo`}
                   </span>
                 </div>

@@ -230,12 +230,58 @@ export function resolveServerCheckoutMembershipPrice(
   };
 }
 
+export interface ServerSubscriberBenefitsSubject {
+  membershipTier?: string;
+  membershipActive?: boolean;
+  membershipBenefitsConfig?: Partial<ServerClubTierBenefitsConfig> | null;
+}
+
+/**
+ * Garante que assinantes ativos no plano nunca percam benefícios legados/contratados
+ * caso a gestão reduza os percentuais no `/back`.
+ */
+export function resolveServerSubscriberBenefitsConfig(
+  tier: MembershipTier,
+  active: boolean,
+  clubConfig?: ServerClubConfig | null,
+  userData?: ServerSubscriberBenefitsSubject | null,
+): ServerClubTierBenefitsConfig {
+  if (!active || tier === 'none') {
+    return { shopDiscountPercent: 0, regularEventDiscountPercent: 0, secimedDiscountPercent: 0 };
+  }
+  const current = (clubConfig || DEFAULT_SERVER_CLUB_CONFIG).plans[tier]?.benefitsConfig ?? {
+    shopDiscountPercent: 0,
+    regularEventDiscountPercent: 0,
+    secimedDiscountPercent: 0,
+  };
+  if (!userData || userData.membershipTier !== tier) {
+    return current;
+  }
+  const legacyBase = DEFAULT_SERVER_CLUB_CONFIG.plans[tier].benefitsConfig;
+  const locked = userData.membershipBenefitsConfig;
+  return {
+    shopDiscountPercent: Math.max(
+      current.shopDiscountPercent,
+      clampPercent(locked?.shopDiscountPercent, legacyBase.shopDiscountPercent),
+    ),
+    regularEventDiscountPercent: Math.max(
+      current.regularEventDiscountPercent,
+      clampPercent(locked?.regularEventDiscountPercent, legacyBase.regularEventDiscountPercent),
+    ),
+    secimedDiscountPercent: Math.max(
+      current.secimedDiscountPercent,
+      clampPercent(locked?.secimedDiscountPercent, legacyBase.secimedDiscountPercent),
+    ),
+  };
+}
+
 export function computeEventPricing(
   baseCents: number,
   event: { isSecimed?: boolean; hasCoffee?: boolean; category?: string },
   tier: MembershipTier,
   active: boolean,
   clubConfig?: ServerClubConfig | null,
+  userData?: ServerSubscriberBenefitsSubject | null,
 ): { finalCents: number; discountCents: number; reason?: string } {
   if (!active || tier === 'none') {
     return { finalCents: baseCents, discountCents: 0 };
@@ -245,9 +291,13 @@ export function computeEventPricing(
     return { finalCents: baseCents, discountCents: 0 };
   }
 
+  const effectiveBenefits = userData
+    ? resolveServerSubscriberBenefitsConfig(tier, active, clubConfig, userData)
+    : plan.benefitsConfig;
+
   const discountPercent = event.isSecimed
-    ? plan.benefitsConfig.secimedDiscountPercent
-    : plan.benefitsConfig.regularEventDiscountPercent;
+    ? effectiveBenefits.secimedDiscountPercent
+    : effectiveBenefits.regularEventDiscountPercent;
 
   if (discountPercent <= 0) {
     return { finalCents: baseCents, discountCents: 0 };
@@ -274,12 +324,15 @@ export function computeShopPricing(
   tier: MembershipTier,
   active: boolean,
   clubConfig?: ServerClubConfig | null,
+  userData?: ServerSubscriberBenefitsSubject | null,
 ): { totalCents: number; discountCents: number } {
   if (!active || tier === 'none') {
     return { totalCents: subtotalCents, discountCents: 0 };
   }
   const plan = (clubConfig || DEFAULT_SERVER_CLUB_CONFIG).plans[tier];
-  const discountPercent = plan?.benefitsConfig.shopDiscountPercent ?? 0;
+  const discountPercent = userData
+    ? resolveServerSubscriberBenefitsConfig(tier, active, clubConfig, userData).shopDiscountPercent
+    : (plan?.benefitsConfig.shopDiscountPercent ?? 0);
   if (discountPercent <= 0) {
     return { totalCents: subtotalCents, discountCents: 0 };
   }

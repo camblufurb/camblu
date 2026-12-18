@@ -113,6 +113,7 @@ export function EventsPage() {
                     profile?.membershipTier || 'none',
                     Boolean(profile?.membershipActive),
                     clubConfig,
+                    profile,
                   )
                 : null;
               const maxHours = baseLot

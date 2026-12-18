@@ -675,11 +675,24 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
               ? Math.round(session.amount_total)
               : null;
 
+        const existingUserData = existingUserSnap.exists ? existingUserSnap.data() : undefined;
+        const serverClubConfig = await loadServerClubConfig(db);
+        const currentTierBenefits =
+          serverClubConfig.plans[meta.tier as keyof typeof serverClubConfig.plans]?.benefitsConfig;
+        const keepExistingBenefits =
+          existingUserData?.membershipActive === true &&
+          existingUserData?.membershipTier === meta.tier &&
+          existingUserData?.membershipBenefitsConfig;
+        const resolvedBenefitsSnapshot = keepExistingBenefits
+          ? existingUserData.membershipBenefitsConfig
+          : currentTierBenefits;
+
         await userRef.set(
           {
             membershipTier: meta.tier,
             membershipCycle: cycle,
             ...(resolvedPaidPriceCents !== null ? { membershipPriceCents: resolvedPaidPriceCents } : {}),
+            ...(resolvedBenefitsSnapshot ? { membershipBenefitsConfig: resolvedBenefitsSnapshot } : {}),
             membershipActive: true,
             membershipSubscribedAt: nowIso,
             membershipValidUntil: resolveMembershipPeriodEndIso(stripePeriodEndSec, cycle),
@@ -761,6 +774,7 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
           membershipTier: 'none',
           membershipCycle: null,
           membershipPriceCents: null,
+          membershipBenefitsConfig: null,
           membershipValidUntil: null,
           stripeSubscriptionId: null,
           updatedAt: new Date().toISOString(),
@@ -2153,6 +2167,7 @@ app.post('/api/checkout/event', async (req, res) => {
       (userData.membershipTier || 'none') as MembershipTier,
       membershipValid,
       serverClubConfig,
+      userData,
     );
 
     // Gratuidade pelo Clube (Raro nos eventos regulares, Épico/Lendário em todos incluindo SECIMED) — transação atômica e única por usuário
@@ -2390,6 +2405,7 @@ app.post('/api/checkout/shop', async (req, res) => {
       (userData.membershipTier || 'none') as MembershipTier,
       membershipValid,
       serverClubConfig,
+      userData,
     );
     if (pricing.totalCents < 50) {
       res.status(400).json({ error: 'Valor mínimo para pagamento via Stripe na Lojinha é R$ 0,50.' });

@@ -52,6 +52,7 @@ export function EventDetailPage() {
         profile?.membershipTier || 'none',
         Boolean(profile?.membershipActive),
         clubConfig,
+        profile,
       )
     : { finalCents: 0, discountCents: 0 };
 

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { calculateShopPrice, getTierBenefitsConfig } from '../lib/clubPricing';
+import { calculateShopPrice, resolveSubscriberBenefitsConfig } from '../lib/clubPricing';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import { isSafeCheckoutRedirectUrl } from '../lib/validators';
@@ -91,10 +91,11 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     profile?.membershipTier || 'none',
     Boolean(profile?.membershipActive),
     clubConfig,
+    profile,
   );
   const discountPercent =
     profile?.membershipActive && profile.membershipTier !== 'none'
-      ? getTierBenefitsConfig(profile.membershipTier, clubConfig).shopDiscountPercent
+      ? resolveSubscriberBenefitsConfig(profile.membershipTier, profile, clubConfig).shopDiscountPercent
       : 0;
   const totalItemsCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
