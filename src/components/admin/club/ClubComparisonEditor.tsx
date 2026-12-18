@@ -12,10 +12,18 @@ function getCellMode(cell: string | boolean): CellMode {
 interface ClubComparisonEditorProps {
   rows: ClubComparisonRow[];
   plans: Record<PaidMembershipTier, ClubPlanConfigEntry>;
+  syncingAi?: boolean;
+  onSyncWithAi?: () => void;
   onChange: (nextRows: ClubComparisonRow[]) => void;
 }
 
-export function ClubComparisonEditor({ rows, plans, onChange }: ClubComparisonEditorProps) {
+export function ClubComparisonEditor({
+  rows,
+  plans,
+  syncingAi = false,
+  onSyncWithAi,
+  onChange,
+}: ClubComparisonEditorProps) {
   const updateRow = (index: number, patch: Partial<ClubComparisonRow>) => {
     onChange(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
@@ -64,20 +72,38 @@ export function ClubComparisonEditor({ rows, plans, onChange }: ClubComparisonEd
         <div>
           <h2 style={{ fontSize: '1.15rem' }}>Tabela comparativa de /clube ({rows.length}/30)</h2>
           <p className="text-muted" style={{ fontSize: '0.88rem' }}>
-            Configure cada linha exibida na comparação lado a lado. Cada célula pode ser Incluído, Não incluído ou texto livre.
+            Atualizada automaticamente a partir dos descontos e benefícios (incluindo &ldquo;Próximos&rdquo;) e verificada com IA ao salvar. Você também pode sincronizar agora ou ajustar linhas manualmente.
           </p>
         </div>
 
-        <button
-          type="button"
-          className="m3-btn m3-btn--tonal"
-          style={{ minBlockSize: '38px' }}
-          disabled={rows.length >= 30}
-          onClick={addRow}
-        >
-          <Icon name="add" size={18} />
-          <span>Adicionar linha</span>
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+          {onSyncWithAi && (
+            <button
+              type="button"
+              className="m3-btn"
+              style={{
+                minBlockSize: '38px',
+                backgroundColor: '#7c3aed',
+                color: '#ffffff',
+              }}
+              disabled={syncingAi}
+              onClick={onSyncWithAi}
+            >
+              <Icon name="auto_awesome" size={18} />
+              <span>{syncingAi ? 'Verificando com IA...' : 'Sincronizar com IA'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="m3-btn m3-btn--tonal"
+            style={{ minBlockSize: '38px' }}
+            disabled={rows.length >= 30}
+            onClick={addRow}
+          >
+            <Icon name="add" size={18} />
+            <span>Adicionar linha</span>
+          </button>
+        </div>
       </div>
 
       {rows.length === 0 ? (

@@ -41,6 +41,11 @@ import {
   type MembershipTier,
 } from './pricing.js';
 import { loadServerClubConfig } from './clubConfig.js';
+import {
+  verifyClubComparisonWithGemini,
+  type ComparisonRowInput,
+  type PlanSummaryForComparison,
+} from './clubComparisonVerifier.js';
 import { fetchCambluGoogleCalendarEvents } from './googleCalendar.js';
 import {
   buildEventSeoMeta,
@@ -1513,6 +1518,51 @@ app.post('/api/shop/generate-description', async (req, res) => {
     });
     res.status(502).json({
       error: (err as Error)?.message || 'Falha ao gerar descrição do produto com IA.',
+    });
+  }
+});
+
+app.post('/api/club/verify-comparison', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode verificar a tabela do Clube.' });
+    return;
+  }
+
+  const allowed = await enforceRateLimit(`clubVerifyCompare_${decoded?.uid || 'admin'}`, 35, 10 * 60 * 1000);
+  if (!allowed) {
+    res.status(429).json({ error: 'Limite temporário de verificações atingido. Aguarde alguns instantes.' });
+    return;
+  }
+
+  const body = (req.body || {}) as {
+    plans?: Record<'comum' | 'raro' | 'epico' | 'lendario', PlanSummaryForComparison>;
+    deterministicRows?: ComparisonRowInput[];
+  };
+
+  if (!body.plans || !Array.isArray(body.deterministicRows)) {
+    res.status(400).json({ error: 'Informe os planos e as linhas determinísticas para verificação.' });
+    return;
+  }
+
+  try {
+    const geminiAuth = getServerGeminiAuth();
+    const result = await verifyClubComparisonWithGemini({
+      plans: body.plans,
+      deterministicRows: body.deterministicRows,
+      apiKey: geminiAuth,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.warn('[CAMBLU-API] Fallback determinístico em /api/club/verify-comparison', {
+      message: (err as Error)?.message,
+    });
+    res.json({
+      ok: true,
+      rows: body.deterministicRows.slice(0, 30),
+      verifiedByAi: false,
+      summary: 'Mantida a tabela determinística padrão.',
     });
   }
 });

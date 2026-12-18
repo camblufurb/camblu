@@ -7,6 +7,10 @@ import { ClubComparisonEditor } from '../../components/admin/club/ClubComparison
 import { ClubTierEditorCard } from '../../components/admin/club/ClubTierEditorCard';
 import { useAppData } from '../../context/AppDataContext';
 import {
+  buildDeterministicComparisonRows,
+  requestClubComparisonVerification,
+} from '../../lib/clubComparison';
+import {
   CLUB_MAX_PRICE_CENTS,
   CLUB_MIN_PRICE_CENTS,
   CLUB_PLANS,
@@ -35,6 +39,8 @@ export function AdminClubPlansPage() {
   const [draft, setDraft] = useState<ClubConfig>(() => normalizeClubConfig(clubConfig));
   const [baselineKey, setBaselineKey] = useState(() => serializeEditableConfig(normalizeClubConfig(clubConfig)));
   const [saving, setSaving] = useState(false);
+  const [syncingComparison, setSyncingComparison] = useState(false);
+  const [manualComparisonEdited, setManualComparisonEdited] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
@@ -52,19 +58,50 @@ export function AdminClubPlansPage() {
   }, [clubConfig, isDirty, liveSerialized, baselineKey]);
 
   const handlePlanChange = (tier: PaidMembershipTier, nextPlan: ClubPlanConfigEntry) => {
-    setDraft((prev) => ({
-      ...prev,
-      plans: {
+    setDraft((prev) => {
+      const nextPlans = {
         ...prev.plans,
         [tier]: nextPlan,
-      },
-    }));
+      };
+      return {
+        ...prev,
+        plans: nextPlans,
+        ...(manualComparisonEdited
+          ? {}
+          : { comparisonRows: buildDeterministicComparisonRows(nextPlans) }),
+      };
+    });
+  };
+
+  const handleSyncComparisonWithAi = async () => {
+    setSyncingComparison(true);
+    try {
+      const deterministicRows = buildDeterministicComparisonRows(draft.plans);
+      const verified = await requestClubComparisonVerification({
+        plans: draft.plans,
+        deterministicRows,
+      });
+      setDraft((prev) => ({
+        ...prev,
+        comparisonRows: verified.rows,
+      }));
+      setManualComparisonEdited(false);
+      notify(
+        verified.verifiedByAi
+          ? verified.summary || 'Tabela comparativa atualizada e verificada com IA!'
+          : 'Tabela comparativa atualizada de forma determinística.',
+        verified.verifiedByAi ? 'success' : 'info',
+      );
+    } finally {
+      setSyncingComparison(false);
+    }
   };
 
   const handleDiscard = () => {
     const clean = normalizeClubConfig(clubConfig);
     setDraft(clean);
     setBaselineKey(serializeEditableConfig(clean));
+    setManualComparisonEdited(false);
     notify('Alterações descartadas.', 'info');
   };
 
@@ -119,22 +156,32 @@ export function AdminClubPlansPage() {
         };
       }
 
-      const cleanedRows = draft.comparisonRows
+      let finalRows = draft.comparisonRows
         .map((row) => ({
           ...row,
           feature: row.feature.trim(),
         }))
         .filter((row) => row.feature.length > 0);
 
+      if (!manualComparisonEdited) {
+        const deterministicRows = buildDeterministicComparisonRows(cleanedPlans);
+        const verified = await requestClubComparisonVerification({
+          plans: cleanedPlans,
+          deterministicRows,
+        });
+        finalRows = verified.rows;
+      }
+
       const nextConfig = normalizeClubConfig({
         plans: cleanedPlans,
-        comparisonRows: cleanedRows,
+        comparisonRows: finalRows,
         updatedAt: new Date().toISOString(),
       });
 
       await saveClubConfig(nextConfig);
       setDraft(nextConfig);
       setBaselineKey(serializeEditableConfig(nextConfig));
+      setManualComparisonEdited(false);
       notify('Valores e benefícios do Clube CAMBLU salvos com sucesso!', 'success');
     } catch (err) {
       notify((err as Error).message || 'Não foi possível salvar a configuração do Clube.', 'error');
@@ -308,7 +355,12 @@ export function AdminClubPlansPage() {
         <ClubComparisonEditor
           rows={draft.comparisonRows}
           plans={draft.plans}
-          onChange={(nextRows) => setDraft((prev) => ({ ...prev, comparisonRows: nextRows }))}
+          syncingAi={syncingComparison}
+          onSyncWithAi={handleSyncComparisonWithAi}
+          onChange={(nextRows) => {
+            setManualComparisonEdited(true);
+            setDraft((prev) => ({ ...prev, comparisonRows: nextRows }));
+          }}
         />
       </div>
 
