@@ -251,42 +251,6 @@ export function ShopPage() {
         </div>
       </div>
 
-      {/* Divisor editorial com espaço para fotos da Lojinha */}
-      <article className="m3-card m3-card--gold" style={{ display: 'grid', gap: '1rem' }}>
-        <div>
-          <h2>Na Rotina da MEDFURB</h2>
-          <p>
-            Produtos desenvolvidos especialmente para o dia a dia entre salas de aula, Edifício Cristina, ambulatórios e plantões.
-          </p>
-        </div>
-        <div className="grid-cards">
-          {[
-            { icon: 'checkroom', label: 'Foto Editorial: Moletom e Vestuário no Campus' },
-            { icon: 'local_cafe', label: 'Foto Editorial: Garrafa Térmica e Acessórios' },
-            { icon: 'badge', label: 'Foto Editorial: Tirante MEDFURB nos Estágios' },
-          ].map((photo) => (
-            <div
-              key={photo.label}
-              style={{
-                aspectRatio: '16 / 10',
-                borderRadius: 'var(--md-sys-shape-corner-lg)',
-                background: 'rgb(255 255 255 / 0.65)',
-                border: '2px dashed #6d5809',
-                display: 'grid',
-                placeItems: 'center',
-                textAlign: 'center',
-                padding: '1rem',
-                gap: '0.35rem',
-                alignContent: 'center',
-              }}
-            >
-              <Icon name={photo.icon} size={30} />
-              <span style={{ fontSize: '0.82rem', fontWeight: 650 }}>{photo.label}</span>
-            </div>
-          ))}
-        </div>
-      </article>
-
       {/* Catálogo Convencional Completo (cards inteiros clicáveis, sem botão Ver produto) */}
       <div style={{ display: 'grid', gap: '1rem' }}>
         <h2>Catálogo Completo ({visibleProducts.length})</h2>

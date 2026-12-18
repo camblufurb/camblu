@@ -391,16 +391,12 @@
     gap: 0.4rem;
     text-decoration: none;
     color: #ffffff;
-    background: rgb(255 255 255 / 0.08);
-    border: 1px solid rgb(255 255 255 / 0.16);
-    border-radius: var(--md-sys-shape-corner-lg);
-    padding: 0.5rem;
-    transition: transform 180ms var(--m3-spring-spatial-fast), background-color 180ms ease;
+    border-radius: var(--md-sys-shape-corner-md);
+    transition: transform 180ms var(--m3-spring-spatial-fast);
   }
 
   .shop-mosaic-tile:hover {
     transform: translateY(-4px);
-    background: rgb(255 255 255 / 0.15);
     text-decoration: none;
   }
 
