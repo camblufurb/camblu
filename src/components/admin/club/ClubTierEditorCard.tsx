@@ -47,10 +47,11 @@ function parseBrlInputToCents(raw: string): number | null {
 
 interface ClubTierEditorCardProps {
   plan: ClubPlanConfigEntry;
+  inheritedPerks?: ClubPerkEntry[];
   onChange: (nextPlan: ClubPlanConfigEntry) => void;
 }
 
-export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) {
+export function ClubTierEditorCard({ plan, inheritedPerks = [], onChange }: ClubTierEditorCardProps) {
   const visualMeta = CLUB_PLANS.find((base) => base.tier === plan.tier) || CLUB_PLANS[0];
   const [monthlyInput, setMonthlyInput] = useState(() => centsToInputStr(plan.monthlyCents));
   const [semesterInput, setSemesterInput] = useState(() => centsToInputStr(plan.semesterCents));
@@ -122,7 +123,7 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
     if (plan.perks.length >= 20) return;
     onChange({
       ...plan,
-      perks: [...plan.perks, { text: '', icon: 'check_circle', isNewAtTier: false }],
+      perks: [{ text: '', icon: 'check_circle', isNewAtTier: false, cascadeToHigherTiers: false }, ...plan.perks],
     });
   };
 
@@ -134,6 +135,10 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
       : 0;
 
   const previewPriceCents = previewCycle === 'mensal' ? plan.monthlyCents : plan.semesterCents;
+  const previewPerks = [
+    ...plan.perks.filter((p) => p.text.trim()),
+    ...inheritedPerks,
+  ];
 
   return (
     <div className="club-admin-editor-grid m3-motion-panel">
@@ -181,6 +186,12 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
               </span>
             </label>
           </div>
+
+          {inheritedPerks.length > 0 && (
+            <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
+              + {inheritedPerks.length} benefício{inheritedPerks.length === 1 ? '' : 's'} herdado{inheritedPerks.length === 1 ? '' : 's'} de planos anteriores via &ldquo;Próximos&rdquo; (exibido{inheritedPerks.length === 1 ? '' : 's'} sem destaque na prévia e em /clube).
+            </p>
+          )}
         </article>
 
         {/* Bloco 2: Regras automáticas de desconto no checkout */}
@@ -297,6 +308,12 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
               </div>
             </div>
           </div>
+
+          {inheritedPerks.length > 0 && (
+            <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
+              + {inheritedPerks.length} benefício{inheritedPerks.length === 1 ? '' : 's'} herdado{inheritedPerks.length === 1 ? '' : 's'} de planos anteriores via &ldquo;Próximos&rdquo; (exibido{inheritedPerks.length === 1 ? '' : 's'} sem destaque na prévia e em /clube).
+            </p>
+          )}
         </article>
 
         {/* Bloco 3: Identidade textual do card */}
@@ -402,6 +419,17 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
                     <span style={{ fontSize: '0.84rem', fontWeight: 560 }}>Destaque do nível</span>
                   </div>
 
+                  {plan.tier !== 'lendario' && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
+                      <M3Switch
+                        checked={Boolean(perk.cascadeToHigherTiers)}
+                        ariaLabel={`Repetir benefício ${idx + 1} nos planos mais caros`}
+                        onChange={(checked) => updatePerk(idx, { cascadeToHigherTiers: checked })}
+                      />
+                      <span style={{ fontSize: '0.84rem', fontWeight: 560 }}>Próximos</span>
+                    </div>
+                  )}
+
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                     <button
                       type="button"
@@ -435,6 +463,12 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
               </div>
             ))}
           </div>
+
+          {inheritedPerks.length > 0 && (
+            <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
+              + {inheritedPerks.length} benefício{inheritedPerks.length === 1 ? '' : 's'} herdado{inheritedPerks.length === 1 ? '' : 's'} de planos anteriores via &ldquo;Próximos&rdquo; (exibido{inheritedPerks.length === 1 ? '' : 's'} sem destaque na prévia e em /clube).
+            </p>
+          )}
         </article>
       </div>
 
@@ -502,13 +536,11 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
 
           <div className="club-tier-body">
             <span className="club-perk-count">
-              {plan.perks.filter((p) => p.text.trim()).length} benefícios incluídos
+              {previewPerks.length} benefícios incluídos
             </span>
 
             <ul className="club-perk-list">
-              {plan.perks
-                .filter((p) => p.text.trim())
-                .map((perk, idx) => (
+              {previewPerks.map((perk, idx) => (
                   <li
                     key={`preview-${idx}`}
                     className="club-perk-item"
@@ -533,6 +565,12 @@ export function ClubTierEditorCard({ plan, onChange }: ClubTierEditorCardProps) 
                 ))}
             </ul>
           </div>
+
+          {inheritedPerks.length > 0 && (
+            <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
+              + {inheritedPerks.length} benefício{inheritedPerks.length === 1 ? '' : 's'} herdado{inheritedPerks.length === 1 ? '' : 's'} de planos anteriores via &ldquo;Próximos&rdquo; (exibido{inheritedPerks.length === 1 ? '' : 's'} sem destaque na prévia e em /clube).
+            </p>
+          )}
         </article>
       </aside>
 

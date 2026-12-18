@@ -30,4 +30,10 @@ describe('Contrato de Segurança das Regras do Firebase (Firestore & Storage)', 
     expect(storageRules).toContain("request.resource.contentType == 'application/pdf'");
     expect(storageRules).toContain('match /demand-attachments/{allPaths=**}');
   });
+
+  it('valida clubConfig/plans sem operador ternário inválido em Firestore Rules', () => {
+    expect(firestoreRules).toContain('match /clubConfig/plans');
+    expect(firestoreRules).toContain('allow create, update: if isAdmin() && isValidClubConfig();');
+    expect(firestoreRules).not.toContain('? 9 : 8');
+  });
 });

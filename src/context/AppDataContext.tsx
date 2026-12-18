@@ -534,11 +534,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const persistDoc = useCallback(async (colName: string, id: string, data: object) => {
+  const persistDoc = useCallback(async (colName: string, id: string, data: object, merge = true) => {
     if (isFirebaseConfigured && db) {
       logInfo('Firestore', `Salvando documento ${colName}/${id}`);
       try {
-        await setDoc(doc(db, colName, id), stripUndefinedDeep(data), { merge: true });
+        await setDoc(doc(db, colName, id), stripUndefinedDeep(data), { merge });
         logInfo('Firestore', `Documento ${colName}/${id} salvo com sucesso`);
       } catch (err) {
         logError('Firestore', `AppDataContext.persistDoc(${colName}/${id})`, err, { colName, id });
@@ -1687,7 +1687,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         updatedAt: new Date().toISOString(),
       });
       setState((p) => ({ ...p, clubConfig: normalized }));
-      await persistDoc('clubConfig', 'plans', normalized);
+      await persistDoc('clubConfig', 'plans', normalized, false);
     },
     [persistDoc],
   );
@@ -1700,7 +1700,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     };
     setState((p) => ({ ...p, clubConfig: nextConfig }));
     if (isFirebaseConfigured && db && isAdmin) {
-      await persistDoc('clubConfig', 'plans', nextConfig);
+      await persistDoc('clubConfig', 'plans', nextConfig, false);
     }
   }, [isAdmin, persistDoc]);
 

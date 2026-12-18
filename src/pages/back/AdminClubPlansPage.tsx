@@ -10,6 +10,7 @@ import {
   CLUB_MAX_PRICE_CENTS,
   CLUB_MIN_PRICE_CENTS,
   CLUB_PLANS,
+  getInheritedPerksForTier,
   normalizeClubConfig,
   PAID_MEMBERSHIP_TIERS,
 } from '../../lib/clubPricing';
@@ -112,6 +113,7 @@ export function AdminClubPlansPage() {
               text: perk.text.trim(),
               icon: perk.icon || 'check_circle',
               ...(perk.isNewAtTier ? { isNewAtTier: true } : {}),
+              ...(perk.cascadeToHigherTiers ? { cascadeToHigherTiers: true } : {}),
             }))
             .filter((perk) => perk.text.length > 0),
         };
@@ -291,6 +293,7 @@ export function AdminClubPlansPage() {
 
           <ClubTierEditorCard
             plan={draft.plans[selectedTier]}
+            inheritedPerks={getInheritedPerksForTier(draft.plans, selectedTier)}
             onChange={(nextPlan) => handlePlanChange(selectedTier, nextPlan)}
           />
         </div>

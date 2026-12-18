@@ -273,4 +273,50 @@ describe('clubPricing', () => {
     });
     expect(normalized.plans.comum.perks.length).toBeGreaterThan(0);
   });
+
+  it('repeats perks marked with cascadeToHigherTiers in more expensive tiers without highlight', () => {
+    const config = buildDefaultClubConfig();
+    config.plans.comum.perks = [
+      { text: 'Benefício cascata do Comum', icon: 'star', isNewAtTier: true, cascadeToHigherTiers: true },
+      { text: 'Benefício só do Comum', icon: 'badge', isNewAtTier: true },
+    ];
+    config.plans.raro.perks = [
+      { text: 'Benefício exclusivo Raro', icon: 'bolt', isNewAtTier: true, cascadeToHigherTiers: true },
+    ];
+    config.plans.epico.perks = [
+      { text: 'Benefício exclusivo Épico', icon: 'diamond', isNewAtTier: true },
+    ];
+    config.plans.lendario.perks = [
+      { text: 'Benefício exclusivo Lendário', icon: 'workspace_premium', isNewAtTier: true },
+    ];
+
+    const resolved = resolveClubPlans(config);
+    const comum = resolved.find((p) => p.tier === 'comum')!;
+    const raro = resolved.find((p) => p.tier === 'raro')!;
+    const epico = resolved.find((p) => p.tier === 'epico')!;
+    const lendario = resolved.find((p) => p.tier === 'lendario')!;
+
+    expect(comum.perks).toHaveLength(2);
+    expect(raro.perks.map((p) => p.text)).toEqual([
+      'Benefício exclusivo Raro',
+      'Benefício cascata do Comum',
+    ]);
+    expect(raro.perks[1].isNewAtTier).toBe(false);
+
+    expect(epico.perks.map((p) => p.text)).toEqual([
+      'Benefício exclusivo Épico',
+      'Benefício exclusivo Raro',
+      'Benefício cascata do Comum',
+    ]);
+    expect(epico.perks[1].isNewAtTier).toBe(false);
+    expect(epico.perks[2].isNewAtTier).toBe(false);
+
+    expect(lendario.perks.map((p) => p.text)).toEqual([
+      'Benefício exclusivo Lendário',
+      'Benefício exclusivo Raro',
+      'Benefício cascata do Comum',
+    ]);
+    expect(lendario.perks[1].isNewAtTier).toBe(false);
+    expect(lendario.perks[2].isNewAtTier).toBe(false);
+  });
 });

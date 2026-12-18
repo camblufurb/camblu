@@ -18,6 +18,7 @@ export interface ClubPerkEntry {
   text: string;
   icon: string;
   isNewAtTier?: boolean;
+  cascadeToHigherTiers?: boolean;
 }
 
 /** Linha da tabela comparativa lado a lado exibida em `/clube`. */

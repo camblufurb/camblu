@@ -240,6 +240,7 @@ function sanitizePerk(raw: unknown): ClubPerkEntry | null {
     text,
     icon,
     ...(obj.isNewAtTier ? { isNewAtTier: true } : {}),
+    ...(obj.cascadeToHigherTiers ? { cascadeToHigherTiers: true } : {}),
   };
 }
 
@@ -351,11 +352,52 @@ export function normalizeClubConfig(raw?: Partial<ClubConfig> | null): ClubConfi
   };
 }
 
+/**
+ * Retorna os benefícios herdados de planos inferiores que possuem `cascadeToHigherTiers: true`,
+ * sempre sem destaque (`isNewAtTier: false`) e deduplicados pelo texto normalizado.
+ */
+export function getInheritedPerksForTier(
+  plansByTier: Record<PaidMembershipTier, ClubPlanConfigEntry>,
+  targetTier: PaidMembershipTier,
+): ClubPerkEntry[] {
+  const targetIdx = PAID_MEMBERSHIP_TIERS.indexOf(targetTier);
+  if (targetIdx <= 0) return [];
+
+  const seenTexts = new Set(
+    (plansByTier[targetTier]?.perks ?? [])
+      .map((p) => p.text.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const inherited: ClubPerkEntry[] = [];
+
+  for (let i = targetIdx - 1; i >= 0; i -= 1) {
+    const sourceTier = PAID_MEMBERSHIP_TIERS[i];
+    const sourcePerks = plansByTier[sourceTier]?.perks ?? [];
+    for (const perk of sourcePerks) {
+      if (!perk.cascadeToHigherTiers) continue;
+      const cleanText = perk.text.trim();
+      if (!cleanText) continue;
+      const key = cleanText.toLowerCase();
+      if (seenTexts.has(key)) continue;
+      seenTexts.add(key);
+      inherited.push({
+        text: cleanText,
+        icon: perk.icon || 'check_circle',
+        isNewAtTier: false,
+      });
+    }
+  }
+
+  return inherited;
+}
+
 /** Resolve a lista completa de planos mesclando visual fixo + valores/benefícios configurados. */
 export function resolveClubPlans(clubConfig?: ClubConfig | null): ClubPlanInfo[] {
   const normalized = clubConfig ? normalizeClubConfig(clubConfig) : DEFAULT_CLUB_CONFIG;
   return CLUB_PLANS.map((base) => {
     const override = normalized.plans[base.tier];
+    const inheritedPerks = getInheritedPerksForTier(normalized.plans, base.tier);
+    const resolvedPerks = [...override.perks, ...inheritedPerks];
     return {
       ...base,
       name: override.name,
@@ -365,8 +407,8 @@ export function resolveClubPlans(clubConfig?: ClubConfig | null): ClubPlanInfo[]
       semesterCents: override.semesterCents,
       popular: override.popular,
       benefitsConfig: override.benefitsConfig,
-      perks: override.perks,
-      benefits: override.perks.map((p) => p.text),
+      perks: resolvedPerks,
+      benefits: resolvedPerks.map((p) => p.text),
     };
   });
 }

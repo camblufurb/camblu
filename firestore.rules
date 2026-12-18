@@ -415,8 +415,7 @@ service cloud.firestore {
 
     function isValidClubPlanEntry(p, expectedTier) {
       return p is map &&
-             p.size() == (('popular' in p) ? 9 : 8) &&
-             (!('popular' in p) || p.popular is bool) &&
+             ((!('popular' in p) && p.size() == 8) || ('popular' in p && p.popular is bool && p.size() == 9)) &&
              p.tier == expectedTier &&
              p.name is string && p.name.size() >= 1 && p.name.size() <= 60 &&
              p.levelLabel is string && p.levelLabel.size() >= 1 && p.levelLabel.size() <= 80 &&
