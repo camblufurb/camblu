@@ -20,6 +20,7 @@ export function AdminLigasPage() {
   const [ligaArea, setLigaArea] = useState<LigaAcademica['area']>('Clínica');
   const [ligaInsta, setLigaInsta] = useState('');
   const [ligaLogo, setLigaLogo] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleLogoUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -51,25 +52,32 @@ export function AdminLigasPage() {
 
   const handleSaveLiga = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ligaAcronym.trim() || !ligaName.trim()) return;
+    if (!ligaAcronym.trim() || !ligaName.trim() || saving) return;
     const handle = ligaInsta.trim()
       ? ligaInsta.trim().startsWith('@')
         ? ligaInsta.trim()
         : `@${ligaInsta.trim()}`
       : `@${ligaAcronym.trim().toLowerCase()}furb`;
     const existing = editingId ? ligas.find((l) => l.id === editingId) : undefined;
-    await saveLiga({
-      id: editingId || ligaAcronym.toLowerCase().replace(/[^a-z0-9]/g, ''),
-      acronym: ligaAcronym.trim().toUpperCase(),
-      name: ligaName.trim(),
-      area: ligaArea,
-      instagramHandle: handle,
-      instagramUrl: `https://www.instagram.com/${handle.replace('@', '')}/`,
-      logoUrl: ligaLogo.trim() || undefined,
-      shape: existing?.shape || 'squircle',
-    });
-    resetForm();
-    notify('Liga acadêmica salva no catálogo!');
+    setSaving(true);
+    try {
+      await saveLiga({
+        id: editingId || ligaAcronym.toLowerCase().replace(/[^a-z0-9]/g, ''),
+        acronym: ligaAcronym.trim().toUpperCase(),
+        name: ligaName.trim(),
+        area: ligaArea,
+        instagramHandle: handle,
+        instagramUrl: `https://www.instagram.com/${handle.replace('@', '')}/`,
+        logoUrl: ligaLogo.trim() || existing?.logoUrl || undefined,
+        shape: existing?.shape || 'squircle',
+      });
+      resetForm();
+      notify('Liga acadêmica salva com segurança no Storage (com backup automático)!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao salvar liga acadêmica.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -134,9 +142,9 @@ export function AdminLigasPage() {
               <span className="m3-badge m3-badge--success">Logo carregada</span>
             </div>
           )}
-          <button type="submit" className="m3-btn m3-btn--filled" style={{ justifySelf: 'start' }}>
+          <button type="submit" className="m3-btn m3-btn--filled" style={{ justifySelf: 'start' }} disabled={saving}>
             <Icon name="biotech" size={18} />
-            <span>{editingId ? 'Salvar Alterações' : 'Salvar Liga'}</span>
+            <span>{saving ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Salvar Liga'}</span>
           </button>
         </form>
 

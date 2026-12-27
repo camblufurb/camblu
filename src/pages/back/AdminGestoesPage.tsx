@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
 import { ImageCropper1x1 } from '../../components/admin/ImageCropper1x1';
 import { SignatureInputField } from '../../components/admin/SignatureInputField';
 import {
@@ -14,16 +13,16 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
 import { useAuth } from '../../context/AuthContext';
-import { GESTAO_CARGO_OPTIONS, GESTOES_SEED } from '../../data/gestoes';
+import { GESTAO_CARGO_OPTIONS } from '../../data/gestoes';
 import {
   listBoardDirectors,
   revokePreviousGestaoDirectors,
   saveBoardDirector,
   updateBoardDirectorPermissions,
 } from '../../lib/directorsService';
-import { ADMIN_EMAIL, db, isFirebaseConfigured } from '../../lib/firebase';
+import { ADMIN_EMAIL } from '../../lib/firebase';
 import { sortGestaoTermsDesc } from '../../lib/gestoes';
-import { logError, logInfo } from '../../lib/logger';
+import { logError } from '../../lib/logger';
 import { persistAdminSignatureDataUrl } from '../../lib/signatureImageUtils';
 import { persistPublicImageDataUrl } from '../../lib/storageUpload';
 import { digitsOnly, formatCpf, isValidCpf, isValidEmailStrict } from '../../lib/validators';
@@ -54,10 +53,9 @@ function pickRandomShape(): M3ShapeVariant {
  * edição por integrante em popup (foto, e-mail, CPF, assinatura) e chaves M3 para `/back` e CAMBLU Mulher.
  */
 export function AdminGestoesPage() {
-  const { gestoes, gestaoPrivateMeta, saveGestao, saveGestaoPrivateMeta } = useAppData();
-  const { isAdmin, isPrimaryAdmin } = useAuth();
+  const { gestoes, gestaoPrivateMeta, saveGestao, archivePastGestoes, saveGestaoPrivateMeta } = useAppData();
+  const { isPrimaryAdmin } = useAuth();
   const { notify } = useToast();
-  const seededOnceRef = useRef(false);
 
   const sortedGestoes = useMemo(() => sortGestaoTermsDesc(gestoes), [gestoes]);
   const [selectedGestaoId, setSelectedGestaoId] = useState('');
@@ -88,29 +86,6 @@ export function AdminGestoesPage() {
   useEffect(() => {
     void loadDirectors();
   }, [loadDirectors]);
-
-  // Garante no Firestore a presença das gestões oficiais 2024 e 2026 mesmo após criação de novas chapas
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db || !isAdmin || seededOnceRef.current) return;
-    seededOnceRef.current = true;
-    void (async () => {
-      try {
-        const snap = await getDocs(collection(db, 'gestoes'));
-        const existingIds = new Set(snap.docs.map((d) => d.id));
-        const missing = GESTOES_SEED.filter((seed) => !existingIds.has(seed.id));
-        if (missing.length > 0) {
-          logInfo('AdminGestoes', 'Backfill de gestões oficiais faltantes no Firestore', {
-            missingIds: missing.map((m) => m.id),
-          });
-        }
-        for (const term of missing) {
-          await saveGestao(term);
-        }
-      } catch (err) {
-        logError('AdminGestoes', 'AdminGestoesPage.useEffect -> backfill gestoes', err);
-      }
-    })();
-  }, [isAdmin, saveGestao]);
 
   // Estado do diálogo de atualização em massa
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
@@ -574,6 +549,12 @@ export function AdminGestoesPage() {
       await saveGestao(term);
       setSelectedGestaoId(term.id);
       setNewTermChapa('');
+
+      try {
+        await archivePastGestoes();
+      } catch (archiveErr) {
+        logError('AdminGestoes', 'handleCreateTerm -> archivePastGestoes', archiveErr);
+      }
 
       if (isPrimaryAdmin) {
         try {

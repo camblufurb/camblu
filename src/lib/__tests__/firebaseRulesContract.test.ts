@@ -36,4 +36,12 @@ describe('Contrato de Segurança das Regras do Firebase (Firestore & Storage)', 
     expect(firestoreRules).toContain('allow create, update: if isAdmin() && isValidClubConfig();');
     expect(firestoreRules).not.toContain('? 9 : 8');
   });
+
+  it('protege catálogos no Storage (ligas e gestões passadas) contra sobrescrita/exclusão pelo cliente', () => {
+    expect(storageRules).toContain('match /catalog/{fileName}');
+    expect(storageRules).toContain('match /catalog-backups/{allPaths=**}');
+    expect(storageRules).toContain("!allPaths.matches('^ligas/.*')");
+    expect(firestoreRules).toContain("match /ligas/{id} {\n      allow read: if true;\n      allow write: if false;");
+    expect(firestoreRules).toContain("match /gestoes/{id} {\n      allow read: if true;\n      allow create, update: if isAdmin();\n      allow delete: if false;");
+  });
 });

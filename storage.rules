@@ -14,14 +14,29 @@ service firebase.storage {
       return request.resource.contentType.matches('image/(jpeg|png|webp|gif|avif)');
     }
 
-    // Capas de eventos, fotos da lojinha, templates de certificado (PNG), editais/anais (PDF) e fotos 1:1 de gestões
+    // Catálogos públicos imutáveis pelo cliente (ligas.json e gestoes-archive.json)
+    // Escrita exclusivamente via Cloud Functions (Admin SDK) com validação anti-wipe e backup automático
+    match /catalog/{fileName} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Cofre append-only de backups automáticos de catálogos (somente leitura para diretoria; escrita exclusiva via Admin SDK)
+    match /catalog-backups/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Capas de eventos, fotos da lojinha, templates de certificado (PNG), editais/anais (PDF), logos de ligas e fotos 1:1 de gestões
+    // Bloqueia exclusão direta pelo cliente em public/ligas/ para evitar perda acidental de brasões
     match /public/{allPaths=**} {
       allow read: if true;
-      allow write: if isAdmin() &&
-                      (request.resource == null ||
-                       (request.resource.size < 25 * 1024 * 1024 &&
-                        (isSafeRasterImage() ||
-                         request.resource.contentType == 'application/pdf')));
+      allow create, update: if isAdmin() &&
+                               request.resource != null &&
+                               request.resource.size < 25 * 1024 * 1024 &&
+                               (isSafeRasterImage() ||
+                                request.resource.contentType == 'application/pdf');
+      allow delete: if isAdmin() && !allPaths.matches('^ligas/.*');
     }
 
     // Templates privados ou exportações temporárias

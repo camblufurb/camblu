@@ -41,14 +41,14 @@
     object-position: center 20%;
   }
 
-  /* Modo Logo/Brasão em forma M3 Expressive: preserva bordas circulares e destaca silhueta */
+  /* Modo Logo/Brasão em forma M3 Expressive: mantém margem equilibrada sem cortar o brasão */
   .m3-shape-frame--logo {
     filter: drop-shadow(0 0 1px rgb(15 51 37 / 0.34)) drop-shadow(0 5px 14px rgb(15 51 37 / 0.1));
   }
 
   .m3-shape-frame--logo .m3-shape-clip {
     background: radial-gradient(circle at 50% 40%, #ffffff 68%, #f1f6f3 100%);
-    padding: 13%;
+    padding: 8%;
   }
 
   .m3-shape-frame--logo .m3-shape-clip > img {
