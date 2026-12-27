@@ -3,7 +3,9 @@ import type { EnergyCanSize, EnergyFlavorItem } from '../../types/domain';
 
 export interface SharedCanAssets {
   bodyGeometry: THREE.BufferGeometry;
-  rimGeometry: THREE.BufferGeometry;
+  topCapGeometry: THREE.BufferGeometry;
+  bottomCapGeometry: THREE.BufferGeometry;
+  lipRingGeometry: THREE.BufferGeometry;
   pullTabGeometry: THREE.BufferGeometry;
 }
 
@@ -17,10 +19,12 @@ const textureCache = new Map<string, THREE.Texture>();
 export function getSharedCanAssets(): SharedCanAssets {
   if (cachedAssets) return cachedAssets;
 
-  const radialSegments = 36;
+  const radialSegments = 40;
   const heightSegments = 18;
   const radius = 0.5;
   const height = 1.6;
+  const topRadius = radius * 0.875;
+  const bottomRadius = radius * 0.895;
 
   const bodyGeo = new THREE.CylinderGeometry(radius, radius, height, radialSegments, heightSegments, true);
   const posAttr = bodyGeo.attributes.position as THREE.BufferAttribute;
@@ -38,10 +42,10 @@ export function getSharedCanAssets(): SharedCanAssets {
     let profileScale = 1.0;
     if (normY > 0.88) {
       const t = (normY - 0.88) / 0.12;
-      profileScale = 1.0 - 0.12 * (t * t);
+      profileScale = 1.0 - 0.125 * (t * t);
     } else if (normY < 0.08) {
       const t = (0.08 - normY) / 0.08;
-      profileScale = 1.0 - 0.1 * (t * t);
+      profileScale = 1.0 - 0.105 * (t * t);
     }
 
     const bx = x * profileScale;
@@ -70,15 +74,30 @@ export function getSharedCanAssets(): SharedCanAssets {
   bodyGeo.computeVertexNormals();
   bodyGeo.morphAttributes.position = [new THREE.BufferAttribute(crushedPositions, 3)];
 
-  // Tampa superior/inferior encaixada perfeitamente no ombro afunilado (0.88)
-  const rimGeo = new THREE.CylinderGeometry(radius * 0.885, radius * 0.9, height * 0.996, 32, 1, false);
-  const pullTabGeo = new THREE.TorusGeometry(radius * 0.19, 0.026, 8, 18);
+  // Tampas limpas (discos plano no topo e base, sem cilindro interno para evitar Z-fighting)
+  const topCapGeo = new THREE.CircleGeometry(topRadius, 36);
+  topCapGeo.rotateX(-Math.PI / 2);
+  topCapGeo.translate(0, height * 0.5, 0);
+
+  const bottomCapGeo = new THREE.CircleGeometry(bottomRadius, 36);
+  bottomCapGeo.rotateX(Math.PI / 2);
+  bottomCapGeo.translate(0, -height * 0.5, 0);
+
+  // Borda metálica sutil do topo
+  const lipRingGeo = new THREE.TorusGeometry(topRadius, 0.016, 10, 36);
+  lipRingGeo.rotateX(Math.PI / 2);
+  lipRingGeo.translate(0, height * 0.5, 0);
+
+  // Anel/lacre sutil assentado na tampa
+  const pullTabGeo = new THREE.TorusGeometry(radius * 0.17, 0.018, 8, 18);
   pullTabGeo.rotateX(Math.PI / 2);
-  pullTabGeo.translate(0, height * 0.504, -radius * 0.14);
+  pullTabGeo.translate(0, height * 0.506, -radius * 0.12);
 
   cachedAssets = {
     bodyGeometry: bodyGeo,
-    rimGeometry: rimGeo,
+    topCapGeometry: topCapGeo,
+    bottomCapGeometry: bottomCapGeo,
+    lipRingGeometry: lipRingGeo,
     pullTabGeometry: pullTabGeo,
   };
   return cachedAssets;
@@ -108,7 +127,7 @@ function applyBottomCircleClipShader(
         }`,
       );
   };
-  material.customProgramCacheKey = () => 'camblu-can-bottom-circle-clip-unlit-v3';
+  material.customProgramCacheKey = () => 'camblu-can-bottom-circle-clip-unlit-v4';
 }
 
 function buildProceduralLabelCanvas(flavor: EnergyFlavorItem, size: EnergyCanSize): HTMLCanvasElement {
@@ -120,9 +139,9 @@ function buildProceduralLabelCanvas(flavor: EnergyFlavorItem, size: EnergyCanSiz
 
   const accent = flavor.accentHex || '#22c55e';
   const bg = ctx.createLinearGradient(0, 0, canvas.width, 0);
-  bg.addColorStop(0, '#d2d7de');
-  bg.addColorStop(0.5, '#eef2f6');
-  bg.addColorStop(1, '#d2d7de');
+  bg.addColorStop(0, '#cfd5dc');
+  bg.addColorStop(0.5, '#e6ebf0');
+  bg.addColorStop(1, '#cfd5dc');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -139,7 +158,41 @@ function buildProceduralLabelCanvas(flavor: EnergyFlavorItem, size: EnergyCanSiz
 }
 
 /**
- * Gera textura cilíndrica 360° contínua a partir da foto 2D oficial da lata (Fruki/Elev)
+ * Amostra a cor base predominante do corpo da lata (prata metálico nas Elev ou azul na Zero Açúcar)
+ * para preencher o verso 360° sem espelhar textos nem criar costura.
+ */
+function sampleCanBaseColor(img: HTMLImageElement): string {
+  const probe = document.createElement('canvas');
+  probe.width = 64;
+  probe.height = 128;
+  const pCtx = probe.getContext('2d');
+  if (!pCtx) return '#c9cfd6';
+  pCtx.drawImage(img, 0, 0, 64, 128);
+  const points: Array<[number, number]> = [
+    [48, 102],
+    [46, 108],
+    [18, 104],
+    [44, 14],
+  ];
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let count = 0;
+  for (const [px, py] of points) {
+    const data = pCtx.getImageData(px, py, 1, 1).data;
+    if (data[3] > 200) {
+      r += data[0];
+      g += data[1];
+      b += data[2];
+      count += 1;
+    }
+  }
+  if (count === 0) return '#c9cfd6';
+  return `rgb(${Math.round(r / count)}, ${Math.round(g / count)}, ${Math.round(b / count)})`;
+}
+
+/**
+ * Gera textura cilíndrica 360° limpa a partir da foto 2D oficial da lata (Fruki/Elev)
  * ou usa diretamente `texture3dUrl` quando gerada via IA no `/back`.
  */
 export function getFlavorLabelTexture(flavor: EnergyFlavorItem, size: EnergyCanSize): THREE.Texture {
@@ -169,31 +222,44 @@ export function getFlavorLabelTexture(flavor: EnergyFlavorItem, size: EnergyCanS
       if (flavor.texture3dUrl) {
         ctx.drawImage(img, 0, 0, targetCanvas.width, targetCanvas.height);
       } else {
-        // Recorta apenas o corpo cilíndrico central da lata oficial (sem tampa/base e sem bordas escuras)
-        const sx = Math.round(img.width * 0.13);
-        const sy = Math.round(img.height * 0.075);
-        const sw = Math.round(img.width * 0.74);
-        const sh = Math.round(img.height * 0.835);
+        // 1) Preenche todo o cilindro 360° com a cor real do corpo da lata (sem espelhar textos)
+        const baseColor = sampleCanBaseColor(img);
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
 
-        // Frente centralizada em u = 0.5 (x = 256..768)
-        const frontW = 512;
-        const frontX = 256;
-        ctx.drawImage(img, sx, sy, sw, sh, frontX, 0, frontW, targetCanvas.height);
+        // Sutil faixa de acabamento acetinado no verso
+        const backGrad = ctx.createLinearGradient(0, 0, targetCanvas.width, 0);
+        backGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        backGrad.addColorStop(0.22, 'rgba(0,0,0,0.06)');
+        backGrad.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+        backGrad.addColorStop(0.78, 'rgba(0,0,0,0.06)');
+        backGrad.addColorStop(1, 'rgba(255,255,255,0.06)');
+        ctx.fillStyle = backGrad;
+        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
 
-        // Continuação espelhada suave nas laterais e verso (u = 0..0.25 e 0.75..1.0)
-        const edgeStripW = Math.max(12, Math.round(sw * 0.25));
+        // 2) Recorta apenas o corpo frontal limpo da foto oficial e desenha centralizado (u = 0.24..0.76)
+        const sx = Math.round(img.width * 0.14);
+        const sy = Math.round(img.height * 0.08);
+        const sw = Math.round(img.width * 0.72);
+        const sh = Math.round(img.height * 0.825);
 
-        ctx.save();
-        ctx.translate(frontX, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(img, sx, sy, edgeStripW, sh, 0, 0, 256, targetCanvas.height);
-        ctx.restore();
-
-        ctx.save();
-        ctx.translate(frontX + frontW, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(img, sx + sw - edgeStripW, sy, edgeStripW, sh, -256, 0, 256, targetCanvas.height);
-        ctx.restore();
+        const frontCanvas = document.createElement('canvas');
+        frontCanvas.width = 540;
+        frontCanvas.height = 512;
+        const fCtx = frontCanvas.getContext('2d');
+        if (fCtx) {
+          fCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 540, 512);
+          // Suaviza apenas os 24px laterais para fundir perfeitamente na cor base do cilindro
+          fCtx.globalCompositeOperation = 'destination-in';
+          const maskGrad = fCtx.createLinearGradient(0, 0, 540, 0);
+          maskGrad.addColorStop(0, 'rgba(0,0,0,0)');
+          maskGrad.addColorStop(0.06, 'rgba(0,0,0,1)');
+          maskGrad.addColorStop(0.94, 'rgba(0,0,0,1)');
+          maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          fCtx.fillStyle = maskGrad;
+          fCtx.fillRect(0, 0, 540, 512);
+          ctx.drawImage(frontCanvas, 242, 0);
+        }
       }
 
       texture.image = targetCanvas;
@@ -209,9 +275,8 @@ export interface CanRig {
   group: THREE.Group;
   bodyMesh: THREE.Mesh;
   bodyMaterial: THREE.MeshBasicMaterial;
-  rimMaterial: THREE.MeshBasicMaterial;
-  rimMesh: THREE.Mesh;
-  pullTabMesh: THREE.Mesh;
+  capMaterial: THREE.MeshBasicMaterial;
+  accentMetalMaterial: THREE.MeshBasicMaterial;
   slotClipUniform: { value: THREE.Vector4 };
   setCrush: (amount: number) => void;
   setSlotMask: (cxPx: number, cyGlPx: number, radiusPx: number, enabled: boolean) => void;
@@ -223,27 +288,32 @@ export function createCanRig(flavor: EnergyFlavorItem, size: EnergyCanSize): Can
   const labelTexture = getFlavorLabelTexture(flavor, size);
   const slotClipUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
 
-  // Material unlit (sem luz, brilho ou reflexo) para preservar 100% as cores originais da arte da lata
+  // Material unlit (sem luz, brilho ou reflexo) preservando 100% as cores originais da lata
   const bodyMaterial = new THREE.MeshBasicMaterial({
     map: labelTexture,
   });
   applyBottomCircleClipShader(bodyMaterial, slotClipUniform);
 
-  const rimMaterial = new THREE.MeshBasicMaterial({
-    color: 0xd8dee6,
+  const capMaterial = new THREE.MeshBasicMaterial({
+    color: 0xdce2e9,
   });
-  applyBottomCircleClipShader(rimMaterial, slotClipUniform);
+  applyBottomCircleClipShader(capMaterial, slotClipUniform);
+
+  const accentMetalMaterial = new THREE.MeshBasicMaterial({
+    color: 0xb6c0cc,
+  });
+  applyBottomCircleClipShader(accentMetalMaterial, slotClipUniform);
 
   const bodyMesh = new THREE.Mesh(assets.bodyGeometry, bodyMaterial);
   bodyMesh.morphTargetInfluences = [0];
 
-  const rimMesh = new THREE.Mesh(assets.rimGeometry, rimMaterial);
-  const pullTabMesh = new THREE.Mesh(assets.pullTabGeometry, rimMaterial);
+  const topCapMesh = new THREE.Mesh(assets.topCapGeometry, capMaterial);
+  const bottomCapMesh = new THREE.Mesh(assets.bottomCapGeometry, capMaterial);
+  const lipRingMesh = new THREE.Mesh(assets.lipRingGeometry, accentMetalMaterial);
+  const pullTabMesh = new THREE.Mesh(assets.pullTabGeometry, accentMetalMaterial);
 
   const group = new THREE.Group();
-  group.add(rimMesh);
-  group.add(bodyMesh);
-  group.add(pullTabMesh);
+  group.add(bodyMesh, topCapMesh, bottomCapMesh, lipRingMesh, pullTabMesh);
 
   if (size === '473ml') {
     group.scale.set(1.0, 1.14, 1.0);
@@ -256,9 +326,12 @@ export function createCanRig(flavor: EnergyFlavorItem, size: EnergyCanSize): Can
     if (bodyMesh.morphTargetInfluences) {
       bodyMesh.morphTargetInfluences[0] = amount;
     }
-    rimMesh.scale.set(1 - amount * 0.14, 1 - amount * 0.36, 1 - amount * 0.14);
-    pullTabMesh.position.y = -amount * 0.28;
+    const yShift = -amount * 0.29;
+    topCapMesh.position.y = yShift;
+    lipRingMesh.position.y = yShift;
+    pullTabMesh.position.y = yShift;
     pullTabMesh.rotation.z = amount * 0.45;
+    bottomCapMesh.position.y = amount * 0.29;
   };
 
   const setSlotMask = (cxPx: number, cyGlPx: number, radiusPx: number, enabled: boolean) => {
@@ -267,16 +340,16 @@ export function createCanRig(flavor: EnergyFlavorItem, size: EnergyCanSize): Can
 
   const dispose = () => {
     bodyMaterial.dispose();
-    rimMaterial.dispose();
+    capMaterial.dispose();
+    accentMetalMaterial.dispose();
   };
 
   return {
     group,
     bodyMesh,
     bodyMaterial,
-    rimMaterial,
-    rimMesh,
-    pullTabMesh,
+    capMaterial,
+    accentMetalMaterial,
     slotClipUniform,
     setCrush,
     setSlotMask,

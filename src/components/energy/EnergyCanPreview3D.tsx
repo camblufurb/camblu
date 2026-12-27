@@ -32,7 +32,8 @@ export function EnergyCanPreview3D({
     const host = hostRef.current;
     if (!host) return;
 
-    const width = Math.max(160, host.clientWidth || 220);
+    const getWidth = () => Math.max(140, Math.floor(host.clientWidth || 220));
+    const width = getWidth();
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
     camera.position.set(0, 0.2, 4.1);
@@ -42,8 +43,21 @@ export function EnergyCanPreview3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.NoToneMapping;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.maxInlineSize = '100%';
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            const nextW = getWidth();
+            camera.aspect = nextW / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(nextW, height);
+          })
+        : null;
+    resizeObserver?.observe(host);
 
     const rig = createCanRig(flavor, size);
     // Ângulo inicial ~30º mostrando a frente limpa (u=0.5 em Math.PI)
@@ -93,6 +107,7 @@ export function EnergyCanPreview3D({
     animate();
 
     return () => {
+      resizeObserver?.disconnect();
       window.cancelAnimationFrame(rafId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -103,14 +118,15 @@ export function EnergyCanPreview3D({
   }, [flavor, size, height]);
 
   return (
-    <div style={{ display: 'grid', gap: '0.45rem', justifyItems: 'center' }}>
+    <div style={{ display: 'grid', gap: '0.45rem', justifyItems: 'center', inlineSize: '100%', minInlineSize: 0 }}>
       <div
         ref={hostRef}
         style={{
           inlineSize: '100%',
           blockSize: `${height}px`,
-          borderRadius: '14px',
-          background: 'radial-gradient(circle at 50% 35%, rgba(52, 211, 153, 0.14), rgba(10, 15, 23, 0.96) 72%)',
+          borderRadius: '18px',
+          background: 'linear-gradient(180deg, #f3f7f4 0%, #e4ece7 100%)',
+          border: '1px solid var(--md-sys-color-outline-variant)',
           overflow: 'hidden',
         }}
         aria-label={`Pré-visualização 3D de ${flavor.name}`}

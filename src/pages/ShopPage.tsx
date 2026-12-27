@@ -151,7 +151,25 @@ export function ShopPage() {
       </div>
 
       {/* Destaque Exclusivo: Fardo de Energético (oculto quando desativado no /back) */}
-      {energyPackConfig.enabled && (
+      {energyPackConfig.enabled && (() => {
+        const tier473 = energyPackConfig.sizes['473ml'];
+        const tier269 = energyPackConfig.sizes['269ml'];
+        const disc473 = Math.round(tier473.unitPriceCents * (1 - tier473.discountPercent / 100));
+        const disc269 = Math.round(tier269.unitPriceCents * (1 - tier269.discountPercent / 100));
+        const bestIs269 = disc269 <= disc473;
+        const bestBaseCents = bestIs269 ? tier269.unitPriceCents : tier473.unitPriceCents;
+        const bestPackDiscCents = bestIs269 ? disc269 : disc473;
+        const bestDiscountPct = bestIs269 ? tier269.discountPercent : tier473.discountPercent;
+        const clubPackPreview = calculateShopPrice(
+          bestPackDiscCents,
+          profile?.membershipTier || 'none',
+          Boolean(profile?.membershipActive),
+          clubConfig,
+          profile,
+        );
+        const hasClubExtra = clubPackPreview.discountCents > 0;
+        const finalDisplayCents = clubPackPreview.totalCents;
+        return (
         <Link
           to={`/lojinha/${ENERGY_PACK_ROUTE_SLUG}`}
           className="m3-card m3-card--interactive shop-card-link"
@@ -173,23 +191,22 @@ export function ShopPage() {
             <h2 style={{ margin: 0 }}>{energyPackConfig.title}</h2>
             <p className="text-muted" style={{ margin: 0 }}>
               {energyPackConfig.subtitle} A partir de{' '}
-              <strong style={{ color: 'var(--md-sys-color-primary)' }}>
-                {formatBrlFromCents(
-                  Math.min(
-                    energyPackConfig.sizes['473ml'].unitPriceCents,
-                    energyPackConfig.sizes['269ml'].unitPriceCents,
-                  ),
-                )}
+              {(bestDiscountPct > 0 || hasClubExtra) && (
+                <span style={{ textDecoration: 'line-through', opacity: 0.72, marginInlineEnd: '0.35rem' }}>
+                  {formatBrlFromCents(bestBaseCents)}
+                </span>
+              )}
+              <strong style={{ color: '#15803d', fontSize: '1.08em' }}>
+                {formatBrlFromCents(finalDisplayCents)}/un
               </strong>
-              /un · até{' '}
-              <strong style={{ color: '#15803d' }}>
-                {Math.max(
-                  energyPackConfig.sizes['473ml'].discountPercent,
-                  energyPackConfig.sizes['269ml'].discountPercent,
-                )}
-                % OFF
-              </strong>{' '}
-              no fardo.
+              {bestDiscountPct > 0 && hasClubExtra
+                ? ` (${bestDiscountPct}% OFF no fardo + Clube)`
+                : bestDiscountPct > 0
+                  ? ` (${bestDiscountPct}% OFF no fardo)`
+                  : hasClubExtra
+                    ? ' (com desconto do Clube)'
+                    : ''}
+              .
             </p>
             <span
               className="m3-label-small"
@@ -213,7 +230,8 @@ export function ShopPage() {
             <span>Montar meu fardo</span>
           </span>
         </Link>
-      )}
+        );
+      })()}
 
       {/* Categorias */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }} role="group" aria-label="Filtrar produtos por categoria">

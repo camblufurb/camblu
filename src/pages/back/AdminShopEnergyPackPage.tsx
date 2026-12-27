@@ -259,20 +259,24 @@ export function AdminShopEnergyPackPage() {
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Lata 473 mL</h2>
           </div>
 
-          <label className="m3-field">
-            <span>Preço unitário (R$)</span>
+          <div className="m3-field">
+            <label htmlFor="ep-price-473">Preço unitário (R$)</label>
             <input
+              id="ep-price-473"
+              className="m3-input"
               type="text"
               inputMode="decimal"
               value={price473Input}
               onChange={(e) => setPrice473Input(e.target.value)}
             />
-          </label>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-            <label className="m3-field">
-              <span>Meta p/ desconto (un.)</span>
+            <div className="m3-field">
+              <label htmlFor="ep-meta-473">Meta p/ desconto (un.)</label>
               <input
+                id="ep-meta-473"
+                className="m3-input"
                 type="number"
                 min={1}
                 max={100}
@@ -290,11 +294,13 @@ export function AdminShopEnergyPackPage() {
                   }))
                 }
               />
-            </label>
+            </div>
 
-            <label className="m3-field">
-              <span>Desconto (%)</span>
+            <div className="m3-field">
+              <label htmlFor="ep-disc-473">Desconto (%)</label>
               <input
+                id="ep-disc-473"
+                className="m3-input"
                 type="number"
                 min={0}
                 max={90}
@@ -312,7 +318,7 @@ export function AdminShopEnergyPackPage() {
                   }))
                 }
               />
-            </label>
+            </div>
           </div>
           <span className="m3-field-hint">
             Ex.: {draft.sizes['473ml'].discountThreshold} latinhas ={' '}
@@ -334,20 +340,24 @@ export function AdminShopEnergyPackPage() {
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Lata 269 mL</h2>
           </div>
 
-          <label className="m3-field">
-            <span>Preço unitário (R$)</span>
+          <div className="m3-field">
+            <label htmlFor="ep-price-269">Preço unitário (R$)</label>
             <input
+              id="ep-price-269"
+              className="m3-input"
               type="text"
               inputMode="decimal"
               value={price269Input}
               onChange={(e) => setPrice269Input(e.target.value)}
             />
-          </label>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-            <label className="m3-field">
-              <span>Meta p/ desconto (un.)</span>
+            <div className="m3-field">
+              <label htmlFor="ep-meta-269">Meta p/ desconto (un.)</label>
               <input
+                id="ep-meta-269"
+                className="m3-input"
                 type="number"
                 min={1}
                 max={100}
@@ -365,11 +375,13 @@ export function AdminShopEnergyPackPage() {
                   }))
                 }
               />
-            </label>
+            </div>
 
-            <label className="m3-field">
-              <span>Desconto (%)</span>
+            <div className="m3-field">
+              <label htmlFor="ep-disc-269">Desconto (%)</label>
               <input
+                id="ep-disc-269"
+                className="m3-input"
                 type="number"
                 min={0}
                 max={90}
@@ -387,7 +399,7 @@ export function AdminShopEnergyPackPage() {
                   }))
                 }
               />
-            </label>
+            </div>
           </div>
           <span className="m3-field-hint">
             Ex.: {draft.sizes['269ml'].discountThreshold} latinhas ={' '}
@@ -409,9 +421,11 @@ export function AdminShopEnergyPackPage() {
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Entrega & Retirada</h2>
           </div>
 
-          <label className="m3-field">
-            <span>Dia do mês da entrega padrão</span>
+          <div className="m3-field">
+            <label htmlFor="ep-delivery-day">Dia do mês da entrega padrão</label>
             <input
+              id="ep-delivery-day"
+              className="m3-input"
               type="number"
               min={1}
               max={28}
@@ -423,7 +437,7 @@ export function AdminShopEnergyPackPage() {
                 }))
               }
             />
-          </label>
+          </div>
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', cursor: 'pointer', fontWeight: 600 }}>
             <M3Switch
@@ -436,9 +450,11 @@ export function AdminShopEnergyPackPage() {
 
           {draft.fastPickupEnabled && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <label className="m3-field">
-                <span>Prazo (dias)</span>
+              <div className="m3-field">
+                <label htmlFor="ep-fast-days">Prazo (dias)</label>
                 <input
+                  id="ep-fast-days"
+                  className="m3-input"
                   type="number"
                   min={1}
                   max={30}
@@ -450,16 +466,18 @@ export function AdminShopEnergyPackPage() {
                     }))
                   }
                 />
-              </label>
-              <label className="m3-field">
-                <span>Taxa p/ fardo (R$)</span>
+              </div>
+              <div className="m3-field">
+                <label htmlFor="ep-fast-price">Taxa p/ fardo (R$)</label>
                 <input
+                  id="ep-fast-price"
+                  className="m3-input"
                   type="text"
                   inputMode="decimal"
                   value={fastPriceInput}
                   onChange={(e) => setFastPriceInput(e.target.value)}
                 />
-              </label>
+              </div>
             </div>
           )}
         </div>
@@ -508,38 +526,51 @@ export function AdminShopEnergyPackPage() {
                 className="m3-card m3-card--tonal"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'minmax(0, 1.35fr) minmax(220px, 0.65fr)',
-                  gap: '1.15rem',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: '1.25rem',
                   alignItems: 'start',
                 }}
               >
-                <div style={{ display: 'grid', gap: '0.8rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.65rem', alignItems: 'end' }}>
-                    <label className="m3-field">
-                      <span>Nome do sabor</span>
+                <div style={{ display: 'grid', gap: '0.85rem', minInlineSize: 0 }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                      gap: '0.7rem',
+                      alignItems: 'end',
+                    }}
+                  >
+                    <div className="m3-field">
+                      <label htmlFor={`ep-name-${flavor.id}`}>Nome do sabor</label>
                       <input
+                        id={`ep-name-${flavor.id}`}
+                        className="m3-input"
                         type="text"
                         value={flavor.name}
                         onChange={(e) => updateFlavor(flavor.id, { name: e.target.value })}
                       />
-                    </label>
-                    <label className="m3-field">
-                      <span>Subtítulo curto</span>
+                    </div>
+                    <div className="m3-field">
+                      <label htmlFor={`ep-sub-${flavor.id}`}>Subtítulo curto</label>
                       <input
+                        id={`ep-sub-${flavor.id}`}
+                        className="m3-input"
                         type="text"
                         value={flavor.subtitle || ''}
                         onChange={(e) => updateFlavor(flavor.id, { subtitle: e.target.value })}
                       />
-                    </label>
-                    <label className="m3-field">
-                      <span>Cor</span>
+                    </div>
+                    <div className="m3-field" style={{ maxInlineSize: '90px' }}>
+                      <label htmlFor={`ep-color-${flavor.id}`}>Cor</label>
                       <input
+                        id={`ep-color-${flavor.id}`}
+                        className="m3-input"
                         type="color"
                         value={flavor.accentHex}
                         onChange={(e) => updateFlavor(flavor.id, { accentHex: e.target.value })}
-                        style={{ inlineSize: '48px', blockSize: '42px', padding: '2px', cursor: 'pointer' }}
+                        style={{ inlineSize: '54px', minBlockSize: '46px', padding: '4px', cursor: 'pointer' }}
                       />
-                    </label>
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
@@ -580,15 +611,17 @@ export function AdminShopEnergyPackPage() {
 
                   {/* Upload 2D + URL + Botão Transformar 2D em 3D (Roxo IA) */}
                   <div style={{ display: 'grid', gap: '0.55rem' }}>
-                    <label className="m3-field">
-                      <span>URL da Imagem 2D (ou suba um arquivo abaixo)</span>
+                    <div className="m3-field">
+                      <label htmlFor={`ep-url-${flavor.id}`}>URL da Imagem 2D (ou suba um arquivo abaixo)</label>
                       <input
+                        id={`ep-url-${flavor.id}`}
+                        className="m3-input"
                         type="url"
                         placeholder="https://..."
                         value={flavor.image2dUrl}
                         onChange={(e) => updateFlavor(flavor.id, { image2dUrl: e.target.value })}
                       />
-                    </label>
+                    </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
                       <label className="m3-btn m3-btn--outlined" style={{ cursor: 'pointer', minBlockSize: '40px' }}>

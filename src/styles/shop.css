@@ -370,7 +370,12 @@
 
   @media (min-width: 58rem) {
     .shop-fivebucks-hero {
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+    }
+
+    .shop-fivebucks-hero .climate-hero-title--split {
+      font-size: clamp(1.85rem, 3.8vw, 3.15rem);
+      white-space: nowrap;
     }
   }
 
