@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "upload:ai-refs": "node scripts/upload-ai-refs.mjs"
+    "upload:ai-refs": "node scripts/upload-ai-refs.mjs",
+    "migrate:catalog-storage": "node scripts/migrate-catalog-to-storage.mjs"
   },
   "dependencies": {
     "firebase": "^13.5.1",
@@ -20,12 +21,14 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.2.0"
+    "react-router-dom": "^7.2.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
     "vitest": "^5.1.2"

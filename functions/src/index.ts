@@ -42,6 +42,14 @@ import {
 } from './pricing.js';
 import { loadServerClubConfig } from './clubConfig.js';
 import {
+  normalizeServerEnergyPackConfig,
+  resolveServerEnergyPackItem,
+  SERVER_ENERGY_PACK_PRODUCT_ID,
+  type IncomingEnergyPackMeta,
+  type ServerEnergyPackConfig,
+} from './energyPack.js';
+import { generateEnergyCanTextureWithNanoBanana } from './energyTextureGenerator.js';
+import {
   verifyClubComparisonWithGemini,
   type ComparisonRowInput,
   type PlanSummaryForComparison,
@@ -79,6 +87,7 @@ import {
 } from './governance.js';
 import { createProfileRouter } from './profileRoutes.js';
 import { createMinutesRouter } from './minutesRoutes.js';
+import { createCatalogStorageRouter } from './catalogStorage.js';
 import { listAiReferenceFiles, loadAiReferenceInlinePayload } from './aiRefStorage.js';
 import {
   isEnrollmentVerifiedActive,
@@ -528,7 +537,8 @@ app.post('/api/stripe/webhook', async (req: Request & { rawBody?: Buffer }, res:
         }
 
         const stockShortages: Array<{ productId: string; size: string; deficit: number }> = [];
-        const aggregatedItems = aggregateShopItemQuantities(items);
+        const stockTrackedItems = items.filter((entry) => entry.productId !== SERVER_ENERGY_PACK_PRODUCT_ID);
+        const aggregatedItems = aggregateShopItemQuantities(stockTrackedItems);
         const uniqueProductIds = Array.from(new Set(aggregatedItems.map((entry) => entry.productId)));
 
         await db.runTransaction(async (tx) => {
@@ -803,6 +813,7 @@ app.use((req, res, next) => {
   if (
     req.path === '/api/shop/generate-images' ||
     req.path === '/api/shop/generate-description' ||
+    req.path === '/api/shop/energy-pack/generate-can-texture' ||
     /^\/api\/demands\/[^/]+\/attachments$/.test(req.path)
   ) {
     jsonLarge(req, res, next);
@@ -856,6 +867,16 @@ app.use(
   }),
 );
 app.use('/api', createProfileRouter({ db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl }));
+app.use(
+  '/api',
+  createCatalogStorageRouter({
+    db,
+    storageAdmin,
+    storageBucket: STORAGE_BUCKET,
+    verifyBearerToken,
+    enforceRateLimit,
+  }),
+);
 
 app.use(
   '/api',
@@ -1478,6 +1499,56 @@ app.post('/api/shop/generate-images', async (req, res) => {
     });
     res.status(502).json({
       error: (err as Error)?.message || 'Falha ao gerar imagens do produto com IA.',
+    });
+  }
+});
+
+app.post('/api/shop/energy-pack/generate-can-texture', async (req, res) => {
+  const decoded = await verifyBearerToken(req);
+  const access = await resolveAdminAccess(db, decoded);
+  if (!access.isAdmin) {
+    res.status(403).json({ error: 'Apenas a diretoria autorizada pode gerar texturas 3D de energéticos.' });
+    return;
+  }
+
+  const allowed = await enforceRateLimit(`energyCanTex_${decoded?.uid || 'admin'}`, 25, 10 * 60 * 1000);
+  if (!allowed) {
+    res.status(429).json({ error: 'Limite temporário de gerações atingido. Aguarde alguns instantes.' });
+    return;
+  }
+
+  const body = (req.body || {}) as {
+    image?: InlineImagePayload;
+    imageUrl?: string;
+    flavorName?: string;
+    canSize?: '473ml' | '269ml';
+  };
+
+  try {
+    const inlineImages = await resolveInlineProductImages(
+      body.image ? [body.image] : undefined,
+      body.imageUrl ? [body.imageUrl] : undefined,
+    );
+    if (inlineImages.length === 0) {
+      res.status(400).json({ error: 'Envie uma imagem 2D válida da latinha para gerar a textura 3D.' });
+      return;
+    }
+
+    const canSize = body.canSize === '269ml' ? '269ml' : '473ml';
+    const result = await generateEnergyCanTextureWithNanoBanana({
+      sourceImage: inlineImages[0],
+      flavorName: String(body.flavorName || 'Energético').trim(),
+      canSize,
+      apiKey: getServerGeminiAuth(),
+    });
+    res.json({ ok: true, mimeType: result.mimeType, dataUrl: result.dataUrl });
+  } catch (err) {
+    console.error('[CAMBLU-API] Erro em /api/shop/energy-pack/generate-can-texture', {
+      origin: 'functions -> /api/shop/energy-pack/generate-can-texture',
+      message: (err as Error)?.message,
+    });
+    res.status(502).json({
+      error: (err as Error)?.message || 'Falha ao transformar a imagem 2D em textura 3D.',
     });
   }
 });
@@ -2295,7 +2366,14 @@ app.post('/api/checkout/shop', async (req, res) => {
   }
 
   const { items, paymentMethod } = req.body as {
-    items?: Array<{ productId: string; size: string; colorName?: string; quantity: number; extraOptionSelected?: boolean }>;
+    items?: Array<{
+      productId: string;
+      size: string;
+      colorName?: string;
+      quantity: number;
+      extraOptionSelected?: boolean;
+      energyPackMeta?: IncomingEnergyPackMeta;
+    }>;
     paymentMethod?: 'stripe_pix' | 'stripe_card';
   };
   if (!Array.isArray(items) || items.length === 0 || items.length > 25) {
@@ -2323,10 +2401,12 @@ app.post('/api/checkout/shop', async (req, res) => {
       extraOptionLabel?: string;
       extraOptionDays?: number;
       extraOptionPriceCents?: number;
+      energyPackMeta?: Record<string, unknown>;
     }> = [];
 
     const productCache = new Map<string, FirebaseFirestore.DocumentSnapshot>();
     const requestedQtyByVariant = new Map<string, number>();
+    let energyPackConfigCache: ServerEnergyPackConfig | null = null;
 
     for (const item of items) {
       if (
@@ -2342,6 +2422,29 @@ app.post('/api/checkout/shop', async (req, res) => {
       }
 
       const productId = String(item.productId);
+      if (productId === SERVER_ENERGY_PACK_PRODUCT_ID) {
+        if (!energyPackConfigCache) {
+          const epSnap = await db.collection('energyPackConfig').doc('main').get();
+          energyPackConfigCache = normalizeServerEnergyPackConfig(
+            epSnap.exists ? (epSnap.data() as Record<string, unknown>) : null,
+          );
+        }
+        try {
+          const resolvedPack = resolveServerEnergyPackItem(
+            energyPackConfigCache,
+            item.energyPackMeta,
+            item.quantity,
+          );
+          subtotalCents += resolvedPack.unitPriceCents * resolvedPack.quantity;
+          resolvedItems.push(resolvedPack);
+        } catch (packErr) {
+          res.status(400).json({
+            error: packErr instanceof Error ? packErr.message : 'Fardo de Energético inválido.',
+          });
+          return;
+        }
+        continue;
+      }
       let pSnap = productCache.get(productId);
       if (!pSnap) {
         pSnap = await db.collection('products').doc(productId).get();

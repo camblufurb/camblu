@@ -18,6 +18,7 @@ const ROUTE_LABELS: Record<string, string> = {
   lojinha: 'Lojinha',
   estoque: 'Controle de Estoque',
   produtos: 'Produtos',
+  energeticos: 'Fardo de Energético',
   entregas: 'Entregas',
   historico: 'Histórico de Compras',
   clube: 'Clube CAMBLU',
@@ -223,6 +224,10 @@ export function AdminShell() {
             <NavLink to="/back/lojinha/produtos" className="admin-rail-link admin-rail-link--sub">
               <Icon name="shopping_bag" size={18} />
               <span>Produtos ({products.length})</span>
+            </NavLink>
+            <NavLink to="/back/lojinha/energeticos" className="admin-rail-link admin-rail-link--sub">
+              <Icon name="bolt" size={18} />
+              <span>Fardo de Energético</span>
             </NavLink>
             <NavLink to="/back/lojinha/entregas" className="admin-rail-link admin-rail-link--sub">
               <Icon name="local_shipping" size={18} />

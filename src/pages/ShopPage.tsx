@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useShopCart } from '../context/ShopCartContext';
 import { useToast } from '../components/ToastProvider';
 import { calculateShopPrice } from '../lib/clubPricing';
+import { ENERGY_PACK_ROUTE_SLUG } from '../lib/energyPack';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
 import { CAMBLU_CLEAN_CREST_URL, getProductSlug, selectHeroMosaicProducts } from '../lib/shopHelpers';
 import { formatBrlFromCents } from '../lib/validators';
@@ -18,7 +19,7 @@ import { formatBrlFromCents } from '../lib/validators';
  * e catálogo completo com cartões clicáveis.
  */
 export function ShopPage() {
-  const { products, orders, clubConfig } = useAppData();
+  const { products, orders, clubConfig, energyPackConfig } = useAppData();
   const { profile } = useAuth();
   const { totalItemsCount, setCartOpen, clearCart } = useShopCart();
   const { notify } = useToast();
@@ -148,6 +149,71 @@ export function ShopPage() {
           ))}
         </div>
       </div>
+
+      {/* Destaque Exclusivo: Fardo de Energético (oculto quando desativado no /back) */}
+      {energyPackConfig.enabled && (
+        <Link
+          to={`/lojinha/${ENERGY_PACK_ROUTE_SLUG}`}
+          className="m3-card m3-card--interactive shop-card-link"
+          style={{
+            borderRadius: 'var(--md-sys-shape-corner-xl)',
+            background: 'var(--md-sys-color-primary-container)',
+            color: 'var(--md-sys-color-on-primary-container)',
+            border: '1px solid var(--md-sys-color-outline-variant)',
+            padding: '1.5rem 1.75rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1.25rem',
+            textDecoration: 'none',
+          }}
+        >
+          <div style={{ display: 'grid', gap: '0.55rem', maxInlineSize: '42rem' }}>
+            <h2 style={{ margin: 0 }}>{energyPackConfig.title}</h2>
+            <p className="text-muted" style={{ margin: 0 }}>
+              {energyPackConfig.subtitle} A partir de{' '}
+              <strong style={{ color: 'var(--md-sys-color-primary)' }}>
+                {formatBrlFromCents(
+                  Math.min(
+                    energyPackConfig.sizes['473ml'].unitPriceCents,
+                    energyPackConfig.sizes['269ml'].unitPriceCents,
+                  ),
+                )}
+              </strong>
+              /un · até{' '}
+              <strong style={{ color: '#15803d' }}>
+                {Math.max(
+                  energyPackConfig.sizes['473ml'].discountPercent,
+                  energyPackConfig.sizes['269ml'].discountPercent,
+                )}
+                % OFF
+              </strong>{' '}
+              no fardo.
+            </p>
+            <span
+              className="m3-label-small"
+              style={{
+                color: '#15803d',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                marginBlockStart: '0.15rem',
+              }}
+            >
+              <Icon name="bolt" size={16} />
+              <span>Entrega todo dia {energyPackConfig.deliveryDayOfMonth}</span>
+            </span>
+          </div>
+          <span
+            className="m3-btn m3-btn--blue btn-primary-25d"
+            style={{ pointerEvents: 'none', flexShrink: 0 }}
+          >
+            <Icon name="add_shopping_cart" size={19} />
+            <span>Montar meu fardo</span>
+          </span>
+        </Link>
+      )}
 
       {/* Categorias */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }} role="group" aria-label="Filtrar produtos por categoria">

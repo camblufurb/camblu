@@ -45,6 +45,9 @@ const AdminShopOverviewPage = lazy(() =>
 const AdminShopProductsPage = lazy(() =>
   import('./back/AdminShopProductsPage').then((m) => ({ default: m.AdminShopProductsPage })),
 );
+const AdminShopEnergyPackPage = lazy(() =>
+  import('./back/AdminShopEnergyPackPage').then((m) => ({ default: m.AdminShopEnergyPackPage })),
+);
 const AdminShopStockPage = lazy(() => import('./back/AdminShopStockPage').then((m) => ({ default: m.AdminShopStockPage })));
 const AdminTicketPurchasesHistoryPage = lazy(() =>
   import('./back/AdminTicketPurchasesHistoryPage').then((m) => ({ default: m.AdminTicketPurchasesHistoryPage })),
@@ -76,6 +79,7 @@ export function AdminBackPage() {
           <Route path="lojinha" element={<AdminShopOverviewPage />} />
           <Route path="lojinha/estoque" element={<AdminShopStockPage />} />
           <Route path="lojinha/produtos" element={<AdminShopProductsPage />} />
+          <Route path="lojinha/energeticos" element={<AdminShopEnergyPackPage />} />
           <Route path="lojinha/entregas" element={<AdminShopDeliveriesPage />} />
           <Route path="lojinha/historico" element={<AdminShopOrdersHistoryPage />} />
           <Route path="clube" element={<AdminClubPage />} />

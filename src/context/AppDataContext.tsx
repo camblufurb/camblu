@@ -5,6 +5,15 @@ import { API_BASE_URL, db, getAuthHeaders, isFirebaseConfigured } from '../lib/f
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { sortGestaoTermsDesc } from '../lib/gestoes';
+import {
+  archivePastGestoesToStorageCatalog,
+  fetchPublicTransparencyBalance,
+  hydrateLigasWithFallbackLogos,
+  loadArchivedGestoesFromStorageCatalog,
+  loadLigasFromStorageCatalog,
+  saveArchivedGestaoToStorageCatalog,
+  saveLigaToStorageCatalog,
+} from '../lib/storageCatalog';
 import { buildPublicDiaryEntry, normalizeDemand } from '../lib/demands';
 import { clearMulherUnlockToken, LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
 import {
@@ -20,6 +29,7 @@ import { ANAIS_SEED, EDITAIS_SEED, EVENTS_SEED, ORDERS_SEED, PRODUCTS_SEED } fro
 import { GESTOES_SEED } from '../data/gestoes';
 import { LIGAS_SEED } from '../data/ligas';
 import { buildDefaultClubConfig, DEFAULT_CLUB_CONFIG, normalizeClubConfig } from '../lib/clubPricing';
+import { DEFAULT_ENERGY_PACK_CONFIG, normalizeEnergyPackConfig } from '../lib/energyPack';
 import { TRANSPARENCY_ENTRIES_SEED, TRANSPARENCY_META_SEED } from '../data/transparencySeed';
 import type {
   AnaisEdition,
@@ -29,6 +39,7 @@ import type {
   ClubPromotion,
   DemandSubmission,
   EditalItem,
+  EnergyPackConfig,
   GestaoPrivateMeta,
   GestaoTerm,
   LigaAcademica,
@@ -64,6 +75,7 @@ interface AppDataState {
   publicDiary: PublicDiaryEntry[];
   clubPromotions: ClubPromotion[];
   clubConfig: ClubConfig;
+  energyPackConfig: EnergyPackConfig;
 }
 
 const DEFAULT_TICKETS: Ticket[] = [
@@ -347,11 +359,12 @@ const EMPTY_LIVE_STATE: AppDataState = {
   gestaoPrivateMeta: {},
   meetingMinutes: [],
   publicAtas: [],
-  ligas: [],
+  ligas: hydrateLigasWithFallbackLogos(LIGAS_SEED),
   demands: [],
   publicDiary: [],
   clubPromotions: [],
   clubConfig: DEFAULT_CLUB_CONFIG,
+  energyPackConfig: DEFAULT_ENERGY_PACK_CONFIG,
 };
 
 const INITIAL_STATE: AppDataState = {
@@ -373,6 +386,7 @@ const INITIAL_STATE: AppDataState = {
   publicDiary: [],
   clubPromotions: [],
   clubConfig: DEFAULT_CLUB_CONFIG,
+  energyPackConfig: DEFAULT_ENERGY_PACK_CONFIG,
 };
 
 interface AppDataContextValue extends AppDataState {
@@ -414,6 +428,7 @@ interface AppDataContextValue extends AppDataState {
   deleteEdital: (id: string) => Promise<void>;
   saveAnais: (anais: AnaisEdition) => Promise<void>;
   saveGestao: (gestao: GestaoTerm) => Promise<void>;
+  archivePastGestoes: () => Promise<{ keptInFirestoreId: string | null; archivedIds: string[] }>;
   saveGestaoPrivateMeta: (meta: GestaoPrivateMeta) => Promise<void>;
   saveMeetingMinute: (minute: MeetingMinute) => Promise<void>;
   publishMeetingMinute: (minute: MeetingMinute, publicAta: PublicMeetingMinute) => Promise<void>;
@@ -425,6 +440,7 @@ interface AppDataContextValue extends AppDataState {
   deleteClubPromotion: (id: string) => Promise<void>;
   saveClubConfig: (config: ClubConfig) => Promise<void>;
   resetClubConfig: () => Promise<void>;
+  saveEnergyPackConfig: (config: EnergyPackConfig) => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -492,6 +508,7 @@ function loadState(): AppDataState {
     const meetingMinutes = Array.isArray(parsed.meetingMinutes) ? parsed.meetingMinutes : [];
     const publicAtas = Array.isArray(parsed.publicAtas) ? parsed.publicAtas : [];
     const clubConfig = normalizeClubConfig(parsed.clubConfig);
+    const energyPackConfig = normalizeEnergyPackConfig(parsed.energyPackConfig);
     return {
       ...INITIAL_STATE,
       ...parsed,
@@ -506,6 +523,7 @@ function loadState(): AppDataState {
       transparencyMeta,
       demands,
       clubConfig,
+      energyPackConfig,
     };
   } catch {
     return INITIAL_STATE;
@@ -523,6 +541,24 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [fbMyDemands, setFbMyDemands] = useState<DemandSubmission[]>([]);
   const lastAutoSyncUrlRef = useRef<string | null>(null);
   const backgroundAiAttemptedRef = useRef(false);
+  const firestoreGestoesRef = useRef<GestaoTerm[]>([]);
+  const archivedGestoesRef = useRef<GestaoTerm[]>(GESTOES_SEED);
+  const publicBalanceFallbackFetchedRef = useRef(false);
+  const publicMetaHasBalanceRef = useRef(false);
+
+  const mergeLiveGestoes = useCallback((firestoreDocs: GestaoTerm[], archivedDocs: GestaoTerm[]): GestaoTerm[] => {
+    const byId = new Map<string, GestaoTerm>();
+    for (const seed of GESTOES_SEED) {
+      byId.set(seed.id, seed);
+    }
+    for (const arch of archivedDocs) {
+      byId.set(arch.id, arch);
+    }
+    for (const live of firestoreDocs) {
+      byId.set(live.id, live);
+    }
+    return sortGestaoTermsDesc(Array.from(byId.values()));
+  }, []);
 
   useEffect(() => {
     const syncLocal = () => setLocalDemands(readLocalDemands());
@@ -932,20 +968,36 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
     bindQuery(collection(db, 'editais'), 'editais');
     bindQuery(collection(db, 'anais'), 'anais');
-    bindQuery(collection(db, 'ligas'), 'ligas');
     bindQuery(collection(db, 'transparencyEntries'), 'transparencyEntries');
     bindQuery(collection(db, 'clubPromotions'), 'clubPromotions');
+
+    let catalogCancelled = false;
+    void loadLigasFromStorageCatalog().then((loadedLigas) => {
+      if (catalogCancelled) return;
+      logInfo('StorageCatalog', 'Catálogo de ligas carregado do Firebase Storage', { count: loadedLigas.length });
+      setState((prev) => ({ ...prev, ligas: loadedLigas }));
+    });
+
+    void loadArchivedGestoesFromStorageCatalog().then((archived) => {
+      if (catalogCancelled) return;
+      archivedGestoesRef.current = archived;
+      const merged = mergeLiveGestoes(firestoreGestoesRef.current, archived);
+      logInfo('StorageCatalog', 'Acervo de gestões passadas carregado do Firebase Storage', {
+        archivedCount: archived.length,
+        mergedCount: merged.length,
+      });
+      setState((prev) => ({ ...prev, gestoes: merged }));
+    });
 
     const unsubGestoes = onSnapshot(
       collection(db, 'gestoes'),
       (snap) => {
         const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GestaoTerm);
-        const merged = sortGestaoTermsDesc([
-          ...docs,
-          ...GESTOES_SEED.filter((seed) => !docs.some((item) => item.id === seed.id)),
-        ]);
-        logInfo('Firestore', 'Snapshot "gestoes" sincronizado com seed oficial', {
+        firestoreGestoesRef.current = docs;
+        const merged = mergeLiveGestoes(docs, archivedGestoesRef.current);
+        logInfo('Firestore', 'Snapshot "gestoes" (gestão ativa) mesclado com acervo do Storage', {
           firestoreCount: docs.length,
+          archivedCount: archivedGestoesRef.current.length,
           mergedCount: merged.length,
         });
         setState((prev) => ({ ...prev, gestoes: merged }));
@@ -959,9 +1011,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     const unsubPublicMeta = onSnapshot(
       doc(db, 'transparencyMeta', 'public'),
       (snap) => {
+        const d = snap.exists() ? (snap.data() as Partial<TransparencyMeta>) : {};
+        const hasPublicBalance = typeof d.currentBalanceCents === 'number' && Number.isFinite(d.currentBalanceCents);
+        publicMetaHasBalanceRef.current = hasPublicBalance;
+
         if (snap.exists()) {
-          logInfo('Firestore', 'Documento transparencyMeta/public carregado');
-          const d = snap.data() as Partial<TransparencyMeta>;
+          logInfo('Firestore', 'Documento transparencyMeta/public carregado', { hasPublicBalance });
           setState((prev) => ({
             ...prev,
             transparencyMeta: {
@@ -971,14 +1026,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               previousSpreadsheetUrls: d.previousSpreadsheetUrls ?? prev.transparencyMeta.previousSpreadsheetUrls,
               lastSyncedAt: d.lastSyncedAt ?? prev.transparencyMeta.lastSyncedAt,
               savedCategories: d.savedCategories ?? prev.transparencyMeta.savedCategories,
-              currentBalanceCents:
-                typeof d.currentBalanceCents === 'number'
-                  ? d.currentBalanceCents
-                  : prev.transparencyMeta.currentBalanceCents,
+              currentBalanceCents: hasPublicBalance
+                ? Math.round(d.currentBalanceCents!)
+                : prev.transparencyMeta.currentBalanceCents,
               aiCategorizationModel: d.aiCategorizationModel ?? prev.transparencyMeta.aiCategorizationModel,
               aiCategorizedAt: d.aiCategorizedAt ?? prev.transparencyMeta.aiCategorizedAt,
             },
           }));
+        }
+
+        if (!hasPublicBalance && !publicBalanceFallbackFetchedRef.current) {
+          publicBalanceFallbackFetchedRef.current = true;
+          void fetchPublicTransparencyBalance().then((balanceCents) => {
+            if (catalogCancelled || typeof balanceCents !== 'number') return;
+            setState((prev) => ({
+              ...prev,
+              transparencyMeta: {
+                ...prev.transparencyMeta,
+                currentBalanceCents: balanceCents,
+              },
+            }));
+          });
         }
         setMetaLoaded(true);
       },
@@ -1045,8 +1113,33 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
     unsubs.push(unsubClubConfig);
 
-    return () => unsubs.forEach((u) => u());
-  }, []);
+    const unsubEnergyPack = onSnapshot(
+      doc(db, 'energyPackConfig', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          logInfo('Firestore', 'Documento energyPackConfig/main carregado');
+          setState((prev) => ({
+            ...prev,
+            energyPackConfig: normalizeEnergyPackConfig(snap.data() as Partial<EnergyPackConfig>),
+          }));
+        } else {
+          setState((prev) => ({
+            ...prev,
+            energyPackConfig: DEFAULT_ENERGY_PACK_CONFIG,
+          }));
+        }
+      },
+      (err) => {
+        logWarn('Firestore', 'Assinatura de energyPackConfig/main aguardando deploy das regras', err);
+      },
+    );
+    unsubs.push(unsubEnergyPack);
+
+    return () => {
+      catalogCancelled = true;
+      unsubs.forEach((u) => u());
+    };
+  }, [mergeLiveGestoes]);
 
   // Assina apenas eventos publicados e produtos ativos quando NÃO autenticado como admin,
   // evitando disputa entre listeners públicos filtrados e listeners administrativos completos.
@@ -1171,10 +1264,21 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         if (snap.exists()) {
           logInfo('Firestore', 'Documento transparencyMeta/config carregado');
+          const cfg = snap.data() as Partial<TransparencyMeta>;
           setState((prev) => ({
             ...prev,
-            transparencyMeta: { ...prev.transparencyMeta, ...(snap.data() as Partial<TransparencyMeta>) },
+            transparencyMeta: { ...prev.transparencyMeta, ...cfg },
           }));
+          if (
+            typeof cfg.currentBalanceCents === 'number' &&
+            Number.isFinite(cfg.currentBalanceCents) &&
+            !publicMetaHasBalanceRef.current
+          ) {
+            publicMetaHasBalanceRef.current = true;
+            void persistDoc('transparencyMeta', 'public', {
+              currentBalanceCents: Math.round(cfg.currentBalanceCents),
+            });
+          }
         }
       },
       (err) => {
@@ -1564,14 +1668,40 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const saveGestao = useCallback(
     async (gestao: GestaoTerm) => {
+      const isInFirestore = firestoreGestoesRef.current.some((g) => g.id === gestao.id);
+      const isArchived = archivedGestoesRef.current.some((g) => g.id === gestao.id) && !isInFirestore;
+
+      if (isFirebaseConfigured && isArchived) {
+        const updatedArchive = await saveArchivedGestaoToStorageCatalog(gestao);
+        archivedGestoesRef.current = updatedArchive;
+        setState((p) => ({
+          ...p,
+          gestoes: mergeLiveGestoes(firestoreGestoesRef.current, updatedArchive),
+        }));
+        return;
+      }
+
       setState((p) => ({
         ...p,
         gestoes: sortGestaoTermsDesc(upsertArray(p.gestoes, gestao)),
       }));
       await persistDoc('gestoes', gestao.id, gestao);
     },
-    [persistDoc],
+    [mergeLiveGestoes, persistDoc],
   );
+
+  const archivePastGestoes = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      return { keptInFirestoreId: null, archivedIds: [] };
+    }
+    const res = await archivePastGestoesToStorageCatalog();
+    archivedGestoesRef.current = res.items;
+    setState((p) => ({
+      ...p,
+      gestoes: mergeLiveGestoes(firestoreGestoesRef.current, res.items),
+    }));
+    return { keptInFirestoreId: res.keptInFirestoreId, archivedIds: res.archivedIds };
+  }, [mergeLiveGestoes]);
 
   const saveGestaoPrivateMeta = useCallback(
     async (meta: GestaoPrivateMeta) => {
@@ -1644,10 +1774,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const saveLiga = useCallback(
     async (liga: LigaAcademica) => {
-      setState((p) => ({ ...p, ligas: upsertArray(p.ligas, liga) }));
-      await persistDoc('ligas', liga.id, liga);
+      if (isFirebaseConfigured) {
+        const updatedList = await saveLigaToStorageCatalog(liga);
+        setState((p) => ({ ...p, ligas: updatedList }));
+        return;
+      }
+      setState((p) => ({ ...p, ligas: hydrateLigasWithFallbackLogos(upsertArray(p.ligas, liga)) }));
     },
-    [persistDoc],
+    [],
   );
 
   const addDemand = useCallback(
@@ -1704,6 +1838,18 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isAdmin, persistDoc]);
 
+  const saveEnergyPackConfig = useCallback(
+    async (config: EnergyPackConfig) => {
+      const normalized = normalizeEnergyPackConfig({
+        ...config,
+        updatedAt: new Date().toISOString(),
+      });
+      setState((p) => ({ ...p, energyPackConfig: normalized }));
+      await persistDoc('energyPackConfig', 'main', normalized, false);
+    },
+    [persistDoc],
+  );
+
   const resetDemoData = useCallback(() => {
     localStorage.removeItem(STORE_KEY);
     localStorage.removeItem('camblu.eproc.localDemands.v1');
@@ -1741,6 +1887,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       deleteEdital,
       saveAnais,
       saveGestao,
+      archivePastGestoes,
       saveGestaoPrivateMeta,
       saveMeetingMinute,
       publishMeetingMinute,
@@ -1752,6 +1899,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       deleteClubPromotion,
       saveClubConfig,
       resetClubConfig,
+      saveEnergyPackConfig,
       resetDemoData,
     }),
     [
@@ -1780,6 +1928,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       deleteEdital,
       saveAnais,
       saveGestao,
+      archivePastGestoes,
       saveGestaoPrivateMeta,
       saveMeetingMinute,
       publishMeetingMinute,
@@ -1791,6 +1940,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       deleteClubPromotion,
       saveClubConfig,
       resetClubConfig,
+      saveEnergyPackConfig,
       resetDemoData,
     ],
   );

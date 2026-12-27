@@ -320,6 +320,62 @@ export interface ShopProduct {
   createdAt?: string;
 }
 
+/** Tamanhos de lata disponíveis para o sistema Fardo de Energético. */
+export type EnergyCanSize = '473ml' | '269ml';
+
+/** Sabor individual cadastrado no sistema Fardo de Energético. */
+export interface EnergyFlavorItem {
+  id: string;
+  name: string;
+  subtitle?: string;
+  sizes: EnergyCanSize[];
+  image2dUrl: string;
+  texture3dUrl?: string;
+  accentHex: string;
+  active: boolean;
+}
+
+/** Regras de preço e desconto por volume para um tamanho de lata. */
+export interface EnergySizeTierConfig {
+  unitPriceCents: number;
+  discountThreshold: number;
+  discountPercent: number;
+}
+
+/** Configuração global do produto especial Fardo de Energético (`energyPackConfig/main`). */
+export interface EnergyPackConfig {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  deliveryDayOfMonth: number;
+  fastPickupEnabled: boolean;
+  fastPickupDays: number;
+  fastPickupPriceCents: number;
+  sizes: Record<EnergyCanSize, EnergySizeTierConfig>;
+  flavors: EnergyFlavorItem[];
+  updatedAt: string;
+}
+
+/** Detalhamento de um fardo personalizado dentro de um pedido da Lojinha. */
+export interface EnergyPackOrderFlavor {
+  flavorId: string;
+  flavorName: string;
+  quantity: number;
+}
+
+export interface EnergyPackOrderMeta {
+  size: EnergyCanSize;
+  totalCans: number;
+  flavors: EnergyPackOrderFlavor[];
+  unitPriceCents: number;
+  packDiscountPercent: number;
+  packDiscountCents: number;
+  fastPickup: boolean;
+  fastPickupDays?: number;
+  fastPickupPriceCents?: number;
+  deliveryDayOfMonth: number;
+}
+
 /** Item individual consolidado dentro de um pedido da Lojinha. */
 export interface ShopOrderItem {
   productId: string;
@@ -332,6 +388,7 @@ export interface ShopOrderItem {
   extraOptionLabel?: string;
   extraOptionDays?: number;
   extraOptionPriceCents?: number;
+  energyPackMeta?: EnergyPackOrderMeta;
 }
 
 /** Pedido da Lojinha armazenado em `orders/{orderId}` (Stripe, venda externa ou doação). */
@@ -375,8 +432,8 @@ export interface TransparencyEntry {
 
 /**
  * Metadados do Portal da Transparência.
- * Os campos de saldo (`currentBalanceCents`, `projectedBalanceCents`, `investedBalanceCents`)
- * ficam restritos ao documento `transparencyMeta/config` (somente diretoria).
+ * `currentBalanceCents` é publicado em `transparencyMeta/public` para exibição no portal `/transparencia`;
+ * `projectedBalanceCents` e `investedBalanceCents` ficam restritos a `transparencyMeta/config` (somente diretoria).
  */
 export interface TransparencyMeta {
   driveMinutesUrl: string;

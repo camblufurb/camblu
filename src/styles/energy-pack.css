@@ -1,0 +1,522 @@
+/* ==========================================================================
+   Fardo de Energético — Tema Claro Material Design 3 Expressive (CAMBLU)
+   ========================================================================== */
+
+.energy-page {
+  --ep-surface: var(--md-sys-color-surface-container-lowest, #ffffff);
+  --ep-surface-tonal: var(--md-sys-color-surface-container-low, #f4f7f5);
+  --ep-surface-high: var(--md-sys-color-surface-container, #eaf0ec);
+  --ep-border: var(--md-sys-color-outline-variant, rgba(15, 51, 37, 0.14));
+  --ep-text: var(--md-sys-color-on-surface, #0f1f18);
+  --ep-muted: var(--md-sys-color-on-surface-variant, #4b5d54);
+  --ep-blue: #3b82f7;
+  --ep-green: #16a34a;
+  --ep-green-bright: #22c55e;
+  --ep-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  position: relative;
+  display: grid;
+  gap: 1.75rem;
+  color: var(--ep-text);
+  padding-block: 1.25rem 6rem;
+}
+
+.energy-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.energy-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ep-muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.92rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 9999px;
+  background: var(--ep-surface);
+  border: 1px solid var(--ep-border);
+  transition: background-color 180ms ease, color 180ms ease, transform 180ms var(--ep-spring);
+}
+
+.energy-back-link:hover {
+  background: var(--ep-surface-high);
+  color: var(--ep-text);
+  transform: translateX(-2px);
+}
+
+.energy-hero-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.65rem 1.85rem;
+  border-radius: var(--md-sys-shape-corner-xl, 28px);
+  background:
+    radial-gradient(circle at 90% 15%, rgba(59, 130, 247, 0.11), transparent 46%),
+    radial-gradient(circle at 8% 92%, rgba(22, 163, 74, 0.1), transparent 44%),
+    var(--ep-surface);
+  border: 1px solid var(--ep-border);
+  box-shadow: var(--md-sys-elevation-1, 0 8px 24px rgba(15, 51, 37, 0.06));
+}
+
+.energy-hero-header h1 {
+  color: var(--md-sys-color-primary, #0f3325);
+  margin: 0;
+  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  letter-spacing: -0.02em;
+}
+
+.energy-hero-header p {
+  color: var(--ep-muted);
+  margin: 0.35rem 0 0;
+  max-inline-size: 56ch;
+}
+
+/* Seletor deslizante 473 mL / 269 mL */
+.energy-size-tabs {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 5px;
+  border-radius: 9999px;
+  background: var(--ep-surface-high);
+  border: 1px solid var(--ep-border);
+  min-inline-size: min(100%, 340px);
+}
+
+.energy-size-tabs__pill {
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 5px;
+  inline-size: calc(50% - 5px);
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #4b8ff9 0%, #2563eb 100%);
+  box-shadow: 0 6px 16px rgba(59, 130, 247, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 360ms var(--ep-spring);
+  pointer-events: none;
+}
+
+.energy-size-tabs[data-active='269ml'] .energy-size-tabs__pill {
+  transform: translateX(100%);
+}
+
+.energy-size-tab {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ep-muted);
+  font-weight: 700;
+  padding: 0.65rem 1.05rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  display: grid;
+  gap: 0.1rem;
+  text-align: center;
+  transition: color 180ms ease;
+}
+
+.energy-size-tab[aria-pressed='true'] {
+  color: #ffffff;
+}
+
+.energy-size-tab small {
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+/* Grade principal: Engradado à esquerda / Sabores à direita */
+.energy-builder-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 62rem) {
+  .energy-builder-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Engradado à esquerda */
+.energy-crate-panel {
+  position: relative;
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border-radius: var(--md-sys-shape-corner-xl, 28px);
+  background: var(--ep-surface);
+  border: 1.5px solid var(--ep-border);
+  box-shadow: var(--md-sys-elevation-1, 0 8px 24px rgba(15, 51, 37, 0.06));
+  transition: border-color 320ms ease, box-shadow 380ms ease, background-color 320ms ease;
+}
+
+.energy-crate-panel--unlocked {
+  border-color: #16a34a;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+  box-shadow:
+    0 0 0 2px rgba(34, 197, 94, 0.35),
+    0 12px 38px rgba(22, 163, 74, 0.28),
+    inset 0 0 28px rgba(34, 197, 94, 0.1);
+}
+
+.energy-crate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.energy-crate-title {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.energy-crate-title h2 {
+  color: var(--ep-text);
+  margin: 0;
+  font-size: 1.22rem;
+}
+
+.energy-crate-title span {
+  color: var(--ep-muted);
+  font-size: 0.86rem;
+}
+
+/* Selo celebratório "12% OFF ATIVADO" */
+.energy-discount-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.95rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(135deg, #15803d 0%, #22c55e 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(22, 163, 74, 0.4);
+  animation: energy-badge-pop 420ms var(--ep-spring) both;
+}
+
+@keyframes energy-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Barra de progresso da meta */
+.energy-goal-progress {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.energy-goal-bar {
+  block-size: 8px;
+  border-radius: 9999px;
+  background: var(--ep-surface-high);
+  overflow: hidden;
+}
+
+.energy-goal-bar__fill {
+  block-size: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #3b82f7, #60a5fa);
+  transition: width 320ms var(--ep-spring), background 320ms ease;
+}
+
+.energy-crate-panel--unlocked .energy-goal-bar__fill {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+
+/* Grade de círculos pontilhados estilo engradado — espaçamento superior extra para o overflow do topo das latas */
+.energy-crate-grid {
+  display: grid;
+  column-gap: 1.05rem;
+  row-gap: 2.35rem;
+  padding: 2.35rem 1.25rem 1.45rem;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #eef3ef 0%, #f7faf8 100%);
+  border: 1px solid var(--ep-border);
+  box-shadow: inset 0 4px 14px rgba(15, 51, 37, 0.06);
+}
+
+.energy-crate-panel--unlocked .energy-crate-grid {
+  background: linear-gradient(180deg, #dcfce7 0%, #f0fdf4 100%);
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+.energy-crate-grid--cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.energy-crate-grid--cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 34rem) {
+  .energy-crate-grid--cols-4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.energy-crate-slot {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  border: 2px dashed rgba(15, 51, 37, 0.26);
+  background: radial-gradient(circle at 50% 60%, rgba(15, 51, 37, 0.05), rgba(15, 51, 37, 0.11));
+  display: grid;
+  place-items: center;
+  cursor: default;
+  padding: 0;
+  color: rgba(15, 51, 37, 0.45);
+  box-shadow: inset 0 6px 14px rgba(15, 51, 37, 0.08);
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms var(--ep-spring);
+}
+
+.energy-crate-slot--filled {
+  cursor: pointer;
+  border-style: dashed;
+  border-color: rgba(59, 130, 247, 0.65);
+  background: radial-gradient(circle at 50% 64%, rgba(59, 130, 247, 0.14), rgba(15, 51, 37, 0.14));
+}
+
+.energy-crate-panel--unlocked .energy-crate-slot--filled {
+  border-color: rgba(22, 163, 74, 0.78);
+  background: radial-gradient(circle at 50% 64%, rgba(34, 197, 94, 0.18), rgba(20, 83, 45, 0.14));
+}
+
+.energy-crate-slot--filled:hover {
+  transform: scale(1.03);
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14), inset 0 6px 14px rgba(15, 51, 37, 0.1);
+}
+
+.energy-crate-slot__number {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.energy-crate-slot__hint {
+  position: absolute;
+  inset-block-end: -0.55rem;
+  inset-inline: 0.1rem;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ep-text);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--ep-border);
+  border-radius: 9999px;
+  padding: 0.14rem 0.42rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 8px rgba(15, 51, 37, 0.1);
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* Coluna Direita: Sabores disponíveis com botão "Add" embaixo */
+.energy-flavors-panel {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.energy-flavors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.95rem;
+}
+
+.energy-flavor-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border-radius: var(--md-sys-shape-corner-lg, 22px);
+  background: var(--ep-surface);
+  border: 1px solid var(--ep-border);
+  box-shadow: 0 4px 14px rgba(15, 51, 37, 0.05);
+  transition: transform 220ms var(--ep-spring), border-color 200ms ease, box-shadow 220ms ease;
+}
+
+.energy-flavor-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(59, 130, 247, 0.48);
+  box-shadow: 0 12px 26px rgba(15, 51, 37, 0.1);
+}
+
+.energy-flavor-visual {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 0.65rem;
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #edf2ee 100%);
+}
+
+.energy-flavor-visual img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 14px rgba(15, 23, 42, 0.18));
+  transition: transform 260ms var(--ep-spring);
+}
+
+.energy-flavor-card:hover .energy-flavor-visual img {
+  transform: scale(1.06) translateY(-2px);
+}
+
+.energy-flavor-fallback-can {
+  inline-size: 62%;
+  block-size: 86%;
+  border-radius: 14px 14px 10px 10px;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.energy-flavor-count {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.45rem;
+  min-inline-size: 26px;
+  block-size: 26px;
+  padding-inline: 0.4rem;
+  border-radius: 9999px;
+  background: var(--ep-blue);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(59, 130, 247, 0.35);
+}
+
+.energy-flavor-meta {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.energy-flavor-meta strong {
+  color: var(--ep-text);
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+
+.energy-flavor-meta small {
+  color: var(--ep-muted);
+  font-size: 0.78rem;
+}
+
+.energy-add-btn {
+  inline-size: 100%;
+  min-block-size: 40px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--ep-blue);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(59, 130, 247, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 180ms var(--ep-spring), filter 160ms ease;
+}
+
+.energy-add-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.energy-add-btn:active {
+  transform: scale(0.96);
+}
+
+/* Entrega & Resumo */
+.energy-checkout-card {
+  display: grid;
+  gap: 1rem;
+  padding: 1.35rem 1.5rem;
+  border-radius: var(--md-sys-shape-corner-xl, 24px);
+  background: var(--ep-surface);
+  border: 1px solid var(--ep-border);
+  box-shadow: var(--md-sys-elevation-1, 0 8px 24px rgba(15, 51, 37, 0.06));
+}
+
+.energy-fast-pickup-btn {
+  inline-size: 100%;
+  padding: 0.9rem 1rem;
+  border-radius: 18px;
+  border: 1.5px solid var(--ep-border);
+  background: var(--ep-surface-tonal);
+  color: var(--ep-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  cursor: pointer;
+  text-align: start;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.energy-fast-pickup-btn[aria-pressed='true'] {
+  border-color: var(--ep-blue);
+  background: var(--camblu-action-blue-container, rgba(59, 130, 247, 0.09));
+}
+
+.energy-summary-lines {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+}
+
+.energy-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .energy-size-tabs__pill,
+  .energy-crate-slot,
+  .energy-flavor-card,
+  .energy-add-btn,
+  .energy-discount-badge {
+    animation: none;
+    transition: none;
+  }
+}

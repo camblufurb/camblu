@@ -31,6 +31,9 @@ function localGoogleCalendarApiPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localGoogleCalendarApiPlugin()],
+  server: {
+    allowedHosts: ['.trycloudflare.com'],
+  },
   build: {
     outDir: 'dist',
     rollupOptions: {

@@ -15,8 +15,10 @@ rules_version = '2';
 // Coleção: products/{productId} (Catálogo público, escrita admin)
 // Coleção: orders/{orderId} (Leitura pelo comprador ou admin; escrita apenas admin/Cloud Function)
 // Coleção: transparencyEntries/{entryId} (Leitura pública, escrita admin; sem saldo bancário armazenado)
-// Coleção: transparencyMeta/{docId} ('public' legível para link do Drive/planilha, 'config' somente admin para saldos)
-// Coleção: editais/{id}, anais/{id}, gestoes/{id}, ligas/{id} (Leitura pública, escrita admin)
+// Coleção: transparencyMeta/{docId} ('public' legível em /transparencia com currentBalanceCents e links públicos; 'config' somente admin com projectedBalanceCents, investedBalanceCents e sync interno)
+// Coleção: editais/{id}, anais/{id} (Leitura pública, escrita admin)
+// Coleção: gestoes/{id} (Apenas gestão ativa no Firestore — anteriores arquivadas em Storage via Cloud Functions; leitura pública, criação/atualização admin, exclusão cliente bloqueada)
+// Coleção: ligas/{id} (Migrado para Storage catalog/ligas.json via Cloud Functions/Admin SDK; leitura pública legada, escrita/exclusão cliente bloqueadas)
 // Coleção: demands/{demandId} (Ouvidoria — Leitura pelo titular em processos vinculados à conta ou admin;
 //   processos anônimos acessados estritamente via Cloud Functions após verificação de protocolo+chave;
 //   todas as mutações de não-admins aplicadas no servidor via Cloud Functions)
@@ -24,6 +26,7 @@ rules_version = '2';
 // Coleção: boardDirectors/{emailLower} (Permissões gerenciadas pela conta principal via Cloud Functions)
 // Coleção: clubPromotions/{promoId} (Promoções por turma — leitura pública, escrita admin)
 // Coleção: clubConfig/plans (Valores, descontos e benefícios do Clube — leitura pública sem PII, escrita admin validada)
+// Coleção: energyPackConfig/main (Configuração do pacote mensal de energéticos — leitura pública sem PII, escrita admin validada)
 // Coleção: cpfIndex/{cpf} (Reserva atômica de unicidade de CPF — Somente Admin SDK)
 // Coleção: systemCounters/{counterId} (Contadores atômicos internos de sequência — Somente Admin SDK)
 // ===============================================================
@@ -230,7 +233,8 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Saldo atual fica apenas em 'config' (somente Admin); link das atas fica em 'public'
+    // 'public' expõe intencionalmente currentBalanceCents e links públicos em /transparencia;
+    // 'config' permanece somente admin (projectedBalanceCents, investedBalanceCents e sync interno)
     match /transparencyMeta/public {
       allow read: if true;
       allow write: if isAdmin();
@@ -250,14 +254,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Apenas a gestão ativa permanece no Firestore (anteriores arquivadas em Storage via Cloud Functions)
     match /gestoes/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin();
+      allow delete: if false;
     }
 
+    // Migrado para Firebase Storage (catalog/ligas.json) gerenciado via Cloud Functions (Admin SDK)
     match /ligas/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if false;
     }
 
     match /demands/{demandId} {
@@ -431,6 +438,46 @@ service cloud.firestore {
     match /clubConfig/plans {
       allow read: if true;
       allow create, update: if isAdmin() && isValidClubConfig();
+      allow delete: if isAdmin();
+    }
+
+    function isValidEnergyPackSize(s) {
+      return s is map &&
+             s.keys().hasAll(['unitPriceCents', 'discountThreshold', 'discountPercent']) &&
+             s.keys().hasOnly(['unitPriceCents', 'discountThreshold', 'discountPercent']) &&
+             s.unitPriceCents is int && s.unitPriceCents >= 50 && s.unitPriceCents <= 100000 &&
+             s.discountThreshold is int && s.discountThreshold >= 1 && s.discountThreshold <= 100 &&
+             s.discountPercent is int && s.discountPercent >= 0 && s.discountPercent <= 90;
+    }
+
+    function isValidEnergyPackConfig() {
+      let d = request.resource.data;
+      let fields = [
+        'enabled', 'title', 'subtitle', 'deliveryDayOfMonth',
+        'fastPickupEnabled', 'fastPickupDays', 'fastPickupPriceCents',
+        'sizes', 'flavors', 'updatedAt'
+      ];
+      return hasRequiredFields(fields) &&
+             hasOnlyAllowedFields(fields) &&
+             d.enabled is bool &&
+             validStr(d.title, 1, 120) &&
+             validStr(d.subtitle, 0, 400) &&
+             d.deliveryDayOfMonth is int && d.deliveryDayOfMonth >= 1 && d.deliveryDayOfMonth <= 28 &&
+             d.fastPickupEnabled is bool &&
+             d.fastPickupDays is int && d.fastPickupDays >= 1 && d.fastPickupDays <= 30 &&
+             d.fastPickupPriceCents is int && d.fastPickupPriceCents >= 0 && d.fastPickupPriceCents <= 100000 &&
+             d.sizes is map &&
+             d.sizes.keys().hasAll(['473ml', '269ml']) &&
+             d.sizes.keys().hasOnly(['473ml', '269ml']) &&
+             isValidEnergyPackSize(d.sizes['473ml']) &&
+             isValidEnergyPackSize(d.sizes['269ml']) &&
+             d.flavors is list && d.flavors.size() <= 30 &&
+             validStr(d.updatedAt, 1, 50);
+    }
+
+    match /energyPackConfig/main {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidEnergyPackConfig();
       allow delete: if isAdmin();
     }
 

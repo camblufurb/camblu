@@ -1,22 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { calculateShopPrice, resolveSubscriberBenefitsConfig } from '../lib/clubPricing';
+import { calculateEnergyPackPricing, ENERGY_PACK_PRODUCT_ID } from '../lib/energyPack';
 import { API_BASE_URL, getAuthHeaders } from '../lib/firebase';
 import { logError, logInfo } from '../lib/logger';
 import { isSafeCheckoutRedirectUrl } from '../lib/validators';
 import { useAppData } from './AppDataContext';
 import { useAuth } from './AuthContext';
 import { useToast } from '../components/ToastProvider';
-import type { ShopOrder, ShopOrderItem, ShopProduct } from '../types/domain';
+import type {
+  EnergyPackConfig,
+  EnergyPackOrderMeta,
+  ShopOrder,
+  ShopOrderItem,
+  ShopProduct,
+} from '../types/domain';
 
 export interface CartEntry {
   product: ShopProduct;
   size: string;
   colorName?: string;
   extraOptionSelected?: boolean;
+  energyPackMeta?: EnergyPackOrderMeta;
   quantity: number;
 }
 
 export function getCartEntryUnitPriceCents(entry: CartEntry): number {
+  if (entry.energyPackMeta) {
+    return entry.product.priceCents;
+  }
   const extraCents =
     entry.extraOptionSelected && entry.product.extraOption?.enabled
       ? entry.product.extraOption.priceCents
@@ -39,6 +50,7 @@ interface ShopCartContextValue {
   discountPercent: number;
   totalCents: number;
   addToCart: (product: ShopProduct, size: string, colorName?: string, extraOptionSelected?: boolean) => boolean;
+  addEnergyPackToCart: (meta: EnergyPackOrderMeta, config: EnergyPackConfig) => boolean;
   updateQuantity: (
     productId: string,
     size: string,
@@ -137,6 +149,91 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
+  const addEnergyPackToCart = (meta: EnergyPackOrderMeta, config: EnergyPackConfig): boolean => {
+    if (!config.enabled) {
+      notify('O Fardo de Energético está temporariamente indisponível.', 'error');
+      return false;
+    }
+    if (meta.totalCans <= 0 || meta.flavors.length === 0) {
+      notify('Adicione pelo menos uma latinha ao engradado.', 'info');
+      return false;
+    }
+
+    const breakdown = calculateEnergyPackPricing(config, meta.size, meta.totalCans, meta.fastPickup);
+    const sizeLabel = `${meta.size === '473ml' ? '473 mL' : '269 mL'} (${meta.totalCans} un.)`;
+    const flavorSummary = meta.flavors.map((f) => `${f.quantity}x ${f.flavorName}`).join(', ');
+
+    const syntheticProduct: ShopProduct = {
+      id: ENERGY_PACK_PRODUCT_ID,
+      slug: 'fardo-de-energetico',
+      name: config.title,
+      description: config.subtitle,
+      priceCents: breakdown.finalCents,
+      images: [],
+      sizes: [{ size: sizeLabel, stock: 20 }],
+      category: 'Energéticos',
+      active: true,
+      ...(meta.fastPickup && config.fastPickupEnabled
+        ? {
+            extraOption: {
+              enabled: true,
+              type: 'fast_delivery',
+              label: `Retirada rápida (até ${config.fastPickupDays} dias)`,
+              deliveryDays: config.fastPickupDays,
+              priceCents: breakdown.fastPickupCents,
+            },
+          }
+        : {}),
+    };
+
+    const resolvedMeta: EnergyPackOrderMeta = {
+      ...meta,
+      unitPriceCents: breakdown.unitPriceCents,
+      packDiscountPercent: breakdown.packDiscountPercent,
+      packDiscountCents: breakdown.packDiscountCents,
+      fastPickup: meta.fastPickup && config.fastPickupEnabled,
+      fastPickupDays: meta.fastPickup && config.fastPickupEnabled ? config.fastPickupDays : undefined,
+      fastPickupPriceCents: meta.fastPickup && config.fastPickupEnabled ? breakdown.fastPickupCents : undefined,
+      deliveryDayOfMonth: config.deliveryDayOfMonth,
+    };
+
+    setCart((prev) => {
+      const idx = prev.findIndex(
+        (i) =>
+          i.product.id === ENERGY_PACK_PRODUCT_ID &&
+          i.size === sizeLabel &&
+          (i.colorName || '') === flavorSummary &&
+          Boolean(i.extraOptionSelected) === resolvedMeta.fastPickup,
+      );
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = {
+          ...copy[idx],
+          quantity: Math.min(20, copy[idx].quantity + 1),
+          product: syntheticProduct,
+          energyPackMeta: resolvedMeta,
+        };
+        return copy;
+      }
+      return [
+        ...prev,
+        {
+          product: syntheticProduct,
+          size: sizeLabel,
+          colorName: flavorSummary,
+          extraOptionSelected: resolvedMeta.fastPickup,
+          energyPackMeta: resolvedMeta,
+          quantity: 1,
+        },
+      ];
+    });
+
+    notify(
+      `${config.title} (${sizeLabel}${breakdown.discountUnlocked ? ` · ${breakdown.packDiscountPercent}% OFF` : ''}) adicionado à sacola!`,
+    );
+    return true;
+  };
+
   const updateQuantity = (
     productId: string,
     size: string,
@@ -198,6 +295,25 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     setSubmitting(true);
     try {
       const orderItems: ShopOrderItem[] = cart.map((c) => {
+        if (c.energyPackMeta) {
+          return {
+            productId: ENERGY_PACK_PRODUCT_ID,
+            productName: c.product.name,
+            size: c.size,
+            ...(c.colorName ? { colorName: c.colorName } : {}),
+            quantity: c.quantity,
+            unitPriceCents: c.product.priceCents,
+            ...(c.energyPackMeta.fastPickup
+              ? {
+                  extraOptionSelected: true,
+                  extraOptionLabel: `Retirada rápida (até ${c.energyPackMeta.fastPickupDays ?? 5} dias)`,
+                  extraOptionDays: c.energyPackMeta.fastPickupDays ?? 5,
+                  extraOptionPriceCents: c.energyPackMeta.fastPickupPriceCents ?? 0,
+                }
+              : {}),
+            energyPackMeta: c.energyPackMeta,
+          };
+        }
         const extraEnabled = Boolean(c.extraOptionSelected && c.product.extraOption?.enabled);
         const extraPriceCents = extraEnabled ? c.product.extraOption!.priceCents : 0;
         return {
@@ -300,6 +416,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         discountPercent,
         totalCents,
         addToCart,
+        addEnergyPackToCart,
         updateQuantity,
         removeFromCart,
         clearCart,

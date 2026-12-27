@@ -48,9 +48,33 @@ export function ShopCartDialog() {
                 <div>
                   <strong>{item.product.name}</strong>
                   <span className="m3-body-medium" style={{ display: 'block', fontSize: '0.84rem' }}>
-                    Tamanho: {item.size}
-                    {item.colorName ? ` · Cor: ${item.colorName}` : ''}
+                    {item.energyPackMeta ? `Fardo: ${item.size}` : `Tamanho: ${item.size}`}
+                    {item.colorName ? ` · ${item.energyPackMeta ? 'Sabores' : 'Cor'}: ${item.colorName}` : ''}
                   </span>
+                  {item.energyPackMeta && item.energyPackMeta.packDiscountPercent > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: '#008742',
+                        marginTop: '0.2rem',
+                      }}
+                    >
+                      <Icon name="local_offer" size={14} />
+                      <span>
+                        {item.energyPackMeta.packDiscountPercent}% OFF no fardo aplicado (-
+                        {formatBrlFromCents(item.energyPackMeta.packDiscountCents)})
+                      </span>
+                    </span>
+                  )}
+                  {item.energyPackMeta && !item.energyPackMeta.fastPickup && (
+                    <span className="text-muted" style={{ display: 'block', fontSize: '0.78rem', marginTop: '0.15rem' }}>
+                      Entrega até o próximo dia {item.energyPackMeta.deliveryDayOfMonth}
+                    </span>
+                  )}
                   {hasExtra && item.product.extraOption && (
                     <span
                       style={{

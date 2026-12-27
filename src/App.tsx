@@ -29,6 +29,7 @@ const MyTicketsPage = lazy(() => import('./pages/MyTicketsPage').then((m) => ({ 
 const SecimedPage = lazy(() => import('./pages/SecimedPage').then((m) => ({ default: m.SecimedPage })));
 const AnaisSecimedPage = lazy(() => import('./pages/AnaisSecimedPage').then((m) => ({ default: m.AnaisSecimedPage })));
 const ShopPage = lazy(() => import('./pages/ShopPage').then((m) => ({ default: m.ShopPage })));
+const EnergyPackPage = lazy(() => import('./pages/EnergyPackPage').then((m) => ({ default: m.EnergyPackPage })));
 const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage })));
 const ClubPage = lazy(() => import('./pages/ClubPage').then((m) => ({ default: m.ClubPage })));
 const ClubPromotionPage = lazy(() => import('./pages/ClubPromotionPage').then((m) => ({ default: m.ClubPromotionPage })));
@@ -162,6 +163,7 @@ function AppShellWithErrorBoundary() {
             <Route path="/secimed" element={<SecimedPage />} />
             <Route path="/secimed/anais-secimed" element={<AnaisSecimedPage />} />
             <Route path="/lojinha" element={<ShopPage />} />
+            <Route path="/lojinha/fardo-de-energetico" element={<EnergyPackPage />} />
             <Route path="/lojinha/:slug" element={<ProductDetailPage />} />
             <Route path="/clube" element={<ClubPage />} />
             <Route path="/clube/promocao/:promoId" element={<ClubPromotionPage />} />
