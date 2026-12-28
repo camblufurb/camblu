@@ -2,6 +2,24 @@
 
 Todas as alterações relevantes do portal oficial do CAMBLU serão documentadas neste arquivo.
 
+## [0.12.0] - 2026-12-28
+### Adicionado
+- **Lojinha — Fardo de Energético 3D (`/lojinha/fardo-de-energetico` e `/back/lojinha/energeticos`):**
+  - Experiência interativa 3D em **Three.js** (`EnergyPackPage.tsx`, chunk dedicado `three` no Vite) com desconto automático do Clube CAMBLU, configuração em `energyPackConfig/main` e gerador de texturas por IA no servidor (`energyTextureGenerator.ts`).
+- **Clube CAMBLU — Editor de Planos (`/back/clube/planos`):**
+  - Edição dinâmica de planos, valores e benefícios em `clubConfig/plans` (`clubConfig.ts`) com verificação automática da tabela comparativa via IA (`clubComparisonVerifier.ts`) e preservação de assinaturas legadas.
+- **Página Dedicada de Atas (`/atas`) & Catálogos no Firebase Storage:**
+  - Página pública exclusiva para o catálogo de atas ABNT (`/atas`) e proxy seguro de bytes de assinaturas no backend para evitar problemas de CORS no Storage.
+  - Migração de catálogos de **Ligas** (`catalog/ligas.json`) e **Gestões passadas** (`catalog/gestoes-archive.json`) para o Firebase Storage com backups automáticos em `catalog-backups/` (`catalogStorage.ts` e script `npm run migrate:catalog-storage`).
+  - Exposição pública do saldo atual da Transparência via `GET /api/transparency/public-balance` (`transparencyMeta/public`).
+- **Governança de Repositório:** templates de Pull Request e Issues (`.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/`) e `.github/dependabot.yml`.
+
+### Segurança & Arquitetura
+- **Resolução integral dos alertas CodeQL (55 alertas):**
+  - Limitadores de taxa pré-autenticação isolados por domínio (`functions/src/rateLimiters.ts` com `express-rate-limit`), mitigação de SSRF via leitura direta do Admin Storage SDK, validação estrita de IDs de documento Firestore, redação de PII em demandas mescladas e idempotência na ativação de assinaturas via webhook Stripe.
+  - Substituição de `Math.random()` por CSPRNG (`src/lib/cryptoRandom.ts`), remoção de dados sensíveis/demo do `localStorage` para armazenamento efêmero em memória (`src/lib/ephemeralStore.ts`), validação de URLs do Google Sheets/Instagram e timeouts explícitos (`AbortSignal.timeout`) no cliente de demandas.
+- **Modularização das Cloud Functions:** refatoração do monolito `functions/src/index.ts` (de ~6.000 para ~410 linhas) em routers especializados (`stripeWebhookRoutes.ts`, `transparencyRoutes.ts`, `shopRoutes.ts`, `clubAndPublicRoutes.ts`, `checkoutAndTicketsRoutes.ts`, `mulherPinRoutes.ts`, `demandsPublicRoutes.ts`, `demandsAdminRoutes.ts`, `demandsHelpers.ts`, `socialPreview.ts`).
+
 ## [0.11.0] - 2026-12-16
 ### Adicionado
 - **Sistema Completo de Atas ABNT (`/back/atas` e `/transparencia`):**

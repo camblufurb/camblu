@@ -27,15 +27,15 @@ Construído com **Material Design 3 / Material You Expressive**, tipografia **Ro
   - Múltiplos lotes com `N` QR Codes de alta entropia por ingresso (data/hora e carga horária individuais) e eventos presenciais, mistos ou virtuais.
   - Transferência atômica de ingressos entre contas cadastradas via **CPF** e histórico pessoal (`/meus-ingressos/historico`).
   - Credenciamento via leitor de QR Code e busca por CPF no `/back`, com emissão automática de **certificados em PDF e PNG** sobre template personalizado e validação pública em `/certificados/validar/:codigo`.
-- **Lojinha Oficial:** catálogo com páginas individuais (`/lojinha/:slug`), galeria por blocos com lightbox, cores/tamanhos com controle de estoque, adicional opcional (*Entrega Rápida* ou personalizado), desconto automático de 10% do Clube CAMBLU, sacola compartilhada com checkout Stripe (PIX e Cartão), histórico de pedidos (`/meus-pedidos`), estúdio assistido por IA para descrições/fotos e checklist de entrega no `/back`.
+- **Lojinha Oficial & Fardo de Energético 3D:** catálogo com páginas individuais (`/lojinha/:slug`), galeria por blocos com lightbox, cores/tamanhos com controle de estoque, adicional opcional (*Entrega Rápida* ou personalizado), **Fardo de Energético 3D** (`/lojinha/fardo-de-energetico` em Three.js com gerador de texturas por IA), desconto automático de 10% do Clube CAMBLU, sacola compartilhada com checkout Stripe (PIX e Cartão), histórico de pedidos (`/meus-pedidos`), estúdio assistido por IA para descrições/fotos e checklist de entrega no `/back`.
 - **Clube CAMBLU & Carteirinha Digital:**
-  - Planos **Comum**, **Raro**, **Épico** e **Lendário** (ciclos mensal e semestral, com cancelamento pelo perfil).
+  - Planos **Comum**, **Raro**, **Épico** e **Lendário** editáveis em `/back/clube/planos` (ciclos mensal e semestral, tabela comparativa validada por IA e cancelamento pelo perfil).
   - **Carteirinha de Estudante Digital** reativa ao giroscópio sob a **Lei Federal nº 12.933/2013**, condicionada à assinatura ativa e matrícula FURB verificada no semestre, com validação pública em `/clube/cartao/validar/:uid`.
   - **Promoções por Turma** com página pública de progresso (`/clube/promocao/:promoId`) e exportação de participantes em `.txt` no `/back`.
   - API pública de status para parceiros (`GET /api/clube/status`).
 - **Transparência Financeira & Atas ABNT:**
-  - Sincronização com Google Sheets preservando histórico multi-planilha, gráficos mensais (separando SECIMED), categorias padronizadas com auditoria assistida por IA, mapa de calor anual (*heatmap*) e exportação de lâminas **1080×1350 px** no `/back`.
-  - **Sistema completo de Atas de Reunião (`/back/atas`):** editor com salvamento automático, controle de presença/chamada (presente, abonada, justificado, ausente), importação de demandas abertas, revisão de texto para linguagem clara e objetiva, assinaturas dos membros da gestão, geração de **PDF no padrão ABNT**, catálogo público de atas em `/transparencia` e emissão em lote de **certificados de fim de gestão**.
+  - Sincronização com Google Sheets preservando histórico multi-planilha, exposição do saldo atual público (`/api/transparency/public-balance`), gráficos mensais (separando SECIMED), categorias padronizadas com auditoria assistida por IA, mapa de calor anual (*heatmap*) e exportação de lâminas **1080×1350 px** no `/back`.
+  - **Sistema completo de Atas de Reunião (`/back/atas` e `/atas`):** editor com salvamento automático, controle de presença/chamada (presente, abonada, justificado, ausente), importação de demandas abertas, revisão de texto para linguagem clara e objetiva, assinaturas dos membros da gestão, geração de **PDF no padrão ABNT**, catálogo público de atas em `/atas` e emissão em lote de **certificados de fim de gestão**.
 - **Ouvidoria, Diário Oficial & CAMBLU Mulher:**
   - Central de demandas com acompanhamento autenticado (Conta Google) ou anônimo (protocolo + chave de acesso), anexos privados validados por *magic bytes*, linha do tempo de movimentações, pedido de revisão, avaliação e exportação em PDF.
   - **Diário Oficial (`/diario-oficial`):** publicação seletiva de resoluções autorizadas pelo solicitante com anonimização (`[REDACTED]`).
@@ -61,13 +61,13 @@ flowchart LR
     API -->|"Vertex AI (ADC)"| VAI["Google Cloud Vertex AI"]
     API -->|"Secret Manager"| Stripe["Stripe Checkout (PIX / Cartão)"]
     Stripe -->|"Webhook Assinado"| API
-    API -->|"SMTP / Nodemailer"| Mail["camblufurb@gmail.com"]
+    API -->|"Resend API (fallback SMTP)"| Mail["no-reply@camblu.org"]
 ```
 
-- **Frontend:** Vite 6 + React 19 + TypeScript (`strict: true`) + React Router 7
+- **Frontend:** Vite 7 + React 19 + TypeScript (`strict: true`) + React Router 7 + Three.js (`three`)
 - **Design System:** Material Design 3 / Material You Expressive (`Roboto Flex`, `Climate Crisis` e `Material Symbols`), tema claro em Português (`pt-BR`) com suporte a `prefers-reduced-motion`
-- **Backend & Infra:** Firebase Hosting, Authentication (Google), Cloud Firestore (Standard), Cloud Storage, Cloud Functions v2 (Node 22 + Express + TypeScript) e Google Cloud Vertex AI (ADC)
-- **Documentos & QR:** `pdf-lib`, `qrcode`, `html5-qrcode`
+- **Backend & Infra:** Firebase Hosting, Authentication (Google), Cloud Firestore (Standard), Cloud Storage (incluindo catálogos JSON com backup automático), Cloud Functions v2 (Node 22 + Express modular + TypeScript), Resend e Google Cloud Vertex AI (ADC)
+- **Documentos, 3D & QR:** `pdf-lib`, `qrcode`, `html5-qrcode`, `three`
 
 ---
 
@@ -85,11 +85,11 @@ flowchart LR
 | `/meus-ingressos` e `/meus-ingressos/historico` | QR Codes dos ingressos, transferência por CPF e histórico | Autenticado |
 | `/meus-pedidos` | Histórico de pedidos e entregas da Lojinha | Autenticado |
 | `/certificados` e `/certificados/validar/:codigo` | Emissão (PDF/PNG) e validação pública mascarada | Autenticado / Público |
-| `/lojinha` e `/lojinha/:slug` | Catálogo, páginas de produto (com OpenGraph dinâmico) e sacola | Público / Autenticado |
+| `/lojinha`, `/lojinha/fardo-de-energetico` e `/lojinha/:slug` | Catálogo, Fardo de Energético 3D, páginas de produto (com OpenGraph dinâmico) e sacola | Público / Autenticado |
 | `/clube` e `/clube/cartao` | Assinaturas do Clube CAMBLU e Carteirinha de Estudante digital | Público / Autenticado |
 | `/clube/cartao/validar/:uid` | Validação pública em tempo real da Carteirinha (Lei 12.933/2013) | Público |
 | `/clube/promocao/:promoId` | Ranking público em tempo real da Promoção por Turma | Público |
-| `/transparencia` | Gráficos financeiros, heatmap, movimentações e catálogo público de atas | Público |
+| `/transparencia` e `/atas` | Saldo atual, gráficos financeiros, heatmap, movimentações e catálogo público de atas ABNT | Público |
 | `/calendario` | Calendário integrado (CAMBLU, ligas e editais) com exportação `.ics` | Público |
 | `/editais` | Editais em PDF e links de inscrição | Público |
 | `/demandas` e `/demandas/:protocolo` | Abertura e acompanhamento de demandas (conta Google ou anônimo) | Público / Autenticado |
@@ -107,8 +107,8 @@ flowchart LR
 | Rota | Módulo |
 | :--- | :--- |
 | `/back` | Dashboard geral da Lojinha e do Clube |
-| `/back/lojinha`, `/estoque`, `/produtos`, `/entregas`, `/historico` | Gestão completa da Lojinha, estoque, estúdio de IA e entregas |
-| `/back/clube` | Sócios ativos, métricas por turma e Promoções por Turma |
+| `/back/lojinha`, `/estoque`, `/produtos`, `/energeticos`, `/entregas`, `/historico` | Gestão completa da Lojinha, estoque, Fardo 3D, estúdio de IA e entregas |
+| `/back/clube` e `/back/clube/planos` | Sócios ativos, métricas por turma, Promoções por Turma e editor de planos |
 | `/back/eventos`, `/novo`, `/historico`, `/qr` e `/back/eventos/:eventId/*` | Gestão de eventos, lotes, participantes, certificados e leitor de QR |
 | `/back/transparencia` e `/back/transparencia/posts` | Financeiro, sincronização Google Sheets, auditoria IA e lâminas 1080×1350 |
 | `/back/atas` | Editor de atas ABNT, chamadas, publicação e certificados de gestão |
@@ -121,7 +121,7 @@ flowchart LR
 
 ### 1. Frontend (Modo Demonstração ou Firebase real)
 
-O frontend funciona imediatamente em **modo demonstração local** (dados de exemplo em `localStorage`) caso `.env.local` não tenha as credenciais Firebase preenchidas. Para conectar ao projeto Firebase real, preencha `.env.local` com base em [.env.example](.env.example):
+O frontend funciona imediatamente em **modo demonstração local** (dados de exemplo mantidos em armazenamento efêmero em memória via `src/lib/ephemeralStore.ts`, sem persistir dados sensíveis em `localStorage`) caso `.env.local` não tenha as credenciais Firebase preenchidas. Para conectar ao projeto Firebase real, preencha `.env.local` com base em [.env.example](.env.example):
 
 ```bash
 npm install
@@ -150,6 +150,7 @@ npm --prefix functions run build
 | `npm run build` | Compilação de produção do frontend (`tsc -b tsconfig.build.json && vite build`) |
 | `npm run preview` | Pré-visualização local do bundle gerado em `dist/` |
 | `npm run upload:ai-refs` | Envia fotos de referência do campus (`assets/ai-ref/`) para `admin/ai-ref/` no Storage |
+| `npm run migrate:catalog-storage` | Migra catálogos de Ligas e Gestões passadas do Firestore para JSON no Firebase Storage com backup |
 | `npm --prefix functions run typecheck` | Verificação de tipos TypeScript das Cloud Functions |
 | `npm --prefix functions run build` | Compilação das Cloud Functions em `functions/lib/` |
 

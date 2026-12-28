@@ -63,6 +63,10 @@ Quando nenhum usuário corresponde ao CPF/e-mail informado, o endpoint retorna `
   ```json
   { "error": "CPF inválido informado na consulta." }
   ```
+- `429 Too Many Requests` — limite de requisições por IP excedido (proteção contra abuso/enumeração):
+  ```json
+  { "error": "Muitas requisições em sequência. Aguarde alguns instantes e tente novamente." }
+  ```
 - `500 Internal Server Error` — falha inesperada ao consultar o banco:
   ```json
   { "error": "Não foi possível consultar o status da assinatura." }

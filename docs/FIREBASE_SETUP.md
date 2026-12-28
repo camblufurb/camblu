@@ -35,13 +35,13 @@ Especificação técnica dos serviços em nuvem, variáveis, segredos e comandos
 
 O endpoint `POST /api/stripe/webhook` valida o cabeçalho `stripe-signature` usando `req.rawBody` e processa os seguintes eventos:
 
-- `checkout.session.completed` — emissão atômica de ingressos, criação de pedidos da Lojinha com baixa de estoque e ativação de assinatura do Clube CAMBLU.
+- `checkout.session.completed` — emissão atômica de ingressos, criação de pedidos da Lojinha e de Fardos de Energético com baixa de estoque e ativação idempotente de assinatura do Clube CAMBLU.
 - `checkout.session.async_payment_succeeded` — confirmação tardia de pagamentos assíncronos (como PIX).
 - `invoice.paid` e `invoice.payment_succeeded` — renovação automática de `membershipValidUntil` em assinaturas mensais recorrentes.
 - `invoice.payment_failed` — registro de falha de cobrança recorrente (`lastPaymentFailedAt`).
 - `customer.subscription.deleted` — desativação imediata da assinatura do Clube no documento do usuário.
 
-## Carga de Referências do Campus & Deploy Manual
+## Carga de Referências, Migração de Catálogos & Deploy Manual
 
 1. **Enviar fotos de referência do campus FURB para o Storage privado (`admin/ai-ref/`):**
    ```bash
@@ -49,7 +49,12 @@ O endpoint `POST /api/stripe/webhook` valida o cabeçalho `stripe-signature` usa
    ```
    *(Requer credenciais ADC autenticadas via `gcloud auth application-default login`.)*
 
-2. **Publicar alterações completas (Hosting, Cloud Functions, Regras e Índices):**
+2. **Migrar catálogos de Ligas e Gestões passadas para o Firebase Storage (`catalog/*.json` + `catalog-backups/`):**
+   ```bash
+   npm run migrate:catalog-storage
+   ```
+
+3. **Publicar alterações completas (Hosting, Cloud Functions, Regras e Índices):**
    ```bash
    npm run typecheck
    npm --prefix functions run typecheck

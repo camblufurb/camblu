@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar Vulnerabilidade de Segurança
+    url: https://github.com/camblufurb/camblu/blob/main/SECURITY.md
+    about: Não abra issues públicas para falhas de segurança ou exposição de dados; siga o canal privado em SECURITY.md.

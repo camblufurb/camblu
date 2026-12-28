@@ -1,0 +1,39 @@
+name: Sugerir Melhoria ou Funcionalidade
+description: Proponha uma nova funcionalidade ou melhoria para o portal do CAMBLU.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual necessidade ou problema isso resolve?
+      placeholder: Descreva o contexto para estudantes ou diretoria...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solução proposta
+      placeholder: Como você imagina o funcionamento ideal?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área da plataforma
+      options:
+        - Eventos / Ingressos / Certificados
+        - Lojinha / Fardo de Energético 3D
+        - Clube CAMBLU / Carteirinha
+        - Transparência / Atas ABNT
+        - Ouvidoria / Diário Oficial / CAMBLU Mulher
+        - Painel Administrativo (/back)
+        - Conteúdo Institucional (Ligas, Gestões, Editais, SECIMED)
+        - Outro
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Observações ou referências adicionais
+      description: Links, fluxos ou restrições relevantes (LGPD, acessibilidade, mobile).
