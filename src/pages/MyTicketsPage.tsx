@@ -273,7 +273,7 @@ export function MyTicketsPage() {
                     {(ev?.mode === 'virtual' || ev?.mode === 'misto') &&
                       ev.virtualAccessUrl &&
                       (!ev.virtualRevealAt || new Date() >= new Date(ev.virtualRevealAt)) && (
-                      <a href={safeExternalUrl(ev.virtualAccessUrl)} target="_blank" rel="noreferrer" className="m3-btn m3-btn--blue">
+                      <a href={safeExternalUrl(ev.virtualAccessUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--blue">
                         <Icon name="videocam" size={18} />
                         <span>Acessar Sala Virtual</span>
                       </a>

@@ -10,6 +10,7 @@ import {
   type AgendaFormatItemInput,
 } from './minutesFormatter.js';
 import { digitsOnlyServer, installAsyncErrorWrapper, isValidEmailStrict } from './securityHelpers.js';
+import { createAdminRouteRateLimiter } from './rateLimiters.js';
 
 function sanitizeLine(raw: unknown, maxLen: number): string {
   return String(raw ?? '')
@@ -95,6 +96,7 @@ export function createMinutesRouter(deps: {
   } = deps;
 
   const router = installAsyncErrorWrapper(Router());
+  router.use('/minutes', createAdminRouteRateLimiter());
 
   // Converte uma ou todas as pautas da reunião ("Arrumar todas") em texto corrido claro de ata
   router.post('/minutes/format', async (req: Request, res: Response) => {

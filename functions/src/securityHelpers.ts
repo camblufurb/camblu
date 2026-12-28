@@ -254,3 +254,151 @@ export function sanitizeHeaderString(v: unknown, maxLen = 140): string {
     .trim()
     .slice(0, maxLen);
 }
+
+/**
+ * Extrai e valida estritamente um identificador de planilha Google (`docs.google.com/spreadsheets/d/<id>`),
+ * bloqueando hosts alternativos, credenciais em URL, redirecionamentos ou path traversal (prevenção de SSRF).
+ */
+export function extractSafeGoogleSpreadsheetId(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'docs.google.com') return null;
+    if (parsed.username || parsed.password || parsed.port) return null;
+    if (parsed.pathname.includes('..')) return null;
+    const match = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,120})(?:\/|$)/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasUnsafeStoragePathSegments(decodedPath: string): boolean {
+  if (!decodedPath || decodedPath.length > 500) return true;
+  if (decodedPath.startsWith('/') || decodedPath.includes('\\') || decodedPath.includes('\0')) return true;
+  const segments = decodedPath.split('/');
+  return segments.some((seg) => !seg || seg === '.' || seg === '..');
+}
+
+/**
+ * Extrai o caminho interno seguro (`public/...` ou `admin/...`) a partir de uma URL do bucket oficial
+ * Firebase Storage do projeto, permitindo leitura direta via Admin SDK sem `fetch()` externo (elimina SSRF).
+ */
+export function extractSafeProductStoragePath(
+  rawUrl: unknown,
+  expectedBucket = 'camblu.firebasestorage.app',
+): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.origin !== 'https://firebasestorage.googleapis.com') return null;
+    if (parsed.username || parsed.password) return null;
+    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/([^?#]+)$/);
+    if (!match || match[1] !== expectedBucket) return null;
+    const decodedPath = decodeURIComponent(match[2]);
+    if (hasUnsafeStoragePathSegments(decodedPath)) return null;
+    if (!decodedPath.startsWith('public/') && !decodedPath.startsWith('admin/')) return null;
+    return decodedPath;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Valida uma URL de resumo de matrícula pertencente exclusivamente ao `uid` autenticado no bucket oficial
+ * e devolve tanto a URL canônica quanto o `storagePath` seguro para leitura via Admin SDK.
+ */
+export function parseSafeEnrollmentPdfUrl(
+  rawUrl: unknown,
+  uid: string,
+  expectedBucket = 'camblu.firebasestorage.app',
+): { url: string; storagePath: string } | null {
+  if (typeof rawUrl !== 'string' || !uid || hasUnsafeStoragePathSegments(uid)) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.origin !== 'https://firebasestorage.googleapis.com') return null;
+    if (parsed.username || parsed.password) return null;
+    const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/([^?#]+)$/);
+    if (!match || match[1] !== expectedBucket) return null;
+    const decodedPath = decodeURIComponent(match[2]);
+    if (hasUnsafeStoragePathSegments(decodedPath)) return null;
+    const segments = decodedPath.split('/');
+    if (segments.length !== 3 || segments[0] !== 'enrollment-summaries' || segments[1] !== uid) {
+      return null;
+    }
+    const fileName = segments[2];
+    if (!/^[a-zA-Z0-9._-]{1,180}\.pdf$/i.test(fileName)) return null;
+    return { url: parsed.toString(), storagePath: decodedPath };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Valida se um parâmetro de rota corresponde a um ID seguro de documento Firestore
+ * (sem barras, path traversal `.`/`..`, bytes nulos ou caracteres de controle).
+ */
+export function isValidFirestoreDocId(value: unknown, maxLen = 128): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLen) return false;
+  if (trimmed === '.' || trimmed === '..' || trimmed.includes('/') || trimmed.includes('\\')) return false;
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (/^__.*__$/.test(trimmed)) return false;
+  return true;
+}
+
+/**
+ * Remove cercas opcionais de bloco Markdown (```json ... ```) retornadas por modelos generativos
+ * antes de executar `JSON.parse`.
+ */
+export function stripMarkdownCodeFence(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
+/**
+ * Erro HTTP controlado com mensagem segura para exibição ao cliente (4xx).
+ */
+export class AppHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'AppHttpError';
+    this.status = status;
+  }
+}
+
+/**
+ * Extrai status e mensagem segura para respostas HTTP: erros `AppHttpError` (4xx) preservam
+ * a mensagem de negócio; exceções internas inesperadas retornam `fallbackMessage` sem vazar detalhes internos.
+ */
+export function resolveSafeHttpError(
+  err: unknown,
+  fallbackMessage: string,
+  defaultStatus = 500,
+): { status: number; message: string } {
+  if (err instanceof AppHttpError) {
+    return { status: err.status, message: err.message };
+  }
+  return { status: defaultStatus, message: fallbackMessage };
+}
+
+/**
+ * Middleware Express de cabeçalhos HTTP de segurança defensiva para todas as respostas da API.
+ */
+export const securityHeadersMiddleware: RequestHandler = (_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  next();
+};

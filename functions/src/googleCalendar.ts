@@ -291,12 +291,16 @@ export async function fetchCambluGoogleCalendarEvents(now: Date = new Date()): P
   try {
     const resp = await fetch(CAMBLU_GOOGLE_CALENDAR_ICS_URL, {
       signal: controller.signal,
+      redirect: 'error',
       headers: { Accept: 'text/calendar, text/plain;q=0.9' },
     });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status} ao consultar Google Agenda público.`);
     }
     const rawIcs = await resp.text();
+    if (rawIcs.length > 5_000_000) {
+      throw new Error('Feed ICS excede o tamanho máximo permitido (5 MB).');
+    }
     icsCache = { fetchedAtMs: nowMs, rawIcs };
     return parseGoogleCalendarIcs(rawIcs, now);
   } finally {

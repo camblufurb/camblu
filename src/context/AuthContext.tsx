@@ -5,6 +5,7 @@ import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'fi
 import { ADMIN_EMAIL, API_BASE_URL, auth, db, getAuthHeaders, googleProvider, isFirebaseConfigured, isProductionHostname, storage } from '../lib/firebase';
 import { clearMulherUnlockToken } from '../lib/demandsService';
 import { readDemoDirectors } from '../lib/directorsService';
+import { readEphemeralValue, removeEphemeralValue, writeEphemeralValue } from '../lib/ephemeralStore';
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { resolveSemesterWindow } from '../lib/memberCard';
@@ -170,9 +171,9 @@ function withDemoAvatar(user: UserProfile): UserProfile {
 
 function readRegistry(): UserProfile[] {
   try {
-    const raw = localStorage.getItem(DEMO_REGISTRY_STORAGE);
-    if (!raw) return INITIAL_DEMO_REGISTRY;
-    const saved = (JSON.parse(raw) as UserProfile[]).map((u) => {
+    const raw = readEphemeralValue<UserProfile[]>(DEMO_REGISTRY_STORAGE);
+    if (!Array.isArray(raw)) return INITIAL_DEMO_REGISTRY;
+    const saved = raw.map((u) => {
       const withAvatar = withDemoAvatar(u);
       if (withAvatar.uid === 'camblu-admin-demo' && withAvatar.cpf === '52998224725') {
         return { ...withAvatar, cpf: '11144477735' };
@@ -189,11 +190,7 @@ function readRegistry(): UserProfile[] {
 }
 
 function writeRegistry(users: UserProfile[]) {
-  try {
-    localStorage.setItem(DEMO_REGISTRY_STORAGE, JSON.stringify(users));
-  } catch {
-    // Ignora erros de cota de armazenamento
-  }
+  writeEphemeralValue(DEMO_REGISTRY_STORAGE, users);
 }
 
 function defaultProfileFromFirebase(user: User): UserProfile {
@@ -233,10 +230,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
-      logInfo('Auth', 'Modo demonstração ativo; restaurando sessão do localStorage');
+      logInfo('Auth', 'Modo demonstração ativo; restaurando sessão efêmera em memória');
       try {
-        const saved = localStorage.getItem(DEMO_USER_STORAGE);
-        if (saved) setProfile(withDemoAvatar(JSON.parse(saved) as UserProfile));
+        const saved = readEphemeralValue<UserProfile>(DEMO_USER_STORAGE);
+        if (saved) setProfile(withDemoAvatar(saved));
       } catch (err) {
         logError('Auth', 'AuthContext.loadDemoStorage', err);
         setProfile(null);
@@ -405,7 +402,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const persistDemoProfile = (next: UserProfile) => {
     setProfile(next);
-    localStorage.setItem(DEMO_USER_STORAGE, JSON.stringify(next));
+    writeEphemeralValue(DEMO_USER_STORAGE, next);
     setRegistry((prev) => {
       const filtered = prev.filter((u) => u.uid !== next.uid);
       const updated = [...filtered, next];
@@ -475,7 +472,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
       return;
     }
-    localStorage.removeItem(DEMO_USER_STORAGE);
+    removeEphemeralValue(DEMO_USER_STORAGE);
+    try {
+      localStorage.removeItem(DEMO_USER_STORAGE);
+      localStorage.removeItem(DEMO_REGISTRY_STORAGE);
+    } catch {
+      // Ignora erros de armazenamento
+    }
     setProfile(null);
   }, []);
 

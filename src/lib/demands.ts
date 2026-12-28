@@ -1,3 +1,4 @@
+import { cryptoRandomInt } from './cryptoRandom';
 import type {
   DemandAttachment,
   DemandEvaluation,
@@ -172,17 +173,9 @@ export function normalizeAccessKey(raw: string): string {
 }
 
 export function generateAccessKeyClient(): string {
-  const bytes = new Uint8Array(8);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
   let raw = '';
   for (let i = 0; i < 8; i += 1) {
-    raw += ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length];
+    raw += ACCESS_KEY_ALPHABET[cryptoRandomInt(0, ACCESS_KEY_ALPHABET.length)];
   }
   return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
 }

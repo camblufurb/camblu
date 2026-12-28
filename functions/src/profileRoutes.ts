@@ -3,19 +3,13 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { Router, type Request, type Response } from 'express';
 import { resolveAdminAccess } from './governance.js';
 import {
+  AppHttpError,
   digitsOnlyServer,
   installAsyncErrorWrapper,
   isValidCpfServer,
   isValidEmailStrict,
 } from './securityHelpers.js';
-
-class ProfileSaveError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+import { createAuthMutationRateLimiter } from './rateLimiters.js';
 
 const VALID_TSHIRT_SIZES = new Set(['PP', 'P', 'M', 'G', 'GG', 'XG', 'XGG']);
 
@@ -34,6 +28,7 @@ export function createProfileRouter(deps: {
 }): Router {
   const { db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl } = deps;
   const router = installAsyncErrorWrapper(Router());
+  router.use('/profile', createAuthMutationRateLimiter());
 
   router.post('/profile/save', async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
@@ -131,10 +126,10 @@ export function createProfileRouter(deps: {
         const oldCpfSnap = oldCpfRef ? await tx.get(oldCpfRef) : null;
 
         if (newCpfSnap.exists && newCpfSnap.data()?.uid !== uid) {
-          throw new ProfileSaveError(409, 'Este CPF já está cadastrado em outra conta CAMBLU.');
+          throw new AppHttpError(409, 'Este CPF já está cadastrado em outra conta CAMBLU.');
         }
         if (legacyUsersSnap.docs.some((docSnap) => docSnap.id !== uid)) {
-          throw new ProfileSaveError(409, 'Este CPF já está cadastrado em outra conta CAMBLU.');
+          throw new AppHttpError(409, 'Este CPF já está cadastrado em outra conta CAMBLU.');
         }
 
         const existingName = typeof existing?.name === 'string' ? existing.name.trim() : '';
@@ -295,7 +290,7 @@ export function createProfileRouter(deps: {
 
       res.json({ ok: true, profile: savedProfile });
     } catch (err) {
-      if (err instanceof ProfileSaveError) {
+      if (err instanceof AppHttpError) {
         res.status(err.status).json({ error: err.message });
         return;
       }

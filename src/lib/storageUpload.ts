@@ -1,5 +1,6 @@
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { isFirebaseConfigured, storage } from './firebase';
+import { cryptoRandomToken } from './cryptoRandom';
 
 export function dataUrlToBlob(dataUrl: string): Blob {
   const [header, base64] = dataUrl.split(',');
@@ -74,7 +75,7 @@ export async function persistPublicImageDataUrl(
   const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
   const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '') || 'uploads';
   const safeKey = keyPrefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'item';
-  const path = `public/${safeFolder}/${safeKey}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const path = `public/${safeFolder}/${safeKey}/${Date.now()}-${cryptoRandomToken(5)}.${ext}`;
   const fileRef = storageRef(storage, path);
   await uploadBytes(fileRef, blob, {
     contentType: blob.type || 'image/jpeg',
@@ -130,7 +131,7 @@ export async function uploadPublicImageFile(
         : file.name.toLowerCase().endsWith('.png')
           ? 'png'
           : 'jpg';
-  const path = `public/${safeFolder}/${safeKey}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const path = `public/${safeFolder}/${safeKey}/${Date.now()}-${cryptoRandomToken(5)}.${ext}`;
   const fileRef = storageRef(storage, path);
   await uploadBytes(fileRef, file, {
     contentType: file.type || 'image/jpeg',

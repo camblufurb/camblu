@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
 export type ServerDemandTopic =
   | 'Demanda de turma'
@@ -188,10 +188,9 @@ export function normalizeAccessKey(raw: unknown): string {
 }
 
 export function generateAccessKeyServer(): string {
-  const bytes = randomBytes(8);
   let chars = '';
   for (let i = 0; i < 8; i += 1) {
-    chars += ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length];
+    chars += ACCESS_KEY_ALPHABET[randomInt(0, ACCESS_KEY_ALPHABET.length)];
   }
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
 }

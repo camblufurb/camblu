@@ -15,7 +15,13 @@ import {
   saveLigaToStorageCatalog,
 } from '../lib/storageCatalog';
 import { buildPublicDiaryEntry, normalizeDemand } from '../lib/demands';
-import { clearMulherUnlockToken, LOCAL_DEMANDS_CHANGED_EVENT, readLocalDemands } from '../lib/demandsService';
+import {
+  clearLocalDemandsMemory,
+  clearMulherUnlockToken,
+  LOCAL_DEMANDS_CHANGED_EVENT,
+  readLocalDemands,
+} from '../lib/demandsService';
+import { readEphemeralValue, removeEphemeralValue, writeEphemeralValue } from '../lib/ephemeralStore';
 import {
   extractGoogleSheetId,
   fetchGoogleSheetAuditCsvs,
@@ -451,9 +457,8 @@ function loadState(): AppDataState {
     return EMPTY_LIVE_STATE;
   }
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return INITIAL_STATE;
-    const parsed = JSON.parse(raw) as Partial<AppDataState>;
+    const parsed = readEphemeralValue<Partial<AppDataState>>(STORE_KEY);
+    if (!parsed) return INITIAL_STATE;
     const ligas = (parsed.ligas || LIGAS_SEED).map((l) => {
       if (l.logoUrl) return l;
       const seed = LIGAS_SEED.find((s) => s.id === l.id);
@@ -939,11 +944,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db) {
-      try {
-        localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      } catch (err) {
-        logWarn('Storage', 'Limite de localStorage atingido ao salvar cache demo', err);
-      }
+      writeEphemeralValue(STORE_KEY, state);
     }
   }, [state]);
 
@@ -1851,9 +1852,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetDemoData = useCallback(() => {
-    localStorage.removeItem(STORE_KEY);
-    localStorage.removeItem('camblu.eproc.localDemands.v1');
-    localStorage.removeItem('camblu.eproc.localCounter.v1');
+    removeEphemeralValue(STORE_KEY);
+    clearLocalDemandsMemory();
+    try {
+      localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem('camblu.eproc.localDemands.v1');
+      localStorage.removeItem('camblu.eproc.localCounter.v1');
+    } catch {
+      // Ignora caso localStorage esteja bloqueado
+    }
     setLocalDemands([]);
     setState(INITIAL_STATE);
   }, []);

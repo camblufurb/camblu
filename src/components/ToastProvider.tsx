@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { cryptoRandomToken } from '../lib/cryptoRandom';
 import { Icon } from './Icon';
 
 export type ToastTone = 'success' | 'info' | 'error';
@@ -45,7 +46,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const notify = useCallback(
     (message: string, tone: ToastTone = 'success') => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const id = `${Date.now()}-${cryptoRandomToken(5)}`;
       setToasts((prev) => [...prev.slice(-3), { id, message, tone, state: 'open' }]);
       window.setTimeout(() => dismiss(id), 4200);
     },

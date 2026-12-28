@@ -14,13 +14,14 @@ function localGoogleCalendarApiPlugin(): Plugin {
           res.setHeader('Cache-Control', 'public, max-age=300');
           res.end(JSON.stringify({ ok: true, events }));
         } catch (err) {
+          console.warn('[CAMBLU:Vite] Falha ao consultar Google Agenda local', err);
           res.statusCode = 502;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(
             JSON.stringify({
               ok: false,
               events: [],
-              error: err instanceof Error ? err.message : 'Falha ao consultar Google Agenda.',
+              error: 'Falha ao consultar Google Agenda.',
             }),
           );
         }
@@ -42,6 +43,7 @@ export default defineConfig({
           vendor: ['react', 'react-dom', 'react-router-dom'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
           pdf: ['pdf-lib', 'qrcode'],
+          three: ['three'],
         },
       },
     },

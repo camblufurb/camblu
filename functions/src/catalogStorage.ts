@@ -3,6 +3,8 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Storage } from 'firebase-admin/storage';
 import { resolveAdminAccess } from './governance.js';
+import { AppHttpError, installAsyncErrorWrapper, resolveSafeHttpError } from './securityHelpers.js';
+import { createAdminRouteRateLimiter, createPublicReadRateLimiter } from './rateLimiters.js';
 
 export const LIGAS_CATALOG_PATH = 'catalog/ligas.json';
 export const GESTOES_ARCHIVE_CATALOG_PATH = 'catalog/gestoes-archive.json';
@@ -238,7 +240,7 @@ async function writeCatalogWithBackup<T>(params: {
   const { storageAdmin, storageBucket, objectPath, backupPrefix, nextItems, actorEmail, previousEnvelope } = params;
 
   if (!Array.isArray(nextItems) || nextItems.length === 0) {
-    throw new Error('Operação bloqueada: não é permitido gravar um catálogo vazio no Storage.');
+    throw new AppHttpError(400, 'Operação bloqueada: não é permitido gravar um catálogo vazio no Storage.');
   }
 
   const bucket = storageAdmin.bucket(storageBucket);
@@ -278,11 +280,13 @@ async function writeCatalogWithBackup<T>(params: {
 }
 
 export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Router {
-  const router = Router();
+  const router = installAsyncErrorWrapper(Router());
+  const publicReadLimiter = createPublicReadRateLimiter();
+  const adminLimiter = createAdminRouteRateLimiter();
   const { db, storageAdmin, storageBucket, verifyBearerToken, enforceRateLimit } = deps;
 
   // Leitura pública do catálogo de ligas no Storage (com fallback transparente para Firestore)
-  router.get('/catalog/ligas', async (_req: Request, res: Response) => {
+  router.get('/catalog/ligas', publicReadLimiter, async (_req: Request, res: Response) => {
     try {
       const envelope = await readCatalogEnvelope<LigaCatalogItem>(storageAdmin, storageBucket, LIGAS_CATALOG_PATH);
       if (envelope && envelope.items.length > 0) {
@@ -313,7 +317,7 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
   });
 
   // Upsert individual seguro de uma Liga Acadêmica no Storage (com backup automático e proteção anti-wipe)
-  router.post('/catalog/ligas', async (req: Request, res: Response) => {
+  router.post('/catalog/ligas', adminLimiter, async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     if (!decoded) {
       res.status(401).json({ error: 'Autenticação obrigatória.' });
@@ -385,12 +389,13 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
       });
     } catch (err) {
       console.error('[CAMBLU-CATALOG] Erro em POST /api/catalog/ligas', err);
-      res.status(500).json({ error: (err as Error)?.message || 'Falha ao salvar liga no Storage.' });
+      const safeErr = resolveSafeHttpError(err, 'Falha ao salvar liga no Storage.', 500);
+      res.status(safeErr.status).json({ error: safeErr.message });
     }
   });
 
   // Leitura pública do acervo de gestões passadas no Storage
-  router.get('/catalog/gestoes-archive', async (_req: Request, res: Response) => {
+  router.get('/catalog/gestoes-archive', publicReadLimiter, async (_req: Request, res: Response) => {
     try {
       const envelope = await readCatalogEnvelope<GestaoCatalogTerm>(
         storageAdmin,
@@ -415,7 +420,7 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
   });
 
   // Atualiza uma gestão já arquivada no Storage (com backup automático antes da gravação)
-  router.put('/catalog/gestoes-archive/:gestaoId', async (req: Request, res: Response) => {
+  router.put('/catalog/gestoes-archive/:gestaoId', adminLimiter, async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     if (!decoded) {
       res.status(401).json({ error: 'Autenticação obrigatória.' });
@@ -478,12 +483,13 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
       });
     } catch (err) {
       console.error('[CAMBLU-CATALOG] Erro em PUT /api/catalog/gestoes-archive/:gestaoId', err);
-      res.status(500).json({ error: (err as Error)?.message || 'Falha ao atualizar gestão arquivada.' });
+      const safeErr = resolveSafeHttpError(err, 'Falha ao atualizar gestão arquivada.', 500);
+      res.status(safeErr.status).json({ error: safeErr.message });
     }
   });
 
   // Arquiva todas as gestões passadas do Firestore para o Storage, mantendo APENAS a gestão mais recente no Firestore
-  router.post('/catalog/gestoes/archive', async (req: Request, res: Response) => {
+  router.post('/catalog/gestoes/archive', adminLimiter, async (req: Request, res: Response) => {
     const decoded = await verifyBearerToken(req);
     if (!decoded) {
       res.status(401).json({ error: 'Autenticação obrigatória.' });
@@ -566,7 +572,10 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
         GESTOES_ARCHIVE_CATALOG_PATH,
       );
       if (!verified || verified.items.length < pastTerms.length) {
-        throw new Error('Verificação pós-escrita no Storage falhou; documentos do Firestore foram preservados.');
+        throw new AppHttpError(
+          502,
+          'Verificação pós-escrita no Storage falhou; documentos do Firestore foram preservados.',
+        );
       }
 
       // 3. Remove apenas as gestões já confirmadas no Storage, mantendo a mais recente no Firestore
@@ -584,14 +593,15 @@ export function createCatalogStorageRouter(deps: CatalogStorageRouterDeps): Rout
       });
     } catch (err) {
       console.error('[CAMBLU-CATALOG] Erro em POST /api/catalog/gestoes/archive', err);
-      res.status(500).json({ error: (err as Error)?.message || 'Falha ao arquivar gestões passadas.' });
+      const safeErr = resolveSafeHttpError(err, 'Falha ao arquivar gestões passadas.', 500);
+      res.status(safeErr.status).json({ error: safeErr.message });
     }
   });
 
   // Saldo atual público da Transparência (auto-cura transparencyMeta/public a partir de transparencyMeta/config)
-  router.get('/transparency/public-balance', async (req: Request, res: Response) => {
+  router.get('/transparency/public-balance', publicReadLimiter, async (req: Request, res: Response) => {
     if (enforceRateLimit) {
-      const ip = String(req.ip || req.headers['x-forwarded-for'] || 'anon').slice(0, 64);
+      const ip = String(req.ip || 'anon').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 64);
       const allowed = await enforceRateLimit(`publicBalance_${ip}`, 60, 60 * 1000);
       if (!allowed) {
         res.status(429).json({ error: 'Limite temporário de consultas atingido.' });

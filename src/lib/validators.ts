@@ -42,23 +42,54 @@ export function maskCpf(rawCpf: string): string {
 }
 
 /**
- * Valida URLs externas antes de renderizar atributos `href`, bloqueando esquemas `javascript:` ou `data:`.
+ * Valida URLs externas antes de renderizar atributos `href`, bloqueando esquemas `javascript:`, `data:` ou caracteres de controle.
  */
 export function safeExternalUrl(url: string | null | undefined, fallback = '#'): string {
   if (typeof url !== 'string') return fallback;
   const trimmed = url.trim();
-  if (!trimmed) return fallback;
-  if (trimmed.startsWith('#')) return trimmed;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return fallback;
+  if (trimmed.startsWith('#')) {
+    return /^#[a-zA-Z0-9._:-]*$/.test(trimmed) ? trimmed : fallback;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('\\')) {
+    return trimmed;
+  }
+  if (!/^(https?:|mailto:|tel:)/i.test(trimmed)) return fallback;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:') {
+    if (parsed.username || parsed.password) return fallback;
+    if (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'mailto:' ||
+      parsed.protocol === 'tel:'
+    ) {
       return trimmed;
     }
   } catch {
     return fallback;
   }
   return fallback;
+}
+
+/**
+ * Reconstrói uma URL oficial do Google Sheets (`https://docs.google.com/spreadsheets/d/<id>`)
+ * a partir do identificador validado, quebrando qualquer fluxo direto de texto DOM para `href`.
+ */
+export function safeGoogleSpreadsheetUrl(url: string | null | undefined): string | null {
+  if (typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 1500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'docs.google.com') return null;
+    if (parsed.username || parsed.password || parsed.port) return null;
+    const match = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,120})(?:\/|$)/);
+    if (!match) return null;
+    return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(match[1])}`;
+  } catch {
+    return null;
+  }
 }
 
 const ALLOWED_INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'instagr.am', 'www.instagr.am']);

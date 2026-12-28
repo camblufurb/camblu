@@ -1,4 +1,6 @@
 import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { cryptoRandomInt, cryptoRandomToken } from './cryptoRandom';
+import { readEphemeralValue, removeEphemeralValue, writeEphemeralValue } from './ephemeralStore';
 import {
   countOpenSolicitations,
   countTotalAttachments,
@@ -135,24 +137,24 @@ function notifyLocalDemandsChanged() {
 }
 
 export function readLocalDemands(): DemandSubmission[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_DEMANDS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Array<Partial<DemandSubmission> & { id: string }>;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => normalizeDemand(item));
-  } catch {
-    return [];
-  }
+  const stored = readEphemeralValue<Array<Partial<DemandSubmission> & { id: string }>>(LOCAL_DEMANDS_KEY);
+  if (!Array.isArray(stored)) return [];
+  return stored.map((item) => normalizeDemand(item));
 }
 
 function writeLocalDemands(list: DemandSubmission[]) {
   try {
-    localStorage.setItem(LOCAL_DEMANDS_KEY, JSON.stringify(list));
+    writeEphemeralValue(LOCAL_DEMANDS_KEY, list);
     notifyLocalDemandsChanged();
   } catch (err) {
-    logWarn('Demandas', 'Limite de localStorage atingido ao salvar processos locais', err);
+    logWarn('Demandas', 'Falha ao atualizar processos locais em memória', err);
   }
+}
+
+export function clearLocalDemandsMemory(): void {
+  removeEphemeralValue(LOCAL_DEMANDS_KEY);
+  removeEphemeralValue(LOCAL_COUNTER_KEY);
+  removeEphemeralValue(LOCAL_MULHER_PIN_KEY);
 }
 
 function upsertLocalDemand(demand: DemandSubmission): DemandSubmission[] {
@@ -165,24 +167,29 @@ function upsertLocalDemand(demand: DemandSubmission): DemandSubmission[] {
 
 function nextLocalProtocolNumber(): string {
   const year = new Date().getFullYear();
-  let seq = 1;
-  try {
-    const raw = localStorage.getItem(LOCAL_COUNTER_KEY);
-    const parsed = raw ? (JSON.parse(raw) as { year?: number; seq?: number }) : {};
-    seq = parsed.year === year && typeof parsed.seq === 'number' ? parsed.seq + 1 : 1;
-    localStorage.setItem(LOCAL_COUNTER_KEY, JSON.stringify({ year, seq }));
-  } catch {
-    seq = Math.floor(Date.now() % 9000) + 1;
-  }
+  const parsed = readEphemeralValue<{ year?: number; seq?: number }>(LOCAL_COUNTER_KEY) || {};
+  const seq = parsed.year === year && typeof parsed.seq === 'number' ? parsed.seq + 1 : 1;
+  writeEphemeralValue(LOCAL_COUNTER_KEY, { year, seq });
   return formatProtocolNumber(year, seq);
 }
 
 export function readSavedAnonymousProtocols(): SavedAnonymousProtocol[] {
   try {
-    const raw = localStorage.getItem(SAVED_PROTOCOLS_KEY);
+    const raw = sessionStorage.getItem(SAVED_PROTOCOLS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as SavedAnonymousProtocol[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SavedAnonymousProtocol => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        protocolNumber: normalizeProtocolNumber(String(item.protocolNumber || '')),
+        accessKey: normalizeAccessKey(String(item.accessKey || '')),
+        topic: (item.topic || 'Demanda pessoal') as DemandTopic,
+        ...(typeof item.subject === 'string' && item.subject.trim() ? { subject: item.subject.trim().slice(0, 140) } : {}),
+        savedAt: typeof item.savedAt === 'string' && item.savedAt ? item.savedAt : new Date().toISOString(),
+      }))
+      .filter((item) => item.protocolNumber.length >= 6 && item.accessKey.length >= 4)
+      .slice(0, 12);
   } catch {
     return [];
   }
@@ -203,7 +210,7 @@ export function saveAnonymousProtocolLocally(entry: SavedAnonymousProtocol): Sav
     ...current,
   ].slice(0, 12);
   try {
-    localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
+    sessionStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
   } catch {
     // Ignora erros de armazenamento
   }
@@ -216,7 +223,7 @@ export function removeSavedAnonymousProtocol(protocolNumber: string): SavedAnony
     (item) => normalizeProtocolNumber(item.protocolNumber) !== target,
   );
   try {
-    localStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
+    sessionStorage.setItem(SAVED_PROTOCOLS_KEY, JSON.stringify(next));
   } catch {
     // Ignora erros de armazenamento
   }
@@ -247,10 +254,15 @@ async function tryApiJson<T>(
     const headers: Record<string, string> = unlockToken
       ? { ...baseHeaders, 'X-Mulher-Unlock-Token': unlockToken }
       : baseHeaders;
+    const timeoutSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(25_000)
+        : undefined;
     const res = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method || 'POST',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      ...(timeoutSignal ? { signal: timeoutSignal } : {}),
     });
 
     const contentType = res.headers.get('content-type') || '';
@@ -308,7 +320,7 @@ async function attachFilesToLocalEvent(params: {
     }
     const dataUrl = await readFileAsDataUrl(file);
     newAttachments.push({
-      id: `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `att-${Date.now().toString(36)}-${cryptoRandomToken(4)}`,
       fileName: file.name.slice(0, 120),
       contentType: check.contentType,
       sizeBytes: file.size,
@@ -434,7 +446,7 @@ export async function createDemandProcess(payload: CreateDemandPayload): Promise
   }
 
   const nowIso = new Date().toISOString();
-  const id = `dem-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = `dem-local-${Date.now().toString(36)}-${cryptoRandomToken(4)}`;
   const protocolNumber = nextLocalProtocolNumber();
   const accessKey = isAnonymous ? generateAccessKeyClient() : null;
   const accessKeyHash = accessKey ? await hashAccessKeyClient(protocolNumber, accessKey) : undefined;
@@ -459,7 +471,6 @@ export async function createDemandProcess(payload: CreateDemandPayload): Promise
     id,
     protocolNumber,
     accessKeyHash,
-    accessKeyDemo: accessKey || undefined,
     topic: payload.topic,
     subject: payload.subject?.trim() || undefined,
     status: 'recebida',
@@ -702,7 +713,7 @@ export async function respondToDemand(params: {
   }
 
   const nowIso = new Date().toISOString();
-  const eventId = `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const eventId = `evt-${Date.now().toString(36)}-${cryptoRandomToken(4)}`;
   const openSols = base.events.filter((ev) => ev.type === 'solicitacao' && !ev.requestFulfilled);
   const replyTarget =
     !isNewRequest && params.inReplyToEventId && openSols.some((ev) => ev.id === params.inReplyToEventId)
@@ -1270,7 +1281,7 @@ export async function adminCreateManualDemand(
 
   // Fallback local
   const nowIso = new Date().toISOString();
-  const id = `dem-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = `dem-local-${Date.now().toString(36)}-${cryptoRandomToken(4)}`;
   const protocolNumber = nextLocalProtocolNumber();
   const isAnon = Boolean(payload.anonymous) || (!payload.senderName?.trim() && !payload.senderEmail?.trim());
   const cleanName = isAnon ? null : payload.senderName?.trim() || null;
@@ -1521,20 +1532,11 @@ interface LocalMulherPinRecord {
 }
 
 function readLocalMulherPin(): LocalMulherPinRecord | null {
-  try {
-    const raw = localStorage.getItem(LOCAL_MULHER_PIN_KEY);
-    return raw ? (JSON.parse(raw) as LocalMulherPinRecord) : null;
-  } catch {
-    return null;
-  }
+  return readEphemeralValue<LocalMulherPinRecord>(LOCAL_MULHER_PIN_KEY) ?? null;
 }
 
 function writeLocalMulherPin(rec: LocalMulherPinRecord) {
-  try {
-    localStorage.setItem(LOCAL_MULHER_PIN_KEY, JSON.stringify(rec));
-  } catch {
-    // Ignora erros de armazenamento
-  }
+  writeEphemeralValue(LOCAL_MULHER_PIN_KEY, rec);
 }
 
 async function hashPinClient(pin: string): Promise<string> {
@@ -1650,7 +1652,7 @@ export async function requestCambluMulherPinRecovery(): Promise<{
     throw new Error(apiRes.message);
   }
 
-  const demoCode = String(Math.floor(100000 + Math.random() * 900000));
+  const demoCode = String(cryptoRandomInt(100000, 1000000));
   const local = readLocalMulherPin() || { pinHash: '' };
   writeLocalMulherPin({
     ...local,

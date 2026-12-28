@@ -14,6 +14,7 @@ import {
   isValidCpfServer,
   isValidEmailStrict,
 } from './securityHelpers.js';
+import { createAdminRouteRateLimiter } from './rateLimiters.js';
 
 export const PRIMARY_ADMIN_EMAIL = 'camblufurb@gmail.com';
 
@@ -186,6 +187,9 @@ export function createGovernanceRouter(deps: {
 }): Router {
   const { db, authAdmin, verifyBearerToken, enforceRateLimit, getServerGeminiAuth } = deps;
   const router = installAsyncErrorWrapper(Router());
+  const adminLimiter = createAdminRouteRateLimiter();
+  router.use('/auth', adminLimiter);
+  router.use('/admin', adminLimiter);
 
   // Sincroniza custom claims no login/refresh para refletir o status de diretoria nas regras de Storage e Firestore
   router.post('/auth/sync-claims', async (req: Request, res: Response) => {
@@ -359,6 +363,13 @@ export function createGovernanceRouter(deps: {
       });
       return;
     }
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`directorsMutate_${decoded?.uid || 'admin'}`, 60, 10 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de alterações de diretoria atingido.' });
+        return;
+      }
+    }
 
     const body = (req.body || {}) as {
       email?: string;
@@ -440,6 +451,13 @@ export function createGovernanceRouter(deps: {
         error: `Apenas a conta institucional principal (${PRIMARY_ADMIN_EMAIL}) pode alterar permissões da diretoria.`,
       });
       return;
+    }
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`directorsMutate_${decoded?.uid || 'admin'}`, 60, 10 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de alterações de diretoria atingido.' });
+        return;
+      }
     }
 
     const emailLower = String(req.params.email || '').trim().toLowerCase();
@@ -523,9 +541,16 @@ export function createGovernanceRouter(deps: {
       });
       return;
     }
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`directorsMutate_${decoded?.uid || 'admin'}`, 60, 10 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de alterações de diretoria atingido.' });
+        return;
+      }
+    }
 
     const emailLower = String(req.params.email || '').trim().toLowerCase();
-    if (!emailLower || emailLower === PRIMARY_ADMIN_EMAIL) {
+    if (!isValidEmailStrict(emailLower) || emailLower === PRIMARY_ADMIN_EMAIL) {
       res.status(400).json({ error: 'Conta inválida para remoção.' });
       return;
     }
@@ -556,6 +581,13 @@ export function createGovernanceRouter(deps: {
         error: `Apenas a conta institucional principal (${PRIMARY_ADMIN_EMAIL}) pode revogar acessos da gestão anterior.`,
       });
       return;
+    }
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`directorsRevoke_${decoded?.uid || 'admin'}`, 10, 10 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Limite temporário de revogações em lote atingido.' });
+        return;
+      }
     }
 
     const body = (req.body || {}) as {
@@ -697,6 +729,13 @@ export function createGovernanceRouter(deps: {
         error: `Apenas a conta principal (${PRIMARY_ADMIN_EMAIL}) pode sincronizar o índice de CPFs.`,
       });
       return;
+    }
+    if (enforceRateLimit) {
+      const allowed = await enforceRateLimit(`cpfBackfill_${decoded?.uid || 'admin'}`, 5, 15 * 60 * 1000);
+      if (!allowed) {
+        res.status(429).json({ error: 'Aguarde alguns minutos antes de sincronizar novamente o índice de CPFs.' });
+        return;
+      }
     }
 
     try {

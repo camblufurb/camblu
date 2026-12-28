@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/ToastProvider';
 import { useAppData } from '../../context/AppDataContext';
-import { formatBrlFromCents, safeExternalUrl } from '../../lib/validators';
+import { formatBrlFromCents, safeGoogleSpreadsheetUrl } from '../../lib/validators';
 
 export const TRANSPARENCY_SHEETS = [
   'Dezembro',
@@ -32,6 +32,7 @@ export function AdminTransparencyFinancePage() {
   const [sheet, setSheet] = useState('Outubro');
   const [sheetUrl, setSheetUrl] = useState(transparencyMeta.spreadsheetUrl || '');
   const [syncingSheet, setSyncingSheet] = useState(false);
+  const safeSheetHref = useMemo(() => safeGoogleSpreadsheetUrl(sheetUrl), [sheetUrl]);
 
   useEffect(() => {
     if (transparencyMeta.spreadsheetUrl) {
@@ -131,8 +132,8 @@ export function AdminTransparencyFinancePage() {
             <Icon name="sync" size={18} />
             <span>{syncingSheet ? 'Sincronizando...' : 'Sincronizar'}</span>
           </button>
-          {sheetUrl && (
-            <a href={safeExternalUrl(sheetUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--outlined">
+          {safeSheetHref && (
+            <a href={safeSheetHref} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--outlined">
               <Icon name="open_in_new" size={17} />
               <span>Abrir planilha</span>
             </a>

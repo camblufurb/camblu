@@ -1,4 +1,5 @@
 import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { cryptoRandomToken } from './cryptoRandom';
 import { DEMAND_STATUS_META } from './demands';
 import type {
   CertificateRecord,
@@ -21,7 +22,7 @@ export const MEETING_TYPE_LABELS: Record<MeetingMinuteType, string> = {
 
 export function createAgendaItem(order: number, partial?: Partial<MeetingAgendaItem>): MeetingAgendaItem {
   return {
-    id: partial?.id || `pauta-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: partial?.id || `pauta-${Date.now().toString(36)}-${cryptoRandomToken(4)}`,
     order,
     title: partial?.title ?? '',
     notes: partial?.notes ?? '',

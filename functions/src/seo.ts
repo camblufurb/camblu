@@ -512,7 +512,10 @@ export function renderSeoHeadTags(meta: SeoMetaPayload): string {
       : '';
 
   const safeJsonLd = meta.jsonLd
-    ? `\n    <script id="camblu-structured-data" type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>`
+    ? `\n    <script id="camblu-structured-data" type="application/ld+json">${JSON.stringify(meta.jsonLd)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026')}</script>`
     : '';
 
   return [
@@ -537,11 +540,16 @@ export function renderSeoHeadTags(meta: SeoMetaPayload): string {
 }
 
 export function injectSeoIntoHtml(indexHtml: string, meta: SeoMetaPayload): string {
-  const cleaned = indexHtml
-    .replace(/<title>[\s\S]*?<\/title>/gi, '')
-    .replace(/<meta\s+(?:name|property)=["'](?:description|robots|og:[^"']+|twitter:[^"']+)["'][^>]*\/?>\s*/gi, '')
-    .replace(/<link\s+rel=["']canonical["'][^>]*\/?>\s*/gi, '')
-    .replace(/<script\s+id=["']camblu-structured-data["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
+  let cleaned = indexHtml;
+  let previous: string;
+  do {
+    previous = cleaned;
+    cleaned = previous
+      .replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi, '')
+      .replace(/<meta\s+(?:name|property)=["'](?:description|robots|og:[^"']+|twitter:[^"']+)["'][^>]*\/?>\s*/gi, '')
+      .replace(/<link\s+rel=["']canonical["'][^>]*\/?>\s*/gi, '')
+      .replace(/<script\s+id=["']camblu-structured-data["'][^>]*>[\s\S]*?<\/script\s*>\s*/gi, '');
+  } while (cleaned !== previous);
 
   const tags = renderSeoHeadTags(meta);
   if (/<head[^>]*>/i.test(cleaned)) {

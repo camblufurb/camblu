@@ -1,4 +1,5 @@
 import { ADMIN_EMAIL, API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { readEphemeralValue, writeEphemeralValue } from './ephemeralStore';
 import {
   validateBulkEntriesLocally,
   type ParsedBulkGestaoEntry,
@@ -9,24 +10,14 @@ import type { BoardDirector, GestaoMember, GestaoMemberPrivateInfo } from '../ty
 export const DEMO_DIRECTORS_STORAGE = 'camblu.demo.boardDirectors.v1';
 
 export function readDemoDirectors(): BoardDirector[] {
-  try {
-    const raw = localStorage.getItem(DEMO_DIRECTORS_STORAGE);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as BoardDirector[];
-    return Array.isArray(parsed)
-      ? parsed.map((d) => ({ ...d, email: String(d.email || '').trim().toLowerCase() })).filter((d) => d.email)
-      : [];
-  } catch {
-    return [];
-  }
+  const parsed = readEphemeralValue<BoardDirector[]>(DEMO_DIRECTORS_STORAGE);
+  return Array.isArray(parsed)
+    ? parsed.map((d) => ({ ...d, email: String(d.email || '').trim().toLowerCase() })).filter((d) => d.email)
+    : [];
 }
 
 function writeDemoDirectors(list: BoardDirector[]): void {
-  try {
-    localStorage.setItem(DEMO_DIRECTORS_STORAGE, JSON.stringify(list));
-  } catch {
-    // Ignora erros de armazenamento
-  }
+  writeEphemeralValue(DEMO_DIRECTORS_STORAGE, list);
 }
 
 export async function listBoardDirectors(): Promise<{
