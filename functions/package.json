@@ -16,7 +16,7 @@
     "express-rate-limit": "^8.7.6",
     "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.1",
-    "nodemailer": "^10.6.2",
+    "nodemailer": "^11.1.0",
     "stripe": "^17.7.0"
   },
   "devDependencies": {
