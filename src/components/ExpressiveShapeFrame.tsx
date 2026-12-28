@@ -73,6 +73,7 @@ interface ExpressiveShapeFrameProps {
   hoverRotateDeg?: number;
   maxWidth?: string;
   fit?: 'photo' | 'logo';
+  accentColors?: [string, string];
   children: React.ReactNode;
 }
 
@@ -81,16 +82,24 @@ export function ExpressiveShapeFrame({
   hoverRotateDeg = 4,
   maxWidth = '11rem',
   fit = 'photo',
+  accentColors,
   children,
 }: ExpressiveShapeFrameProps) {
   const safeShape = resolveSafeM3Shape(shape);
+  const hasAccentGlow = Boolean(accentColors && accentColors[0] && accentColors[1]);
   return (
     <div
-      className={`m3-shape-frame m3-shape--${safeShape} ${fit === 'logo' ? 'm3-shape-frame--logo' : ''}`}
+      className={`m3-shape-frame m3-shape--${safeShape} ${fit === 'logo' ? 'm3-shape-frame--logo' : ''} ${hasAccentGlow ? 'm3-shape-frame--accent-glow' : ''}`}
       style={
         {
           maxInlineSize: maxWidth,
           '--shape-hover-rotate': `${hoverRotateDeg}deg`,
+          ...(hasAccentGlow
+            ? {
+                '--shape-accent-1': accentColors![0],
+                '--shape-accent-2': accentColors![1],
+              }
+            : {}),
         } as React.CSSProperties
       }
     >

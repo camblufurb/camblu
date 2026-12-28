@@ -4,6 +4,7 @@ import { LIGAS_CREATE_DRIVE_URL } from '../data/ligas';
 import { ExpressiveShapeFrame } from '../components/ExpressiveShapeFrame';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import { resolveLigaAccentColors } from '../lib/ligaLogoColors';
 import { buildSafeInstagramUrl } from '../lib/validators';
 
 export function LigasPage() {
@@ -99,6 +100,7 @@ export function LigasPage() {
                 maxWidth="clamp(4.8rem, 18vw, 8rem)"
                 hoverRotateDeg={idx % 2 === 0 ? 6 : -6}
                 fit={liga.logoUrl ? 'logo' : 'photo'}
+                accentColors={resolveLigaAccentColors(liga)}
               >
                 {liga.logoUrl ? (
                   <img src={liga.logoUrl} alt={`Logo ${liga.acronym}`} loading="lazy" />
