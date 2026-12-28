@@ -64,7 +64,7 @@ flowchart LR
     API -->|"Resend API (fallback SMTP)"| Mail["no-reply@camblu.org"]
 ```
 
-- **Frontend:** Vite 7 + React 19 + TypeScript (`strict: true`) + React Router 7 + Three.js (`three`)
+- **Frontend:** Vite 8 + React 19 + TypeScript 7 (`strict: true`) + React Router 7 + Three.js (`three`)
 - **Design System:** Material Design 3 / Material You Expressive (`Roboto Flex`, `Climate Crisis` e `Material Symbols`), tema claro em Português (`pt-BR`) com suporte a `prefers-reduced-motion`
 - **Backend & Infra:** Firebase Hosting, Authentication (Google), Cloud Firestore (Standard), Cloud Storage (incluindo catálogos JSON com backup automático), Cloud Functions v2 (Node 22 + Express modular + TypeScript), Resend e Google Cloud Vertex AI (ADC)
 - **Documentos, 3D & QR:** `pdf-lib`, `qrcode`, `html5-qrcode`, `three`

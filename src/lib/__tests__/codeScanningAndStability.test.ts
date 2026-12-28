@@ -42,7 +42,13 @@ import {
 } from '../../../functions/src/securityHelpers';
 import { injectSeoIntoHtml, renderSeoHeadTags } from '../../../functions/src/seo';
 import { resolveInlineProductImagesFromStorage } from '../../../functions/src/shopRoutes';
-import { createStripeWebhookHandler } from '../../../functions/src/stripeWebhookRoutes';
+import { hydrateLigasWithFallbackLogos } from '../storageCatalog';
+import { createSocialPreviewHandler } from '../../../functions/src/socialPreview';
+import {
+  createStripeWebhookHandler,
+  extractInvoiceSubscriptionId,
+  extractSubscriptionPeriodEnd,
+} from '../../../functions/src/stripeWebhookRoutes';
 
 function installTrackedWebStorage() {
   const localMap = new Map<string, string>();
@@ -564,5 +570,87 @@ describe('Hardening CodeQL, Prevenção de SSRF/XSS, CSPRNG e Estabilidade Trans
       expect(await dupResp.json()).toEqual({ received: true, duplicate: true });
       expect(setSpy).not.toHaveBeenCalled();
     });
+  });
+
+  it('extrai período de assinatura e ID de fatura Stripe em formatos Basil+ (v23) e legado', () => {
+    expect(
+      extractSubscriptionPeriodEnd({
+        items: { data: [{ current_period_end: 1800000000 }, { current_period_end: 1850000000 }] },
+      } as never),
+    ).toBe(1850000000);
+    expect(
+      extractSubscriptionPeriodEnd({
+        items: { data: [] },
+        current_period_end: 1790000000,
+      } as never),
+    ).toBe(1790000000);
+    expect(extractSubscriptionPeriodEnd(null)).toBeNull();
+
+    expect(
+      extractInvoiceSubscriptionId({
+        parent: { subscription_details: { subscription: 'sub_basil_123' } },
+      } as never),
+    ).toBe('sub_basil_123');
+    expect(
+      extractInvoiceSubscriptionId({
+        parent: { subscription_details: { subscription: { id: 'sub_basil_obj' } } },
+      } as never),
+    ).toBe('sub_basil_obj');
+    expect(
+      extractInvoiceSubscriptionId({
+        subscription: 'sub_legacy_456',
+      } as never),
+    ).toBe('sub_legacy_456');
+    expect(extractInvoiceSubscriptionId(null)).toBeNull();
+  });
+
+  it('restaura molduras M3 variadas nas ligas quando catálogo vem todo como squircle e carrega SPA no socialPreview via raiz /', async () => {
+    const collapsed = hydrateLigasWithFallbackLogos([
+      { id: 'lasco', acronym: 'LASCO', name: 'Liga A', area: 'Clínica', instagramHandle: '@a', instagramUrl: 'https://instagram.com/a', shape: 'squircle' },
+      { id: 'lageh', acronym: 'LAGEH', name: 'Liga B', area: 'Clínica', instagramHandle: '@b', instagramUrl: 'https://instagram.com/b', shape: 'squircle' },
+      { id: 'lion', acronym: 'LION', name: 'Liga C', area: 'Clínica', instagramHandle: '@c', instagramUrl: 'https://instagram.com/c', shape: 'squircle' },
+    ]);
+    const distinctShapes = new Set(collapsed.map((l) => l.shape));
+    expect(distinctShapes.size).toBeGreaterThan(1);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === 'https://camblu.org/') {
+        return new Response(
+          '<!doctype html><html><head><title>CAMBLU</title></head><body><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>',
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        );
+      }
+      throw new TypeError('Unexpected redirect on /index.html');
+    });
+
+    try {
+      const handler = createSocialPreviewHandler({
+        db: {} as never,
+        resolveSiteOrigin: () => 'https://camblu.org',
+      });
+      let statusCode = 0;
+      let htmlBody = '';
+      await handler(
+        { path: '/ligas', headers: { host: 'camblu.org' } },
+        {
+          set: () => undefined,
+          status: (code: number) => {
+            statusCode = code;
+            return {
+              send: (body: string) => {
+                htmlBody = body;
+              },
+            };
+          },
+        },
+      );
+      expect(statusCode).toBe(200);
+      expect(htmlBody).toContain('<div id="root"></div>');
+      expect(htmlBody).toContain('/assets/index.js');
+      expect(htmlBody).toContain('Ligas Acadêmicas');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

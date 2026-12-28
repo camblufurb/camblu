@@ -204,7 +204,7 @@ export function createCheckoutAndTicketsRouter(deps: {
       const stripe = getStripeClient();
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
-        payment_method_types: paymentMethod === 'stripe_pix' ? ['pix', 'card'] : ['card', 'pix'],
+        allowed_payment_method_types: paymentMethod === 'stripe_pix' ? ['pix', 'card'] : ['card', 'pix'],
         customer_email: userData.email || decoded.email,
         line_items: [
           {
@@ -422,7 +422,7 @@ export function createCheckoutAndTicketsRouter(deps: {
       const stripe = getStripeClient();
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
-        payment_method_types: paymentMethod === 'stripe_pix' ? ['pix', 'card'] : ['card', 'pix'],
+        allowed_payment_method_types: paymentMethod === 'stripe_pix' ? ['pix', 'card'] : ['card', 'pix'],
         customer_email: userData.email || decoded.email,
         line_items: [
           {
@@ -510,7 +510,7 @@ export function createCheckoutAndTicketsRouter(deps: {
 
       const session = await stripe.checkout.sessions.create({
         mode: isMonthly ? 'subscription' : 'payment',
-        payment_method_types: isMonthly ? ['card'] : ['card', 'pix'],
+        allowed_payment_method_types: isMonthly ? ['card'] : ['card', 'pix'],
         customer_email: decoded.email,
         line_items: [
           {

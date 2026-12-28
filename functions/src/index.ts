@@ -223,6 +223,14 @@ app.use((req, res, next) => {
   jsonSmall(req, res, next);
 });
 
+// Express 5 deixa req.body como undefined quando não há payload JSON; garante objeto vazio seguro para handlers
+app.use((req, _res, next) => {
+  if (req.body === undefined && req.path !== '/api/stripe/webhook') {
+    req.body = {};
+  }
+  next();
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'camblu-api' });
 });

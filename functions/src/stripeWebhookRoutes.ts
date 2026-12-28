@@ -18,6 +18,43 @@ export function extractSubscriptionId(sub: string | Stripe.Subscription | null |
 }
 
 /**
+ * Extrai o timestamp UNIX (segundos) de `current_period_end` de uma assinatura Stripe,
+ * compatível tanto com o esquema Basil+ (SDK v18–v23: `items.data[].current_period_end`)
+ * quanto com payloads legados (`subscription.current_period_end`).
+ */
+export function extractSubscriptionPeriodEnd(
+  sub: (Stripe.Subscription & { current_period_end?: number | null }) | null | undefined,
+): number | null {
+  if (!sub) return null;
+  const itemEnds = (sub.items?.data ?? [])
+    .map((item) => item?.current_period_end)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  if (itemEnds.length > 0) {
+    return Math.max(...itemEnds);
+  }
+  const legacyEnd = sub.current_period_end;
+  return typeof legacyEnd === 'number' && Number.isFinite(legacyEnd) && legacyEnd > 0 ? legacyEnd : null;
+}
+
+/**
+ * Extrai o ID da assinatura vinculada a uma fatura Stripe (`Stripe.Invoice`),
+ * compatível tanto com o esquema Basil+ (`parent.subscription_details.subscription`)
+ * quanto com o campo legado (`invoice.subscription`).
+ */
+export function extractInvoiceSubscriptionId(
+  invoice:
+    | (Stripe.Invoice & { subscription?: string | Stripe.Subscription | null })
+    | null
+    | undefined,
+): string | null {
+  if (!invoice) return null;
+  const parentSub = invoice.parent?.subscription_details?.subscription;
+  const fromParent = extractSubscriptionId(parentSub as string | Stripe.Subscription | null | undefined);
+  if (fromParent) return fromParent;
+  return extractSubscriptionId(invoice.subscription);
+}
+
+/**
  * Calcula a data de expiração (ISO 8601) do ciclo do Clube usando o fim do período do Stripe
  * ou, na ausência deste, avançando 1 ou 6 meses sem estouro de dia do mês.
  */
@@ -363,7 +400,7 @@ export function createStripeWebhookHandler(deps: StripeWebhookDeps): RequestHand
           if (newSubId) {
             try {
               const subObj = await getStripeClient().subscriptions.retrieve(newSubId);
-              stripePeriodEndSec = subObj.current_period_end;
+              stripePeriodEndSec = extractSubscriptionPeriodEnd(subObj);
             } catch {
               // fallback para addMonthsClamped
             }
@@ -437,7 +474,7 @@ export function createStripeWebhookHandler(deps: StripeWebhookDeps): RequestHand
 
       if (event.type === 'invoice.paid' || event.type === 'invoice.payment_succeeded') {
         const invoice = event.data.object as Stripe.Invoice;
-        const subId = extractSubscriptionId(invoice.subscription);
+        const subId = extractInvoiceSubscriptionId(invoice);
         if (subId) {
           const snap = await db
             .collection('users')
@@ -448,10 +485,11 @@ export function createStripeWebhookHandler(deps: StripeWebhookDeps): RequestHand
             const userDoc = snap.docs[0];
             const uData = userDoc.data();
             const linePeriodEnd = invoice.lines?.data?.[0]?.period?.end;
-            let periodEndSec = typeof linePeriodEnd === 'number' ? linePeriodEnd : undefined;
+            let periodEndSec: number | null | undefined =
+              typeof linePeriodEnd === 'number' ? linePeriodEnd : undefined;
             if (!periodEndSec) {
               const subObj = await getStripeClient().subscriptions.retrieve(subId).catch(() => null);
-              periodEndSec = subObj?.current_period_end;
+              periodEndSec = extractSubscriptionPeriodEnd(subObj);
             }
             const nextValidUntil = resolveMembershipPeriodEndIso(
               periodEndSec,
@@ -469,7 +507,7 @@ export function createStripeWebhookHandler(deps: StripeWebhookDeps): RequestHand
 
       if (event.type === 'invoice.payment_failed') {
         const invoice = event.data.object as Stripe.Invoice;
-        const subId = extractSubscriptionId(invoice.subscription);
+        const subId = extractInvoiceSubscriptionId(invoice);
         if (subId) {
           const snap = await db
             .collection('users')

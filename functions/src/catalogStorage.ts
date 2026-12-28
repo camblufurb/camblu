@@ -140,7 +140,27 @@ function sanitizeLigaInput(raw: Record<string, unknown>, existing?: LigaCatalogI
   const incomingLogo = sanitizeOptionalUrl(raw.logoUrl, 1500);
   const logoUrl = incomingLogo || existing?.logoUrl;
 
-  const shape = sanitizeText(raw.shape, 32) || existing?.shape || 'squircle';
+  const fallbackShapes = [
+    'squircle',
+    'clover4',
+    'arch',
+    'flower',
+    'clover8',
+    'gem',
+    'pill',
+    'sunny',
+    'circle',
+    'cookie-9',
+    'soft-burst',
+    'puffy',
+    'very-sunny',
+    'cookie-4',
+  ] as const;
+  let idHash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    idHash = (idHash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  const shape = sanitizeText(raw.shape, 32) || existing?.shape || fallbackShapes[idHash % fallbackShapes.length];
   const description = sanitizeText(raw.description, 600) || existing?.description;
 
   return {

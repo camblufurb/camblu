@@ -3,6 +3,7 @@ import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured, storage } from './f
 import { logWarn } from './logger';
 import { LIGAS_SEED } from '../data/ligas';
 import { GESTOES_SEED } from '../data/gestoes';
+import { M3_SHAPE_ROTATION } from '../components/ExpressiveShapeFrame';
 import { sortGestaoTermsDesc } from './gestoes';
 import type { GestaoTerm, LigaAcademica } from '../types/domain';
 
@@ -19,17 +20,32 @@ interface CatalogEnvelope<T> {
 }
 
 const SEED_LOGO_BY_ID = new Map(LIGAS_SEED.map((l) => [l.id, l.logoUrl]));
+const SEED_SHAPE_BY_ID = new Map(LIGAS_SEED.map((l) => [l.id, l.shape]));
 
 /**
- * Garante que todas as ligas possuam fallback de logo local caso algum registro legado venha sem `logoUrl`.
+ * Garante que todas as ligas possuam fallback de logo local e moldura M3 Expressive variada
+ * caso registros legados do Firestore/Storage venham sem `logoUrl`, sem `shape` ou todos colapsados em `squircle`.
  */
 export function hydrateLigasWithFallbackLogos(items: LigaAcademica[]): LigaAcademica[] {
-  return items
-    .map((liga) => {
+  const uniqueShapes = new Set(items.map((l) => (l.shape || '').trim()).filter(Boolean));
+  const collapsedToDefaultShape =
+    items.length > 1 && (uniqueShapes.size === 0 || (uniqueShapes.size === 1 && uniqueShapes.has('squircle')));
+
+  return [...items]
+    .sort((a, b) => a.acronym.localeCompare(b.acronym, 'pt-BR'))
+    .map((liga, idx) => {
       const logo = (liga.logoUrl || '').trim() || SEED_LOGO_BY_ID.get(liga.id);
-      return logo ? { ...liga, logoUrl: logo } : liga;
-    })
-    .sort((a, b) => a.acronym.localeCompare(b.acronym, 'pt-BR'));
+      const rawShape = (liga.shape || '').trim();
+      const resolvedShape =
+        !rawShape || collapsedToDefaultShape
+          ? SEED_SHAPE_BY_ID.get(liga.id) || M3_SHAPE_ROTATION[idx % M3_SHAPE_ROTATION.length]
+          : liga.shape;
+      return {
+        ...liga,
+        ...(logo ? { logoUrl: logo } : {}),
+        shape: resolvedShape,
+      };
+    });
 }
 
 async function fetchStorageCatalogJson<T>(storagePath: string): Promise<T[] | null> {

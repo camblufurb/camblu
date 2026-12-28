@@ -37,13 +37,27 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
-          pdf: ['pdf-lib', 'qrcode'],
-          three: ['three'],
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules\/(react|react-dom|react-router|react-router-dom)\//,
+            },
+            {
+              name: 'firebase',
+              test: /node_modules\/(firebase|@firebase)\//,
+            },
+            {
+              name: 'pdf',
+              test: /node_modules\/(pdf-lib|qrcode)\//,
+            },
+            {
+              name: 'three',
+              test: /node_modules\/three\//,
+            },
+          ],
         },
       },
     },

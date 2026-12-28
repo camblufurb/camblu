@@ -16,24 +16,29 @@ async function getCachedIndexHtml(siteOrigin: string): Promise<string> {
   if (cached && Date.now() - cached.fetchedAt < INDEX_HTML_CACHE_TTL_MS && cached.html) {
     return cached.html;
   }
-  try {
-    const upstream = await fetch(`${siteOrigin}/index.html`, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (upstream.ok) {
-      const html = await upstream.text();
-      if (html && html.length <= 2_000_000) {
-        indexHtmlCache.set(siteOrigin, { html, fetchedAt: Date.now() });
-        return html;
+  // Com `cleanUrls: true` no Firebase Hosting, `/index.html` retorna 301 para `/`.
+  // Buscar `${siteOrigin}/` diretamente obtém o `dist/index.html` estático com 200 OK e sem redirecionamentos.
+  const candidates = [`${siteOrigin}/`, `${siteOrigin}/index.html`];
+  for (const url of candidates) {
+    try {
+      const upstream = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (upstream.ok) {
+        const html = await upstream.text();
+        if (html && html.length <= 2_000_000 && html.includes('<div id="root">')) {
+          indexHtmlCache.set(siteOrigin, { html, fetchedAt: Date.now() });
+          return html;
+        }
       }
+    } catch (err) {
+      console.warn('[CAMBLU-API] Falha ao buscar shell HTML para OpenGraph/SEO', {
+        origin: 'functions -> handleSocialPreviewRequest -> fetch',
+        url,
+        message: (err as Error)?.message,
+      });
     }
-  } catch (err) {
-    console.warn('[CAMBLU-API] Falha ao buscar index.html para OpenGraph/SEO', {
-      origin: 'functions -> handleSocialPreviewRequest -> fetch',
-      siteOrigin,
-      message: (err as Error)?.message,
-    });
   }
   return cached?.html || '';
 }
