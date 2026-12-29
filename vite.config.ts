@@ -32,6 +32,9 @@ function localGoogleCalendarApiPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localGoogleCalendarApiPlugin()],
+  optimizeDeps: {
+    exclude: ['@jsquash/webp', '@jsquash/jpeg', '@jsquash/oxipng'],
+  },
   server: {
     allowedHosts: ['.trycloudflare.com'],
   },

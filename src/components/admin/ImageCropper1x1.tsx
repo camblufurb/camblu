@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
+import { encodeCanvasWithSquoosh } from '../../lib/squooshCodec';
 
 interface ImageCropper1x1Props {
   onCropped: (dataUrl: string) => void;
@@ -13,9 +14,12 @@ export function ImageCropper1x1({ onCropped, outputSize = 480 }: ImageCropper1x1
   const [offsetX, setOffsetX] = useState(0);
   const [offsetY, setOffsetY] = useState(0);
   const [applied, setApplied] = useState(false);
+  const [sizeInfo, setSizeInfo] = useState<string>('');
   const imgRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onCroppedRef = useRef(onCropped);
+  const encodeSeqRef = useRef(0);
+  const encodeTimerRef = useRef<number | null>(null);
   onCroppedRef.current = onCropped;
 
   const handleFile = (file: File | undefined) => {
@@ -52,6 +56,30 @@ export function ImageCropper1x1({ onCropped, outputSize = 480 }: ImageCropper1x1
     return canvas.toDataURL('image/jpeg', 0.82);
   };
 
+  useEffect(() => {
+    return () => {
+      if (encodeTimerRef.current !== null) {
+        window.clearTimeout(encodeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleSquooshEncode = () => {
+    if (encodeTimerRef.current !== null) {
+      window.clearTimeout(encodeTimerRef.current);
+    }
+    const seq = ++encodeSeqRef.current;
+    encodeTimerRef.current = window.setTimeout(async () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const encoded = await encodeCanvasWithSquoosh(canvas, { format: 'webp', quality: 80 });
+      if (seq !== encodeSeqRef.current || !encoded) return;
+      onCroppedRef.current(encoded.dataUrl);
+      setApplied(true);
+      setSizeInfo(`WebP · ${Math.max(1, Math.round(encoded.byteLength / 1024))} KB`);
+    }, 180);
+  };
+
   const drawCrop = () => {
     const canvas = canvasRef.current;
     const img = imgRef.current;
@@ -77,6 +105,7 @@ export function ImageCropper1x1({ onCropped, outputSize = 480 }: ImageCropper1x1
       onCroppedRef.current(dataUrl);
       setApplied(true);
     }
+    scheduleSquooshEncode();
   };
 
   useEffect(() => {
@@ -156,7 +185,7 @@ export function ImageCropper1x1({ onCropped, outputSize = 480 }: ImageCropper1x1
             </button>
             {applied && (
               <span className="m3-label-small" style={{ color: 'var(--md-sys-color-primary)' }}>
-                Recorte aplicado automaticamente
+                Recorte aplicado automaticamente{sizeInfo ? ` (${sizeInfo})` : ''}
               </span>
             )}
           </div>

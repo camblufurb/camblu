@@ -1,6 +1,7 @@
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { isFirebaseConfigured, storage } from './firebase';
 import { cryptoRandomToken } from './cryptoRandom';
+import { optimizeImageFileWithSquoosh } from './squooshCodec';
 
 export function dataUrlToBlob(dataUrl: string): Blob {
   const [header, base64] = dataUrl.split(',');
@@ -109,13 +110,23 @@ export async function uploadPublicImageFile(
   if (!file.size || file.size > MAX_PUBLIC_IMAGE_BYTES) {
     throw new Error('A imagem deve ter no máximo 10 MB.');
   }
-  const dataUrl = await readFileAsDataUrlRaw(file);
-  const dimensions = await new Promise<{ width: number; height: number }>((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth || 0, height: img.naturalHeight || 0 });
-    img.onerror = () => resolve({ width: 0, height: 0 });
-    img.src = dataUrl;
+  const optimized = await optimizeImageFileWithSquoosh(file, {
+    maxEdge: 1920,
+    quality: 82,
+    pngLevel: 2,
   });
+
+  const dataUrl = !isFirebaseConfigured || !storage ? await readFileAsDataUrlRaw(optimized.file) : '';
+  let dimensions = { width: optimized.width, height: optimized.height };
+  if (!dimensions.width || !dimensions.height) {
+    const fallbackUrl = dataUrl || (await readFileAsDataUrlRaw(optimized.file));
+    dimensions = await new Promise<{ width: number; height: number }>((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ width: img.naturalWidth || 0, height: img.naturalHeight || 0 });
+      img.onerror = () => resolve({ width: 0, height: 0 });
+      img.src = fallbackUrl;
+    });
+  }
 
   if (!isFirebaseConfigured || !storage) {
     return { url: dataUrl, ...dimensions };
@@ -124,17 +135,21 @@ export async function uploadPublicImageFile(
   const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '') || 'uploads';
   const safeKey = keyPrefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'item';
   const ext =
-    file.type === 'image/png'
+    optimized.mimeType === 'image/png'
       ? 'png'
-      : file.type === 'image/webp'
+      : optimized.mimeType === 'image/webp'
         ? 'webp'
-        : file.name.toLowerCase().endsWith('.png')
-          ? 'png'
-          : 'jpg';
+        : optimized.mimeType === 'image/gif'
+          ? 'gif'
+          : optimized.mimeType === 'image/avif'
+            ? 'avif'
+            : optimized.file.name.toLowerCase().endsWith('.png')
+              ? 'png'
+              : 'jpg';
   const path = `public/${safeFolder}/${safeKey}/${Date.now()}-${cryptoRandomToken(5)}.${ext}`;
   const fileRef = storageRef(storage, path);
-  await uploadBytes(fileRef, file, {
-    contentType: file.type || 'image/jpeg',
+  await uploadBytes(fileRef, optimized.file, {
+    contentType: optimized.mimeType || 'image/jpeg',
     cacheControl: 'public, max-age=31536000',
   });
   const url = await getDownloadURL(fileRef);

@@ -1,5 +1,6 @@
 import { API_BASE_URL, getAuthHeaders, isFirebaseConfigured } from './firebase';
 import { persistPublicImageDataUrl, uploadPrivateAiRefDataUrl } from './storageUpload';
+import { encodeCanvasWithSquoosh } from './squooshCodec';
 
 export type ProductAiShotType = 'furb_individual' | 'furb_group' | 'studio_gradient';
 
@@ -401,7 +402,8 @@ export async function compressImageToInlinePayload(
   }
   const avgLuminance = samples > 0 ? lumSum / samples : 0.4;
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+  const squooshEncoded = await encodeCanvasWithSquoosh(canvas, { format: 'jpeg', quality: 82 });
+  const dataUrl = squooshEncoded?.dataUrl || canvas.toDataURL('image/jpeg', 0.84);
   const base64 = dataUrl.split(',')[1] || '';
 
   return {
