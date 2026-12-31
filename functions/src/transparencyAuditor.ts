@@ -6,7 +6,7 @@ import {
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
 export const AUDIT_FLASH_LITE_MODEL = 'gemini-flash-lite-latest';
-export const FIXER_FLASH_MODEL = 'gemini-flash-latest';
+export const FIXER_FLASH_MODEL = 'gemini-helium';
 
 export interface MonthCalculationSnapshot {
   totalInCents: number;
@@ -76,6 +76,7 @@ async function callGeminiStructuredJson<T>(params: {
   prompt: string;
   schema: Record<string, unknown>;
   temperature?: number;
+  thinkingLevel?: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
   fetchImpl?: typeof fetch;
 }): Promise<{ data: T; resolvedModel: string }> {
   const {
@@ -84,8 +85,19 @@ async function callGeminiStructuredJson<T>(params: {
     prompt,
     schema,
     temperature = 0,
+    thinkingLevel,
     fetchImpl = fetch,
   } = params;
+
+  const generationConfig: Record<string, unknown> = {
+    temperature,
+    maxOutputTokens: 8192,
+    responseMimeType: 'application/json',
+    responseSchema: schema,
+  };
+  if (thinkingLevel) {
+    generationConfig.thinkingConfig = { thinkingLevel };
+  }
 
   const { payload, resolvedModel } = await callGeminiGenerateContent({
     model,
@@ -93,12 +105,7 @@ async function callGeminiStructuredJson<T>(params: {
     fetchImpl,
     body: {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature,
-        maxOutputTokens: 8192,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      },
+      generationConfig,
     },
   });
 
@@ -340,6 +347,7 @@ export async function proposeMonthFixWithFlashLatest(
     prompt,
     schema,
     temperature: 0.1,
+    thinkingLevel: 'MEDIUM',
     fetchImpl,
   });
 

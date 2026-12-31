@@ -20,8 +20,8 @@ describe('geminiClient (Vertex AI Postpaid ADC + fallback)', () => {
       'gemini-2.5-flash-lite',
       'gemini-2.5-flash',
     ]);
-    expect(resolveVertexModelCandidates('gemini-flash-latest')).toEqual([
-      'gemini-flash-latest',
+    expect(resolveVertexModelCandidates('gemini-helium')).toEqual([
+      'gemini-helium',
       'gemini-3-flash-preview',
       'gemini-3-flash',
       'gemini-3.5-flash',

@@ -61,11 +61,13 @@ describe('transparencyAuditor (flash-lite -> flash escalation)', () => {
     expect(result.proposal).toBeNull();
   });
 
-  it('escalates to gemini-flash-latest when Stage 1 detects a calculation mismatch and produces an approval proposal', async () => {
+  it('escalates to gemini-helium when Stage 1 detects a calculation mismatch and produces an approval proposal', async () => {
     const urls: string[] = [];
-    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       urls.push(url);
+      bodies.push(init?.body ? JSON.parse(String(init.body)) : {});
 
       if (urls.length === 1) {
         return new Response(
@@ -169,6 +171,9 @@ describe('transparencyAuditor (flash-lite -> flash escalation)', () => {
     expect(urls).toHaveLength(2);
     expect(urls[0]).toContain(`${AUDIT_FLASH_LITE_MODEL}:generateContent`);
     expect(urls[1]).toContain(`${FIXER_FLASH_MODEL}:generateContent`);
+    expect((bodies[1].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+      thinkingLevel: 'MEDIUM',
+    });
     expect(result.status).toBe('discrepancy_found');
     expect(result.fixerModel).toBe(FIXER_FLASH_MODEL);
     expect(result.proposal?.proposedTotals).toEqual({

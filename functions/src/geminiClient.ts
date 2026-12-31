@@ -80,9 +80,9 @@ export function resolveVertexModelCandidates(requestedModel: string): string[] {
       'gemini-2.5-flash',
     ];
   }
-  if (requestedModel === 'gemini-flash-latest') {
+  if (requestedModel === 'gemini-helium') {
     return [
-      'gemini-flash-latest',
+      'gemini-helium',
       'gemini-3-flash-preview',
       'gemini-3-flash',
       'gemini-3.5-flash',
