@@ -6,7 +6,7 @@ import {
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 import { AI_MODELS, AI_THINKING_LEVELS, type GeminiThinkingLevel } from './aiModels.js';
 
-export const AUDIT_FLASH_LITE_MODEL = AI_MODELS.flashLite;
+export const AUDIT_FLASH_LITE_MODEL = AI_MODELS.flashLiteStable;
 export const FIXER_FLASH_MODEL = AI_MODELS.flash;
 
 export interface MonthCalculationSnapshot {
@@ -258,7 +258,7 @@ export async function proposeMonthFixWithFlashLatest(
 
   const prompt = [
     'Você é o engenheiro financeiro sênior responsável pela Transparência do CAMBLU (Medicina FURB).',
-    `A auditoria inicial (gemini-flash-lite-latest) identificou divergências na aba "${input.monthSheet}":`,
+    `A auditoria inicial (${AUDIT_FLASH_LITE_MODEL}) identificou divergências na aba "${input.monthSheet}":`,
     `Resumo da auditoria: ${audit.summary}`,
     `Divergências detectadas: ${JSON.stringify(audit.discrepancies)}`,
     '',

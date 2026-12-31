@@ -11,6 +11,7 @@ export interface AiModelsConfig {
   };
   thinkingLevels: {
     flash: GeminiThinkingLevel;
+    flashLow: GeminiThinkingLevel;
   };
   aliases: Record<string, keyof AiModelsConfig['models']>;
   fallbacks: Record<string, string[]>;

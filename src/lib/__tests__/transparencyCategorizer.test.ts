@@ -61,9 +61,12 @@ describe('transparencyCategorizer (gemini-flash-lite-latest)', () => {
     const result = await categorizeTransparencyEntriesWithGemini(entries, 'test-secret-key', mockFetch, 2);
 
     expect(calls).toHaveLength(2);
-    expect(calls[0].url).toContain('gemini-flash-lite-latest:generateContent');
+    expect(calls[0].url).toContain('gemini-helium:generateContent');
+    expect(JSON.parse(calls[0].body).generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: 'LOW',
+    });
     expect(calls[1].body).toContain('Lojinha & Produtos');
-    expect(result.model).toBe('gemini-flash-lite-latest');
+    expect(result.model).toBe('gemini-helium');
     expect(result.assignments).toEqual({
       e1: 'Lojinha & Produtos',
       e2: 'Lojinha & Produtos',

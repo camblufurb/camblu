@@ -1,8 +1,8 @@
-import { AI_MODELS } from './aiModels.js';
+import { AI_MODELS, AI_THINKING_LEVELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 import type { InlineImagePayload } from './productImageGenerator.js';
 
-export const GEMINI_DESCRIPTION_MODEL = AI_MODELS.flashLite;
+export const GEMINI_DESCRIPTION_MODEL = AI_MODELS.flash;
 
 export interface ProductDescriptionInput {
   name: string;
@@ -51,6 +51,9 @@ export async function generateProductDescriptionWithFlashLite(
     input.currentDescription?.trim()
       ? `Rascunho atual (melhore e deixe mais atrativo sem perder fatos): ${input.currentDescription.trim()}`
       : '',
+    parts.length > 0
+      ? 'Use a(s) imagem(ns) de referência anexada(s) do produto para descrever com fidelidade detalhes visuais reais (cores, corte/modelagem, estampa, bordado, acabamento). Não invente características não visíveis ou não informadas.'
+      : '',
     'Regras obrigatórias:',
     '- Escreva em 2 a 4 frases corridas e diretas (máximo ~380 caracteres), prontas para o card/página de compra.',
     '- Destaque conforto, acabamento, identidade acadêmica Medicina FURB / CAMBLU e praticidade no dia a dia universitário.',
@@ -67,7 +70,8 @@ export async function generateProductDescriptionWithFlashLite(
       contents: [{ role: 'user', parts }],
       generationConfig: {
         temperature: 0.55,
-        maxOutputTokens: 320,
+        maxOutputTokens: 640,
+        thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
       },
     },
   });

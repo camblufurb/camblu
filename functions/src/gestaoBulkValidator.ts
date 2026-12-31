@@ -1,8 +1,8 @@
-import { AI_MODELS } from './aiModels.js';
+import { AI_MODELS, AI_THINKING_LEVELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 import { digitsOnlyServer, isValidCpfServer, isValidEmailStrict } from './securityHelpers.js';
 
-export const GEMINI_BULK_VALIDATOR_MODEL = AI_MODELS.flashLiteStable;
+export const GEMINI_BULK_VALIDATOR_MODEL = AI_MODELS.flash;
 
 export interface BulkGestaoMemberDraft {
   name: string;
@@ -189,6 +189,7 @@ export async function validateBulkGestaoExtractionWithAi(params: {
       generationConfig: {
         temperature: 0.1,
         maxOutputTokens: 4096,
+        thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
         responseMimeType: 'application/json',
       },
     },

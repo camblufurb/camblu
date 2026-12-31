@@ -6,7 +6,8 @@
     "image": "gemini-nano-banana-3"
   },
   "thinkingLevels": {
-    "flash": "MEDIUM"
+    "flash": "MEDIUM",
+    "flashLow": "LOW"
   },
   "aliases": {
     "flash": "flash",

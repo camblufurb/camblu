@@ -117,8 +117,11 @@ describe('Editor de Atas, Chamadas, Formatação Institucional & PDF ABNT', () =
       fetchImpl: mockFetch,
     });
 
-    expect(GEMINI_MINUTES_MODEL).toBe('gemini-3.5-flash-lite');
-    expect(requestedUrls[0]).toContain('gemini-3.5-flash-lite:generateContent');
+    expect(GEMINI_MINUTES_MODEL).toBe('gemini-helium');
+    expect(requestedUrls[0]).toContain('gemini-helium:generateContent');
+    expect(JSON.parse(requestedBodies[0]).generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: 'LOW',
+    });
     expect(requestedBodies[0]).toContain('linguagem simples, direta e objetiva');
     expect(requestedBodies[0]).toContain('sem uso excessivo da norma culta');
     expect(requestedBodies[0]).toContain('CONTEXTO ESTRUTURAL DO DOCUMENTO');

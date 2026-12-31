@@ -418,6 +418,17 @@ export function AdminShopProductsPage() {
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean);
+      const fallbackImageUrls = Array.from(
+        new Set(
+          [
+            ...aiRefUrls,
+            coverUrl,
+            ...Object.values(imageBlocks).flat(),
+          ]
+            .map((url) => url.trim())
+            .filter(Boolean),
+        ),
+      );
       const res = await requestProductDescriptionWithGemini({
         name: prodName.trim(),
         category: effectiveCategory || 'Camisetas',
@@ -427,7 +438,7 @@ export function AdminShopProductsPage() {
         productImages: aiRefAssets.length
           ? aiRefAssets.slice(0, 4).map((a) => ({ mimeType: a.mimeType, data: a.data }))
           : undefined,
-        productImageUrls: aiRefUrls.length ? aiRefUrls.slice(0, 4) : undefined,
+        productImageUrls: fallbackImageUrls.length ? fallbackImageUrls.slice(0, 4) : undefined,
       });
       setProdDesc(res.description);
       notify('Descrição gerada com IA!');

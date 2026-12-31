@@ -1,7 +1,7 @@
-import { AI_MODELS } from './aiModels.js';
+import { AI_MODELS, AI_THINKING_LEVELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_CLUB_COMPARISON_MODEL = AI_MODELS.flashLite;
+export const GEMINI_CLUB_COMPARISON_MODEL = AI_MODELS.flash;
 
 export interface ComparisonRowInput {
   feature: string;
@@ -127,6 +127,7 @@ export async function verifyClubComparisonWithGemini(params: {
       generationConfig: {
         temperature: 0.15,
         maxOutputTokens: 2048,
+        thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
         responseMimeType: 'application/json',
       },
     },

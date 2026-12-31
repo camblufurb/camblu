@@ -1,7 +1,7 @@
-import { AI_MODELS } from './aiModels.js';
+import { AI_MODELS, AI_THINKING_LEVELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_CATEGORIZER_MODEL = AI_MODELS.flashLite;
+export const GEMINI_CATEGORIZER_MODEL = AI_MODELS.flash;
 
 const DEFAULT_BATCH_SIZE = 150;
 const MAX_CATEGORY_LENGTH = 36;
@@ -191,6 +191,7 @@ export async function categorizeTransparencyEntriesWithGemini(
         generationConfig: {
           temperature: 0.1,
           maxOutputTokens: 8192,
+          thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
           responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
@@ -223,7 +224,7 @@ export async function categorizeTransparencyEntriesWithGemini(
       .join('')
       .trim();
     if (!rawText) {
-      throw new Error('Resposta vazia do modelo gemini-flash-lite-latest.');
+      throw new Error(`Resposta vazia do modelo ${resolvedModel}.`);
     }
 
     const parsed = parseGeminiJsonPayload(rawText);

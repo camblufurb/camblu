@@ -76,10 +76,12 @@ describe('Atualização em massa da gestão e validação via gemini-3.5-flash-l
     expect(validated[2].cpfValid).toBe(true);
   });
 
-  it('valida e refina extração usando gemini-3.5-flash-lite no backend', async () => {
+  it('valida e refina extração usando gemini-helium (LOW) no backend', async () => {
     const requestedUrls: string[] = [];
-    const mockFetch = vi.fn(async (url: string | URL | Request) => {
+    const requestedBodies: string[] = [];
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       requestedUrls.push(String(url));
+      requestedBodies.push(String(init?.body || '{}'));
       return new Response(
         JSON.stringify({
           candidates: [
@@ -128,8 +130,11 @@ describe('Atualização em massa da gestão e validação via gemini-3.5-flash-l
       fetchImpl: mockFetch,
     });
 
-    expect(GEMINI_BULK_VALIDATOR_MODEL).toBe('gemini-3.5-flash-lite');
-    expect(requestedUrls[0]).toContain('gemini-3.5-flash-lite:generateContent');
+    expect(GEMINI_BULK_VALIDATOR_MODEL).toBe('gemini-helium');
+    expect(requestedUrls[0]).toContain('gemini-helium:generateContent');
+    expect(JSON.parse(requestedBodies[0]).generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: 'LOW',
+    });
     expect(result.usedAi).toBe(true);
     expect(result.entries).toHaveLength(2);
     expect(result.entries[0].action).toBe('update');

@@ -1,7 +1,7 @@
-import { AI_MODELS } from './aiModels.js';
+import { AI_MODELS, AI_THINKING_LEVELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_MINUTES_MODEL = AI_MODELS.flashLiteStable;
+export const GEMINI_MINUTES_MODEL = AI_MODELS.flash;
 
 export interface AgendaFormatItemInput {
   id: string;
@@ -123,6 +123,7 @@ export async function formatAgendasWithFlashLite(
         generationConfig: {
           temperature: 0.3,
           maxOutputTokens: 1024,
+          thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
         },
       },
     });
@@ -177,6 +178,7 @@ export async function formatAgendasWithFlashLite(
       generationConfig: {
         temperature: 0.25,
         maxOutputTokens: 4096,
+        thinkingConfig: { thinkingLevel: AI_THINKING_LEVELS.flashLow },
         responseMimeType: 'application/json',
       },
     },
