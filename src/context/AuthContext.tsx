@@ -9,7 +9,7 @@ import { readEphemeralValue, removeEphemeralValue, writeEphemeralValue } from '.
 import { logError, logInfo, logWarn } from '../lib/logger';
 import { stripUndefinedDeep } from '../lib/objectUtils';
 import { resolveSemesterWindow } from '../lib/memberCard';
-import { addMonthsClamped, digitsOnly } from '../lib/validators';
+import { addMonthsClamped, digitsOnly, isValidCpf } from '../lib/validators';
 import type { MembershipCycle, MembershipTier, TShirtSize, UserAffiliation, UserProfile } from '../types/domain';
 
 const DEMO_USER_STORAGE = 'camblu.demo.user';
@@ -54,7 +54,11 @@ interface AuthContextValue {
   isDemoMode: boolean;
   signInWithGoogle: (demoRole?: 'student' | 'admin') => Promise<void>;
   signOut: () => Promise<void>;
-  saveProfile: (input: ProfileInput) => Promise<{ claimedCertificatesCount?: number }>;
+  saveProfile: (input: ProfileInput) => Promise<{
+    claimedCertificatesCount?: number;
+    profileCompleted?: boolean;
+    missingFields?: string[];
+  }>;
   uploadEnrollmentSummaryPdf: (file: File) => Promise<EnrollmentUploadResult>;
   verifyEnrollmentSummary: () => Promise<EnrollmentVerifyResult>;
   removeEnrollmentSummaryPdf: () => Promise<void>;
@@ -482,14 +486,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
   }, []);
 
-  const saveProfile = async (input: ProfileInput): Promise<{ claimedCertificatesCount?: number }> => {
+  const saveProfile = async (
+    input: ProfileInput,
+  ): Promise<{
+    claimedCertificatesCount?: number;
+    profileCompleted?: boolean;
+    missingFields?: string[];
+  }> => {
     if (!profile) return {};
     const now = new Date().toISOString();
-    const cleanName = input.name.trim().slice(0, 140);
+    const cleanName = input.name.trim().slice(0, 140) || (profile.name || '').trim() || 'Acadêmico(a) CAMBLU';
     const cleanCpf = digitsOnly(input.cpf).slice(0, 14);
+    const cleanPhone = digitsOnly(input.phone).slice(0, 20);
     const isFurb = input.affiliation === 'FURB';
     const cleanTurma = isFurb ? digitsOnly(input.turma || '').slice(0, 12) : undefined;
     const cleanTshirt = input.isCalouro ? input.tshirtSize : undefined;
+
+    const missingFields: string[] = [];
+    if (cleanName.length < 2) missingFields.push('nome');
+    if (!isValidCpf(cleanCpf)) missingFields.push('CPF');
+    if (cleanPhone.length < 10 || cleanPhone.length > 15) missingFields.push('WhatsApp');
+    if (isFurb && !cleanTurma) missingFields.push('turma');
+    const isProfileCompleted = missingFields.length === 0;
 
     const resolvedEnrollmentUrl = !isFurb
       ? undefined
@@ -507,9 +525,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? input.enrollmentSummaryUploadedAt ?? profile.enrollmentSummaryUploadedAt
         : undefined;
 
+    const prevCpfDigits = digitsOnly(profile.cpf || '');
+    const cpfSwappedOrRemoved = Boolean(prevCpfDigits && cleanCpf !== prevCpfDigits);
     const identityChanged =
       cleanName !== (profile.name || '').trim() ||
-      cleanCpf !== digitsOnly(profile.cpf || '') ||
+      cpfSwappedOrRemoved ||
       input.affiliation !== profile.affiliation ||
       (resolvedEnrollmentUrl || '') !== (profile.enrollmentSummaryUrl || '');
 
@@ -519,7 +539,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...profile,
       name: cleanName,
       cpf: cleanCpf,
-      phone: digitsOnly(input.phone).slice(0, 20),
+      phone: cleanPhone,
       affiliation: input.affiliation,
       turma: cleanTurma,
       isCalouro: input.isCalouro,
@@ -536,7 +556,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             enrollmentVerificationReason: undefined,
           }
         : {}),
-      profileCompleted: true,
+      profileCompleted: isProfileCompleted,
       updatedAt: now,
     };
 
@@ -570,6 +590,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           error?: string;
           profile?: UserProfile;
           claimedCertificatesCount?: number;
+          missingFields?: string[];
         } | null;
         if (!res.ok || !payload?.ok || !payload.profile) {
           throw new Error(payload?.error || `Falha ao salvar cadastro (HTTP ${res.status}).`);
@@ -589,6 +610,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             typeof payload.claimedCertificatesCount === 'number'
               ? payload.claimedCertificatesCount
               : 0,
+          profileCompleted: Boolean(payload.profile.profileCompleted),
+          missingFields: Array.isArray(payload.missingFields) ? payload.missingFields : [],
         };
       } catch (err) {
         logError('Auth', 'AuthContext.saveProfile -> POST /api/profile/save', err, { uid: profile.uid });
@@ -603,7 +626,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Este CPF já está cadastrado em outra conta CAMBLU.');
     }
     persistDemoProfile(updated);
-    return {};
+    return {
+      claimedCertificatesCount: 0,
+      profileCompleted: isProfileCompleted,
+      missingFields,
+    };
   };
 
   const uploadEnrollmentSummaryPdf = async (file: File): Promise<EnrollmentUploadResult> => {

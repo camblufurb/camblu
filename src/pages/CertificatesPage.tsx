@@ -324,14 +324,24 @@ export function CertificatesPage() {
       </div>
 
       {myCerts.length === 0 ? (
-        <div className="m3-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
+        <div className="m3-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem', display: 'grid', gap: '0.75rem', justifyItems: 'center' }}>
           <Icon name="workspace_premium" size={44} />
-          <h2 style={{ marginBlock: '0.5rem' }}>
-            Nenhum certificado emitido ainda
+          <h2 style={{ marginBlock: '0.15rem' }}>
+            {digitsOnly(profile.cpf).length === 11
+              ? 'Nenhum certificado emitido ainda'
+              : 'Informe seu CPF para buscar seus certificados'}
           </h2>
-          <p className="text-muted" style={{ marginInline: 'auto' }}>
-            Assim que a equipe CAMBLU validar o QR Code do seu ingresso durante o evento, suas horas aparecerão aqui.
+          <p className="text-muted" style={{ marginInline: 'auto', maxInlineSize: '36rem' }}>
+            {digitsOnly(profile.cpf).length === 11
+              ? 'Assim que um certificado for emitido ou importado com o seu CPF, ele aparecerá automaticamente aqui.'
+              : 'Você não precisa preencher todo o cadastro agora: salve apenas o seu CPF em Meu Perfil para liberar certificados já emitidos.'}
           </p>
+          {digitsOnly(profile.cpf).length !== 11 && (
+            <Link to="/perfil" className="m3-btn m3-btn--blue">
+              <Icon name="badge" size={18} />
+              <span>Informar CPF no Perfil</span>
+            </Link>
+          )}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: '1.5rem' }}>

@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
 import { resolveClubPlans } from '../lib/clubPricing';
 import { isEnrollmentRenewalNeeded, isEnrollmentVerifiedActive } from '../lib/memberCard';
-import { formatBrlFromCents, formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf, safeExternalUrl } from '../lib/validators';
+import { digitsOnly, formatBrlFromCents, formatCpf, formatPhoneBr, isDigitsOnlyString, isValidCpf, safeExternalUrl } from '../lib/validators';
 import { logError, logInfo } from '../lib/logger';
 import type { TShirtSize, UserAffiliation } from '../types/domain';
 
@@ -56,11 +56,19 @@ export function ProfilePage() {
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelingClub, setCancelingClub] = useState(false);
   const [cpfError, setCpfError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [turmaError, setTurmaError] = useState('');
   const [saving, setSaving] = useState(false);
+  const hydratedUidRef = useRef<string | null>(null);
 
+  // Sincroniza campos digitáveis apenas ao trocar de conta para não apagar edições não salvas durante upload de PDF
   useEffect(() => {
-    if (!profile) return;
+    if (!profile) {
+      hydratedUidRef.current = null;
+      return;
+    }
+    if (hydratedUidRef.current === profile.uid) return;
+    hydratedUidRef.current = profile.uid;
     setName(profile.name || '');
     setCpf(profile.cpf ? formatCpf(profile.cpf) : '');
     setPhone(profile.phone ? formatPhoneBr(profile.phone) : '');
@@ -68,10 +76,14 @@ export function ProfilePage() {
     setTurma(profile.turma || '');
     setIsCalouro(Boolean(profile.isCalouro));
     setTshirtSize(profile.tshirtSize || 'M');
+  }, [profile]);
+
+  useEffect(() => {
+    if (!profile) return;
     setEnrollmentUrl(profile.enrollmentSummaryUrl);
     setEnrollmentFileName(profile.enrollmentSummaryFileName);
     setEnrollmentUploadedAt(profile.enrollmentSummaryUploadedAt);
-  }, [profile]);
+  }, [profile?.enrollmentSummaryUrl, profile?.enrollmentSummaryFileName, profile?.enrollmentSummaryUploadedAt, profile]);
 
   if (!profile) {
     return (
@@ -101,19 +113,28 @@ export function ProfilePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCpfError('');
+    setPhoneError('');
     setTurmaError('');
 
-    if (name.trim().length < 2) {
+    const trimmedName = name.trim();
+    if (trimmedName.length > 0 && trimmedName.length < 2) {
       notify('Informe seu nome completo (mínimo 2 caracteres).', 'error');
       return;
     }
 
-    if (!isValidCpf(cpf)) {
-      setCpfError('Informe um CPF válido com 11 dígitos.');
+    const cpfDigits = digitsOnly(cpf);
+    if (cpfDigits.length > 0 && !isValidCpf(cpfDigits)) {
+      setCpfError('Informe um CPF válido com 11 dígitos ou deixe em branco por enquanto.');
       return;
     }
 
-    if (affiliation === 'FURB' && !isDigitsOnlyString(turma)) {
+    const phoneDigits = digitsOnly(phone);
+    if (phoneDigits.length > 0 && (phoneDigits.length < 10 || phoneDigits.length > 15)) {
+      setPhoneError('Informe um WhatsApp válido com DDD ou deixe em branco por enquanto.');
+      return;
+    }
+
+    if (affiliation === 'FURB' && turma.trim().length > 0 && !isDigitsOnlyString(turma)) {
       setTurmaError('Informe o número da turma usando apenas números (ex.: 63).');
       return;
     }
@@ -122,9 +143,9 @@ export function ProfilePage() {
     try {
       logInfo('Perfil', 'Salvando cadastro acadêmico do usuário');
       const result = await saveProfile({
-        name,
-        cpf,
-        phone,
+        name: trimmedName,
+        cpf: cpfDigits,
+        phone: phoneDigits,
         affiliation,
         turma: affiliation === 'FURB' ? turma : undefined,
         isCalouro,
@@ -134,9 +155,19 @@ export function ProfilePage() {
         enrollmentSummaryUploadedAt: affiliation === 'FURB' ? enrollmentUploadedAt ?? null : null,
       });
       const claimedCount = result?.claimedCertificatesCount || 0;
-      if (claimedCount > 0) {
+      const isComplete = Boolean(result?.profileCompleted);
+      const missing = result?.missingFields || [];
+      if (claimedCount > 0 && !isComplete) {
+        notify(
+          `Salvo! ${claimedCount} certificado(s) vinculado(s) ao seu CPF! Complete o restante quando quiser para compras e ingressos.`,
+        );
+      } else if (claimedCount > 0) {
         notify(
           `Cadastro atualizado! ${claimedCount} certificado(s) encontrado(s) e vinculado(s) ao seu CPF!`,
+        );
+      } else if (!isComplete && missing.length > 0) {
+        notify(
+          `Progresso salvo! Faltam ${missing.join(', ')} para concluir seu cadastro (compras e ingressos).`,
         );
       } else {
         notify('Cadastro acadêmico atualizado com sucesso!');
@@ -146,6 +177,8 @@ export function ProfilePage() {
       const msg = err instanceof Error ? err.message : 'Erro ao salvar seu perfil.';
       if (/cpf/i.test(msg)) {
         setCpfError(msg);
+      } else if (/telefone|whatsapp/i.test(msg)) {
+        setPhoneError(msg);
       }
       notify(msg, 'error');
     } finally {
@@ -181,7 +214,12 @@ export function ProfilePage() {
 
       <div className="grid-two">
         <form onSubmit={handleSubmit} className="m3-card" style={{ display: 'grid', gap: '1.25rem' }} noValidate>
-          <h2>Dados Pessoais & Vínculo</h2>
+          <div style={{ display: 'grid', gap: '0.35rem' }}>
+            <h2>Dados Pessoais & Vínculo</h2>
+            <p className="text-muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+              Você pode preencher e salvar aos poucos em sessões separadas. Salvar apenas o <strong>CPF</strong> já libera seus certificados; WhatsApp e turma são exigidos apenas em compras e ingressos.
+            </p>
+          </div>
 
           <div className="m3-field">
             <label htmlFor="profile-name">Nome completo</label>
@@ -216,7 +254,6 @@ export function ProfilePage() {
                 type="text"
                 inputMode="numeric"
                 className="m3-input"
-                required
                 aria-invalid={cpfError ? 'true' : 'false'}
                 aria-describedby={cpfError ? 'profile-cpf-error' : undefined}
                 placeholder="000.000.000-00"
@@ -240,11 +277,19 @@ export function ProfilePage() {
                 inputMode="tel"
                 autoComplete="tel-national"
                 className="m3-input"
-                required
+                aria-invalid={phoneError ? 'true' : 'false'}
+                aria-describedby={phoneError ? 'profile-phone-error' : undefined}
                 placeholder="(47) 99999-9999"
                 value={phone}
-                onChange={(e) => setPhone(formatPhoneBr(e.target.value))}
+                onChange={(e) => {
+                  setPhone(formatPhoneBr(e.target.value));
+                  setPhoneError('');
+                }}
               />
+              <span id="profile-phone-error" className="m3-error-msg" data-visible={Boolean(phoneError)}>
+                <Icon name="error" size={16} />
+                {phoneError || 'WhatsApp inválido.'}
+              </span>
             </div>
           </div>
 
@@ -292,9 +337,8 @@ export function ProfilePage() {
                     id="profile-turma"
                     type="text"
                     inputMode="numeric"
-                    pattern="[0-9]+"
+                    pattern="[0-9]*"
                     className="m3-input"
-                    required
                     aria-invalid={turmaError ? 'true' : 'false'}
                     aria-describedby={turmaError ? 'profile-turma-error' : undefined}
                     value={turma}

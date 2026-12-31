@@ -89,7 +89,9 @@ function ProfileIncompleteBanner() {
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600 }}>
           <Icon name={needsProfileCompletion ? 'badge' : 'upload_file'} size={19} />
           {needsProfileCompletion
-            ? 'Complete seu cadastro (CPF, celular, vínculo FURB/turma e camiseta de calouro) para comprar e emitir certificados.'
+            ? profile.cpf && profile.cpf.replace(/\D+/g, '').length === 11
+              ? 'Complete os dados restantes (WhatsApp e turma) quando quiser para compras e ingressos.'
+              : 'Salve ao menos seu CPF para liberar certificados, e complete WhatsApp/turma quando quiser para compras e ingressos.'
             : 'O prazo da verificação da sua matrícula expirou neste semestre. Envie um novo resumo de matrícula (Medicina FURB) para manter o QR Code da sua carteirinha ativo.'}
         </span>
         <Link to="/perfil" className="m3-btn m3-btn--filled" style={{ minBlockSize: '36px', paddingBlock: '0.35rem' }}>
