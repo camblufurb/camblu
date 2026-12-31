@@ -1,7 +1,8 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 import { digitsOnlyServer, isValidCpfServer, isValidEmailStrict } from './securityHelpers.js';
 
-export const GEMINI_BULK_VALIDATOR_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_BULK_VALIDATOR_MODEL = AI_MODELS.flashLiteStable;
 
 export interface BulkGestaoMemberDraft {
   name: string;

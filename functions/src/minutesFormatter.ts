@@ -1,6 +1,7 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_MINUTES_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_MINUTES_MODEL = AI_MODELS.flashLiteStable;
 
 export interface AgendaFormatItemInput {
   id: string;

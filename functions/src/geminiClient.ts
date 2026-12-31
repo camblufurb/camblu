@@ -1,4 +1,6 @@
-const AI_STUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+import { AI_MODELS_CONFIG } from './aiModels.js';
+
+const AI_STUDIO_BASE = AI_MODELS_CONFIG.providers.aiStudioBaseUrl;
 
 export type GeminiAuthInput =
   | string
@@ -59,44 +61,18 @@ async function getDefaultVertexAccessToken(): Promise<string> {
  * priorizando modelos ativos habilitados no projeto GCP seguido por fallbacks estáveis.
  */
 export function resolveVertexModelCandidates(requestedModel: string): string[] {
-  if (requestedModel === 'gemini-3.5-flash-lite') {
-    return [
-      'gemini-3.5-flash-lite',
-      'gemini-flash-lite-latest',
-      'gemini-3.1-flash-lite',
-      'gemini-3.1-flash-lite-preview',
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash',
-    ];
+  const direct = AI_MODELS_CONFIG.fallbacks[requestedModel];
+  if (Array.isArray(direct) && direct.length > 0) {
+    return [...direct];
   }
-  if (requestedModel === 'gemini-flash-lite-latest') {
-    return [
-      'gemini-flash-lite-latest',
-      'gemini-3.1-flash-lite',
-      'gemini-3.1-flash-lite-preview',
-      'gemini-3.5-flash-lite',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash',
-    ];
-  }
-  if (requestedModel === 'gemini-helium') {
-    return [
-      'gemini-helium',
-      'gemini-3-flash-preview',
-      'gemini-3-flash',
-      'gemini-3.5-flash',
-      'gemini-2.5-flash',
-      'gemini-2.0-flash-001',
-    ];
-  }
-  if (requestedModel === 'gemini-nano-banana-3') {
-    return [
-      'gemini-nano-banana-3',
-      'gemini-3.1-flash-image-preview',
-      'gemini-2.5-flash-image',
-      'gemini-2.5-flash-image-preview',
-    ];
+  const aliasTier = AI_MODELS_CONFIG.aliases[requestedModel];
+  if (aliasTier) {
+    const resolvedModel = AI_MODELS_CONFIG.models[aliasTier];
+    const aliasFallbacks = AI_MODELS_CONFIG.fallbacks[resolvedModel];
+    if (Array.isArray(aliasFallbacks) && aliasFallbacks.length > 0) {
+      return [...aliasFallbacks];
+    }
+    return [resolvedModel];
   }
   return [requestedModel];
 }

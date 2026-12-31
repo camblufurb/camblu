@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { AI_MODELS } from './aiModels.js';
 import { Router, type Request, type Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -1409,7 +1410,7 @@ export function createDemandsAdminRouter(deps: {
         .join('\n');
 
       const { payload } = await callGeminiGenerateContent({
-        model: 'gemini-flash-lite-latest',
+        model: AI_MODELS.flashLite,
         auth: getServerGeminiAuth(),
         body: {
           contents: [{ role: 'user', parts: [{ text: prompt }] }],

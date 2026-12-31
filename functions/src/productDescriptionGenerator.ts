@@ -1,7 +1,8 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 import type { InlineImagePayload } from './productImageGenerator.js';
 
-export const GEMINI_DESCRIPTION_MODEL = 'gemini-flash-lite-latest';
+export const GEMINI_DESCRIPTION_MODEL = AI_MODELS.flashLite;
 
 export interface ProductDescriptionInput {
   name: string;

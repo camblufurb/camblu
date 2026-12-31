@@ -1,6 +1,7 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_CATEGORIZER_MODEL = 'gemini-flash-lite-latest';
+export const GEMINI_CATEGORIZER_MODEL = AI_MODELS.flashLite;
 
 const DEFAULT_BATCH_SIZE = 150;
 const MAX_CATEGORY_LENGTH = 36;

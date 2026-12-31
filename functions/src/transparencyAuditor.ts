@@ -4,9 +4,10 @@ import {
   type TransparencyEntryDirection,
 } from './transparencyCategorizer.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
+import { AI_MODELS, AI_THINKING_LEVELS, type GeminiThinkingLevel } from './aiModels.js';
 
-export const AUDIT_FLASH_LITE_MODEL = 'gemini-flash-lite-latest';
-export const FIXER_FLASH_MODEL = 'gemini-helium';
+export const AUDIT_FLASH_LITE_MODEL = AI_MODELS.flashLite;
+export const FIXER_FLASH_MODEL = AI_MODELS.flash;
 
 export interface MonthCalculationSnapshot {
   totalInCents: number;
@@ -76,7 +77,7 @@ async function callGeminiStructuredJson<T>(params: {
   prompt: string;
   schema: Record<string, unknown>;
   temperature?: number;
-  thinkingLevel?: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+  thinkingLevel?: GeminiThinkingLevel;
   fetchImpl?: typeof fetch;
 }): Promise<{ data: T; resolvedModel: string }> {
   const {
@@ -347,7 +348,7 @@ export async function proposeMonthFixWithFlashLatest(
     prompt,
     schema,
     temperature: 0.1,
-    thinkingLevel: 'MEDIUM',
+    thinkingLevel: AI_THINKING_LEVELS.flash,
     fetchImpl,
   });
 

@@ -1,6 +1,7 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_ENROLLMENT_MODEL = 'gemini-flash-lite-latest';
+export const GEMINI_ENROLLMENT_MODEL = AI_MODELS.flashLite;
 
 export interface SemesterWindow {
   year: number;

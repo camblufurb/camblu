@@ -1,6 +1,7 @@
+import { AI_MODELS } from './aiModels.js';
 import { callGeminiGenerateContent, type GeminiAuthInput } from './geminiClient.js';
 
-export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-3';
+export const GEMINI_IMAGE_MODEL = AI_MODELS.image;
 
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
