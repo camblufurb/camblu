@@ -44,9 +44,21 @@ describe('certificateRenderer template defaults & ownership isolation', () => {
       ownerEmail: 'lucas.demo@furb.br',
       certificateKind: 'event' as const,
     };
+    const marinasPendingCpfEventCert = {
+      ownerUid: 'pending-cpf:52998224725',
+      ownerCpf: '52998224725',
+      certificateKind: 'event' as const,
+    };
+    const otherUserPendingCpfEventCert = {
+      ownerUid: 'pending-cpf:39053344705',
+      ownerCpf: '39053344705',
+      certificateKind: 'event' as const,
+    };
 
     expect(doesCertificateBelongToProfile(marinasEventCert, marina)).toBe(true);
     expect(doesCertificateBelongToProfile(marinasGestaoCert, marina)).toBe(true);
+    expect(doesCertificateBelongToProfile(marinasPendingCpfEventCert, marina)).toBe(true);
+    expect(doesCertificateBelongToProfile(otherUserPendingCpfEventCert, marina)).toBe(false);
     expect(doesCertificateBelongToProfile(andreGestaoCertWithCollidingCpf, marina)).toBe(false);
     expect(doesCertificateBelongToProfile(lucasEventCert, marina)).toBe(false);
   });

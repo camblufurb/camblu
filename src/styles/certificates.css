@@ -1,0 +1,85 @@
+@layer components {
+  .cert-preview-frame {
+    position: relative;
+    inline-size: 100%;
+    aspect-ratio: 842.25 / 595.5;
+    overflow: hidden;
+    border-radius: var(--md-sys-shape-corner-md);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-low);
+  }
+
+  .cert-preview-skeleton {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(
+      135deg,
+      var(--md-sys-color-surface-container-low),
+      var(--md-sys-color-surface-container-high)
+    );
+    display: grid;
+    place-items: center;
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.88rem;
+    font-weight: 500;
+  }
+
+  .cert-preview-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(255 255 255 / 0.52) 50%,
+      transparent 100%
+    );
+    transform: translateX(-120%) skewX(-18deg);
+    animation: m3-shimmer-sweep 1.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .cert-preview-img {
+    position: relative;
+    z-index: 1;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transform: scale(0.985);
+    transition:
+      opacity 320ms var(--m3-spring-spatial-fast, cubic-bezier(0.2, 0, 0, 1)),
+      transform 380ms var(--m3-spring-spatial-default, cubic-bezier(0.34, 1.56, 0.64, 1));
+  }
+
+  .cert-preview-img[data-loaded='true'] {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .cert-preview-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0.4rem;
+    padding: 1.5rem;
+    text-align: center;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cert-preview-skeleton::after {
+      animation: none;
+      opacity: 0;
+    }
+
+    .cert-preview-img {
+      transform: none;
+      transition: opacity 160ms linear;
+    }
+  }
+}

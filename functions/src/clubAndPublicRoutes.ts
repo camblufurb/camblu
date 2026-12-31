@@ -621,6 +621,10 @@ export function createClubAndPublicRouter(deps: {
         eventDateLabel: c.eventDateLabel,
         totalHours: c.totalHours,
         issuedAt: c.issuedAt,
+        roleLabel: c.roleLabel || undefined,
+        workTitle: c.workTitle || undefined,
+        workDoi: c.workDoi || undefined,
+        hasOriginalPdf: Boolean(c.pdfStoragePath),
       });
     } catch (err) {
       console.error('[CAMBLU-API] Erro em /api/certificates/verify', {

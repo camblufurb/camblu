@@ -29,6 +29,7 @@ describe('Contrato de Segurança das Regras do Firebase (Firestore & Storage)', 
     expect(storageRules).not.toContain('match /enrollment-summaries/{uid}/{fileName}');
     expect(storageRules).toContain("request.resource.contentType == 'application/pdf'");
     expect(storageRules).toContain('match /demand-attachments/{allPaths=**}');
+    expect(storageRules).toContain('match /imported-certificates/{allPaths=**}');
   });
 
   it('valida clubConfig/plans sem operador ternário inválido em Firestore Rules', () => {

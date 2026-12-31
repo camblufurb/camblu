@@ -54,7 +54,7 @@ interface AuthContextValue {
   isDemoMode: boolean;
   signInWithGoogle: (demoRole?: 'student' | 'admin') => Promise<void>;
   signOut: () => Promise<void>;
-  saveProfile: (input: ProfileInput) => Promise<void>;
+  saveProfile: (input: ProfileInput) => Promise<{ claimedCertificatesCount?: number }>;
   uploadEnrollmentSummaryPdf: (file: File) => Promise<EnrollmentUploadResult>;
   verifyEnrollmentSummary: () => Promise<EnrollmentVerifyResult>;
   removeEnrollmentSummaryPdf: () => Promise<void>;
@@ -482,8 +482,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
   }, []);
 
-  const saveProfile = async (input: ProfileInput) => {
-    if (!profile) return;
+  const saveProfile = async (input: ProfileInput): Promise<{ claimedCertificatesCount?: number }> => {
+    if (!profile) return {};
     const now = new Date().toISOString();
     const cleanName = input.name.trim().slice(0, 140);
     const cleanCpf = digitsOnly(input.cpf).slice(0, 14);
@@ -569,6 +569,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ok?: boolean;
           error?: string;
           profile?: UserProfile;
+          claimedCertificatesCount?: number;
         } | null;
         if (!res.ok || !payload?.ok || !payload.profile) {
           throw new Error(payload?.error || `Falha ao salvar cadastro (HTTP ${res.status}).`);
@@ -583,11 +584,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         setProfile(payload.profile);
+        return {
+          claimedCertificatesCount:
+            typeof payload.claimedCertificatesCount === 'number'
+              ? payload.claimedCertificatesCount
+              : 0,
+        };
       } catch (err) {
         logError('Auth', 'AuthContext.saveProfile -> POST /api/profile/save', err, { uid: profile.uid });
         throw err;
       }
-      return;
     }
 
     const duplicateDemo = registry.find(
@@ -597,6 +603,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Este CPF já está cadastrado em outra conta CAMBLU.');
     }
     persistDemoProfile(updated);
+    return {};
   };
 
   const uploadEnrollmentSummaryPdf = async (file: File): Promise<EnrollmentUploadResult> => {

@@ -121,7 +121,7 @@ export function ProfilePage() {
     setSaving(true);
     try {
       logInfo('Perfil', 'Salvando cadastro acadêmico do usuário');
-      await saveProfile({
+      const result = await saveProfile({
         name,
         cpf,
         phone,
@@ -133,7 +133,14 @@ export function ProfilePage() {
         enrollmentSummaryFileName: affiliation === 'FURB' ? enrollmentFileName ?? null : null,
         enrollmentSummaryUploadedAt: affiliation === 'FURB' ? enrollmentUploadedAt ?? null : null,
       });
-      notify('Cadastro acadêmico atualizado com sucesso!');
+      const claimedCount = result?.claimedCertificatesCount || 0;
+      if (claimedCount > 0) {
+        notify(
+          `Cadastro atualizado! ${claimedCount} certificado(s) encontrado(s) e vinculado(s) ao seu CPF!`,
+        );
+      } else {
+        notify('Cadastro acadêmico atualizado com sucesso!');
+      }
     } catch (err) {
       logError('Perfil', 'ProfilePage.handleSubmit -> saveProfile', err, { affiliation, isCalouro });
       const msg = err instanceof Error ? err.message : 'Erro ao salvar seu perfil.';

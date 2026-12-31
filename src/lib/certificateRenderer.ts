@@ -66,7 +66,12 @@ export function doesCertificateBelongToProfile(
   const certCpf = digitsOnly(cert.ownerCpf);
   const profCpf = digitsOnly(profile.cpf);
   if (certCpf.length === 11 && profCpf.length === 11 && certCpf === profCpf) {
-    return !certUid || certUid.startsWith('pending-email:') || certUid === profUid;
+    return (
+      !certUid ||
+      certUid.startsWith('pending-email:') ||
+      certUid.startsWith('pending-cpf:') ||
+      certUid === profUid
+    );
   }
 
   return false;

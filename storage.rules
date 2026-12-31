@@ -68,6 +68,12 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // PDFs e prévias de certificados históricos importados (contêm CPF completo)
+    // Leitura e escrita exclusivamente via Cloud Functions / Admin SDK após verificação de titularidade (UID/CPF) ou diretoria
+    match /imported-certificates/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

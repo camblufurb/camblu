@@ -265,6 +265,20 @@ export interface CertificateRecord {
   totalHours: number;
   issuedAt: string;
   templateConfig?: CertificateTemplateConfig;
+  /** Caminho privado no Firebase Storage do PDF original recortado com QR Code embutido. */
+  pdfStoragePath?: string;
+  /** Caminho privado no Firebase Storage da prévia WebP/PNG renderizada do PDF original. */
+  previewStoragePath?: string;
+  /** Modalidade/papel no evento (ex.: Ouvinte, Apresentador de Trabalho, Organização, Trabalho Científico). */
+  roleLabel?: string;
+  /** Título do trabalho científico quando aplicável. */
+  workTitle?: string;
+  /** DOI do trabalho publicado nos Anais, quando houver. */
+  workDoi?: string;
+  /** Identificação de origem da importação em lote. */
+  sourceFile?: string;
+  /** Página de origem no PDF consolidado importado. */
+  sourcePage?: number;
 }
 
 /** Quantidade disponível em estoque para um tamanho específico de produto. */

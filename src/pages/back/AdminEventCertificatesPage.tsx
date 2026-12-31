@@ -414,20 +414,36 @@ export function AdminEventCertificatesPage() {
                 </tr>
               </thead>
               <tbody>
-                {eventCertificates.map((cert) => (
-                  <tr key={cert.id}>
-                    <th><code>{cert.code}</code></th>
-                    <td>{cert.ownerName}</td>
-                    <td>{formatCpf(cert.ownerCpf)}</td>
-                    <td><strong>{cert.totalHours}h</strong></td>
-                    <td>{new Date(cert.issuedAt).toLocaleDateString('pt-BR')}</td>
-                    <td>
-                      <Link to={`/certificados/validar/${cert.code}`} className="m3-btn m3-btn--text" style={{ minBlockSize: '34px' }}>
-                        Verificar
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                {eventCertificates.map((cert) => {
+                  const isPendingCpf = cert.ownerUid?.startsWith('pending-cpf:');
+                  const isPendingEmail = cert.ownerUid?.startsWith('pending-email:');
+                  return (
+                    <tr key={cert.id}>
+                      <th><code>{cert.code}</code></th>
+                      <td>
+                        <div>{cert.ownerName}</div>
+                        {cert.roleLabel && (
+                          <div className="text-muted" style={{ fontSize: '0.82rem' }}>{cert.roleLabel}</div>
+                        )}
+                      </td>
+                      <td>
+                        <div>{cert.ownerCpf ? formatCpf(cert.ownerCpf) : '—'}</div>
+                        {(isPendingCpf || isPendingEmail) && (
+                          <div className="text-muted" style={{ fontSize: '0.78rem' }}>
+                            {isPendingCpf ? 'Aguardando conta (CPF)' : 'Aguardando conta (e-mail)'}
+                          </div>
+                        )}
+                      </td>
+                      <td><strong>{cert.totalHours > 0 ? `${cert.totalHours}h` : 'Menção'}</strong></td>
+                      <td>{new Date(cert.issuedAt).toLocaleDateString('pt-BR')}</td>
+                      <td>
+                        <Link to={`/certificados/validar/${cert.code}`} className="m3-btn m3-btn--text" style={{ minBlockSize: '34px' }}>
+                          Verificar
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

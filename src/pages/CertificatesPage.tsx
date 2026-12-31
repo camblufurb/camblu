@@ -5,6 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import { ImportedCertificatePreview } from '../components/ImportedCertificatePreview';
+import {
+  claimPendingCertificatesByCpfClient,
+  convertImageBlobToPngBlob,
+  fetchPrivateCertificateAssetBlob,
+  isImportedPdfCertificate,
+} from '../lib/certificateAssets';
 import {
   doesCertificateBelongToProfile,
   exportCertificatePdf,
@@ -63,8 +70,33 @@ export function CertificatesPage() {
     memberCargo?: string;
     certificateKind?: 'event' | 'gestao';
     eventTitle?: string;
+    eventDateLabel?: string;
     totalHours?: number;
+    roleLabel?: string;
+    workTitle?: string;
+    workDoi?: string;
+    hasOriginalPdf?: boolean;
   } | null>(null);
+  const claimedKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (isValidationMode || !isFirebaseConfigured || !profile?.uid) return;
+    const cleanCpf = digitsOnly(profile.cpf);
+    if (cleanCpf.length !== 11) return;
+    const key = `${profile.uid}:${cleanCpf}`;
+    if (claimedKeyRef.current === key) return;
+    claimedKeyRef.current = key;
+
+    void claimPendingCertificatesByCpfClient()
+      .then((count) => {
+        if (count > 0) {
+          notify(`${count} certificado(s) vinculado(s) automaticamente ao seu CPF!`);
+        }
+      })
+      .catch(() => {
+        // Sincronização silenciosa não bloqueante
+      });
+  }, [isValidationMode, profile?.uid, profile?.cpf, notify]);
 
   useEffect(() => {
     const target = (searchCode || codigo || '').trim();
@@ -96,6 +128,12 @@ export function CertificatesPage() {
   const handleDownloadPdf = async (cert: CertificateRecord) => {
     setBusyId(`${cert.id}-pdf`);
     try {
+      if (isImportedPdfCertificate(cert)) {
+        const blob = await fetchPrivateCertificateAssetBlob(cert.id, 'pdf');
+        triggerBlobDownload(blob, `certificado-${cert.code}.pdf`);
+        notify('Certificado original baixado em PDF!');
+        return;
+      }
       const ev = events.find((e) => e.id === cert.eventId);
       const pdfBytes = await exportCertificatePdf(cert, ev?.certificateTemplate);
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
@@ -112,6 +150,13 @@ export function CertificatesPage() {
   const handleDownloadPng = async (cert: CertificateRecord) => {
     setBusyId(`${cert.id}-png`);
     try {
+      if (isImportedPdfCertificate(cert)) {
+        const previewBlob = await fetchPrivateCertificateAssetBlob(cert.id, 'preview');
+        const pngBlob = await convertImageBlobToPngBlob(previewBlob);
+        triggerBlobDownload(pngBlob, `certificado-${cert.code}.png`);
+        notify('Certificado exportado em PNG!');
+        return;
+      }
       const ev = events.find((e) => e.id === cert.eventId);
       const blob = await exportCertificatePng(cert, ev?.certificateTemplate);
       triggerBlobDownload(blob, `certificado-${cert.code}.png`);
@@ -167,13 +212,28 @@ export function CertificatesPage() {
                     <strong>Cargo:</strong> {found.memberCargo} ·{' '}
                   </>
                 ) : null}
+                {found.roleLabel ? (
+                  <>
+                    <strong>Modalidade:</strong> {found.roleLabel} ·{' '}
+                  </>
+                ) : null}
                 <strong>Atividade:</strong> {found.eventTitle} ·{' '}
                 <strong>Carga horária:</strong> {found.totalHours}h
               </p>
-              <CertificateLiveCanvas
-                cert={found}
-                template={events.find((e) => e.id === found.eventId)?.certificateTemplate}
-              />
+              {found.workTitle && (
+                <p className="m3-body-medium">
+                  <strong>Trabalho:</strong> {found.workTitle}
+                  {found.workDoi ? <> · <strong>DOI:</strong> {found.workDoi}</> : null}
+                </p>
+              )}
+              {isImportedPdfCertificate(found) ? (
+                profile ? <ImportedCertificatePreview cert={found} /> : null
+              ) : (
+                <CertificateLiveCanvas
+                  cert={found}
+                  template={events.find((e) => e.id === found.eventId)?.certificateTemplate}
+                />
+              )}
             </div>
           ) : remoteVerified?.valid ? (
             <div className="m3-card m3-card--gold" style={{ display: 'grid', gap: '0.5rem' }}>
@@ -193,9 +253,25 @@ export function CertificatesPage() {
                     <strong>Cargo:</strong> {remoteVerified.memberCargo} ·{' '}
                   </>
                 ) : null}
+                {remoteVerified.roleLabel ? (
+                  <>
+                    <strong>Modalidade:</strong> {remoteVerified.roleLabel} ·{' '}
+                  </>
+                ) : null}
                 <strong>Atividade:</strong> {remoteVerified.eventTitle} ·{' '}
                 <strong>Carga horária:</strong> {remoteVerified.totalHours}h
               </p>
+              {remoteVerified.eventDateLabel && (
+                <p className="m3-body-medium">
+                  <strong>Período:</strong> {remoteVerified.eventDateLabel}
+                </p>
+              )}
+              {remoteVerified.workTitle && (
+                <p className="m3-body-medium">
+                  <strong>Trabalho:</strong> {remoteVerified.workTitle}
+                  {remoteVerified.workDoi ? <> · <strong>DOI:</strong> {remoteVerified.workDoi}</> : null}
+                </p>
+              )}
             </div>
           ) : (
             <p className="text-muted">Nenhum certificado localizado com o código informado.</p>
@@ -267,10 +343,19 @@ export function CertificatesPage() {
                   <div>
                     <span className="m3-badge m3-badge--success" style={{ marginBlockEnd: '0.35rem' }}>
                       <Icon name="verified" size={15} />
-                      {cert.totalHours}h registradas · {cert.code}
+                      {cert.totalHours > 0 ? `${cert.totalHours}h registradas · ` : ''}
+                      {cert.code}
                     </span>
                     <h2>{cert.eventTitle}</h2>
-                    <span className="m3-body-medium">{cert.eventDateLabel}</span>
+                    <span className="m3-body-medium">
+                      {cert.roleLabel ? `${cert.roleLabel} · ` : ''}
+                      {cert.eventDateLabel}
+                    </span>
+                    {cert.workTitle && (
+                      <p className="text-muted" style={{ marginBlockStart: '0.25rem' }}>
+                        {cert.workTitle}
+                      </p>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
@@ -283,15 +368,17 @@ export function CertificatesPage() {
                       <Icon name="picture_as_pdf" size={18} />
                       <span>{busyId === `${cert.id}-pdf` ? 'Gerando...' : 'Baixar PDF'}</span>
                     </button>
-                    <button
-                      type="button"
-                      className="m3-btn m3-btn--blue"
-                      disabled={busyId === `${cert.id}-png`}
-                      onClick={() => handleDownloadPng(cert)}
-                    >
-                      <Icon name="image" size={18} />
-                      <span>{busyId === `${cert.id}-png` ? 'Gerando...' : 'Baixar PNG'}</span>
-                    </button>
+                    {(!isImportedPdfCertificate(cert) || Boolean(cert.previewStoragePath)) && (
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn--blue"
+                        disabled={busyId === `${cert.id}-png`}
+                        onClick={() => handleDownloadPng(cert)}
+                      >
+                        <Icon name="image" size={18} />
+                        <span>{busyId === `${cert.id}-png` ? 'Gerando...' : 'Baixar PNG'}</span>
+                      </button>
+                    )}
                     <Link to={`/certificados/validar/${cert.code}`} className="m3-btn m3-btn--outlined">
                       <Icon name="qr_code_scanner" size={18} />
                       <span>Link de Validação</span>
@@ -299,7 +386,11 @@ export function CertificatesPage() {
                   </div>
                 </div>
 
-                <CertificateLiveCanvas cert={cert} template={ev?.certificateTemplate} />
+                {isImportedPdfCertificate(cert) ? (
+                  <ImportedCertificatePreview cert={cert} />
+                ) : (
+                  <CertificateLiveCanvas cert={cert} template={ev?.certificateTemplate} />
+                )}
               </article>
             );
           })}

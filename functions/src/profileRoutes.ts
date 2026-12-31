@@ -1,6 +1,7 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { Router, type Request, type Response } from 'express';
+import { claimPendingCertificatesByCpf } from './certificatesRoutes.js';
 import { resolveAdminAccess } from './governance.js';
 import {
   AppHttpError,
@@ -259,6 +260,8 @@ export function createProfileRouter(deps: {
         }
       });
 
+      let claimedCertificatesCount = 0;
+
       // Vincula certificados pendentes associados por e-mail (ex.: certificados de fim de gestão) ao UID e CPF deste usuário
       if (safeEmail) {
         try {
@@ -288,7 +291,23 @@ export function createProfileRouter(deps: {
         }
       }
 
-      res.json({ ok: true, profile: savedProfile });
+      // Vincula certificados históricos/de eventos pendentes associados por CPF ao UID deste usuário
+      try {
+        const cpfClaim = await claimPendingCertificatesByCpf({
+          db,
+          uid,
+          cleanCpf,
+          safeEmail,
+        });
+        claimedCertificatesCount = cpfClaim.claimedCount;
+      } catch (backfillCpfErr) {
+        console.warn('[CAMBLU-API] Falha não bloqueante no backfill de certificados por CPF', {
+          uid,
+          message: (backfillCpfErr as Error)?.message,
+        });
+      }
+
+      res.json({ ok: true, profile: savedProfile, claimedCertificatesCount });
     } catch (err) {
       if (err instanceof AppHttpError) {
         res.status(err.status).json({ error: err.message });

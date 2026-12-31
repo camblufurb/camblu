@@ -9,6 +9,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import Stripe from 'stripe';
 import { createCatalogStorageRouter } from './catalogStorage.js';
+import { createCertificatesRouter } from './certificatesRoutes.js';
 import { createCheckoutAndTicketsRouter } from './checkoutAndTicketsRoutes.js';
 import { createClubAndPublicRouter } from './clubAndPublicRoutes.js';
 import { createDemandsAdminRouter } from './demandsAdminRoutes.js';
@@ -261,6 +262,16 @@ app.use(
   }),
 );
 app.use('/api', createProfileRouter({ db, verifyBearerToken, enforceRateLimit, isSafeEnrollmentPdfUrl }));
+app.use(
+  '/api',
+  createCertificatesRouter({
+    db,
+    storageAdmin,
+    storageBucket: STORAGE_BUCKET,
+    verifyBearerToken,
+    enforceRateLimit,
+  }),
+);
 app.use(
   '/api',
   createCatalogStorageRouter({
