@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   GEMINI_ENROLLMENT_MODEL,
   isEnrollmentVerifiedActive,
+  parseSemesterWindow,
   resolveSemesterWindow,
+  resolveTodayBrt,
   verifyEnrollmentSummaryWithFlashLite,
 } from '../../../functions/src/enrollmentVerifier';
 
@@ -178,5 +180,109 @@ describe('enrollmentVerifier (gemini-flash-lite-latest)', () => {
     };
     expect(isEnrollmentVerifiedActive(record, Date.parse('2026-12-31T12:00:00.000-03:00'))).toBe(true);
     expect(isEnrollmentVerifiedActive(record, Date.parse('2027-01-01T00:00:00.000-03:00'))).toBe(false);
+  });
+
+  it('sends today date in BRT context and accepts future semesters with the longest valid deadline', async () => {
+    let sentPrompt = '';
+    const mockFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        contents?: Array<{ parts?: Array<{ text?: string }> }>;
+      };
+      sentPrompt = body.contents?.[0]?.parts?.[0]?.text || '';
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      isFurb: true,
+                      isMedicine: true,
+                      // Mesmo se o modelo marcar false por comparar estritamente com 2026/2, o servidor deve aprovar 2027/1!
+                      isCurrentSemester: false,
+                      isNameMatch: true,
+                      detectedSemester: '2027/1',
+                      reason: 'O semestre detectado é 2027/1 e o esperado é 2026/2.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const nowMs = Date.parse('2026-12-31T17:22:00.000Z');
+    const today = resolveTodayBrt(nowMs);
+    expect(today).toEqual({ iso: '2026-12-31', br: '31/12/2026' });
+
+    const result = await verifyEnrollmentSummaryWithFlashLite({
+      pdfBase64: 'JVBERi0xLjQK',
+      studentName: 'Lara Maring Sansão',
+      nowMs,
+      apiKey: 'test-gemini-key',
+      fetchImpl: mockFetch,
+    });
+
+    expect(sentPrompt).toContain('31/12/2026');
+    expect(sentPrompt).toContain('2026-12-31');
+    expect(result.verified).toBe(true);
+    expect(result.isCurrentSemester).toBe(true);
+    expect(result.semester).toBe('2027/1');
+    expect(result.validUntil).toBe(new Date('2027-06-30T23:59:59.999-03:00').toISOString());
+    expect(result.reason).toContain('2027/1');
+    expect(result.reason).toContain('30/06/2027');
+  });
+
+  it('always rejects past semesters even if the model mistakenly marks them valid', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      isFurb: true,
+                      isMedicine: true,
+                      isCurrentSemester: true,
+                      isNameMatch: true,
+                      detectedSemester: '2026/1',
+                      reason: 'Matrícula em 2026/1.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const result = await verifyEnrollmentSummaryWithFlashLite({
+      pdfBase64: 'JVBERi0xLjQK',
+      studentName: 'Lara Maring Sansão',
+      nowMs: Date.parse('2026-12-31T17:22:00.000Z'),
+      apiKey: 'test-gemini-key',
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.verified).toBe(false);
+    expect(result.isCurrentSemester).toBe(false);
+    expect(result.validUntil).toBeNull();
+    expect(result.semester).toBe('2026/1');
+  });
+
+  it('parses varied Brazilian semester formats cleanly', () => {
+    expect(parseSemesterWindow('2027/1')?.semesterLabel).toBe('2027/1');
+    expect(parseSemesterWindow('2027-02')?.semesterLabel).toBe('2027/2');
+    expect(parseSemesterWindow('1/2028')?.semesterLabel).toBe('2028/1');
+    expect(parseSemesterWindow('2º semestre de 2027')?.semesterLabel).toBe('2027/2');
+    expect(parseSemesterWindow('2026/2 e 2027/1')?.semesterLabel).toBe('2027/1');
+    expect(parseSemesterWindow('semestre inválido')).toBeNull();
   });
 });

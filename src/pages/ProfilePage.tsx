@@ -367,7 +367,7 @@ export function ProfilePage() {
                     Resumo de matrícula da FURB (PDF)
                   </label>
                   <span className="m3-field-hint" style={{ margin: 0 }}>
-                    Envie o PDF do seu resumo de matrícula em Medicina na FURB para validar o semestre atual e liberar o QR Code da carteirinha.
+                    Envie o PDF do seu resumo de matrícula em Medicina na FURB para validar o semestre atual ou futuro e liberar o QR Code da carteirinha.
                   </span>
 
                   <input
@@ -507,7 +507,7 @@ export function ProfilePage() {
                   {verifyingPdf && (
                     <span className="m3-badge m3-badge--blue" style={{ justifySelf: 'start' }}>
                       <Icon name="sync" size={16} />
-                      Validando instituição, curso de Medicina e semestre atual...
+                      Validando instituição, curso de Medicina e vigência do semestre...
                     </span>
                   )}
 
