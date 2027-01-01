@@ -1,35 +1,93 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { ExpandingSearchBar } from '../components/ExpandingSearchBar';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import {
+  AnaisBookShelfCarousel,
+  type AnaisBookEntry,
+} from '../components/anais/AnaisBookShelfCarousel';
 import { SECIMED_INFO } from '../data/institutional';
 import { safeExternalUrl } from '../lib/validators';
+import {
+  extractSpineColorsFromSource,
+  getFallbackSpinePalette,
+  isValidSpinePalette,
+  resolveAnaisDisplayMeta,
+} from '../lib/anaisSpine';
+import type { AnaisSpinePalette } from '../types/domain';
 
 /**
- * Exibe os anais publicados da SECIMED com capas e downloads diretos em PDF por edição;
- * o link global do repositório Zenodo aparece exclusivamente no cabeçalho principal.
+ * Exibe os anais publicados da SECIMED com estante 3D interativa (lombada dinâmica em Castoro Titling → capa),
+ * lista editorial limpa sem fundo e informações editoriais; o link global do Zenodo permanece apenas no cabeçalho.
  */
 export function AnaisSecimedPage() {
   const { anais } = useAppData();
   const [search, setSearch] = useState('');
+  const [extractedPalettes, setExtractedPalettes] = useState<Record<string, AnaisSpinePalette>>({});
 
-  const filtered = useMemo(() => {
+  const sorted = useMemo(() => [...anais].sort((a, b) => b.year - a.year), [anais]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const pending = sorted.filter(
+      (ed) => ed.coverImageUrl && !isValidSpinePalette(ed.spineColors),
+    );
+    if (pending.length === 0) return undefined;
+
+    pending.forEach((ed) => {
+      const fallback = getFallbackSpinePalette(ed.year, ed.id);
+      void extractSpineColorsFromSource(ed.coverImageUrl!, fallback).then((palette) => {
+        if (cancelled) return;
+        setExtractedPalettes((prev) => {
+          const curr = prev[ed.id];
+          if (
+            curr &&
+            curr.background === palette.background &&
+            curr.accent === palette.accent &&
+            curr.text === palette.text
+          ) {
+            return prev;
+          }
+          return { ...prev, [ed.id]: palette };
+        });
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sorted]);
+
+  const entries = useMemo<AnaisBookEntry[]>(
+    () =>
+      sorted.map((edition) => {
+        const meta = resolveAnaisDisplayMeta(edition);
+        const palette = isValidSpinePalette(edition.spineColors)
+          ? edition.spineColors
+          : extractedPalettes[edition.id] ?? getFallbackSpinePalette(edition.year, edition.id);
+        return { edition, meta, palette };
+      }),
+    [extractedPalettes, sorted],
+  );
+
+  const filteredList = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return [...anais]
-      .sort((a, b) => b.year - a.year)
-      .filter(
-        (ed) =>
-          !q ||
-          ed.editionTitle.toLowerCase().includes(q) ||
-          ed.summary.toLowerCase().includes(q) ||
-          String(ed.year).includes(q),
-      );
-  }, [anais, search]);
+    if (!q) return entries;
+    return entries.filter(
+      ({ edition, meta }) =>
+        edition.editionTitle.toLowerCase().includes(q) ||
+        edition.summary.toLowerCase().includes(q) ||
+        meta.editionLabel.toLowerCase().includes(q) ||
+        meta.volumeLabel.toLowerCase().includes(q) ||
+        meta.yearLabel.includes(q),
+    );
+  }, [entries, search]);
 
   return (
-    <section className="page-section container m3-reveal" style={{ display: 'grid', gap: '2rem' }}>
+    <section className="page-section container m3-reveal anais-page">
       <div className="m3-card m3-card--forest page-hero-card">
         <div className="page-hero-inner">
           <span className="m3-label-large" style={{ color: '#f1de97' }}>
@@ -58,76 +116,73 @@ export function AnaisSecimedPage() {
         </div>
       </div>
 
-      {/* Repositório de Edições Submetidas no /back */}
-      <div className="m3-card" style={{ display: 'grid', gap: '1.25rem' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-          <div>
-            <h2>Edições Publicadas (PDF)</h2>
-            <p className="text-muted">Cada edição publicada conta com capa e arquivo PDF próprio submetido pela Comissão Editorial.</p>
-          </div>
+      {/* Estante 3D de lombadas dinâmicas → capa */}
+      <AnaisBookShelfCarousel entries={entries} />
+
+      {/* Lista editorial limpa (sem div de fundo, separada apenas por linha) */}
+      <section className="anais-list-section" aria-label="Lista de edições publicadas">
+        <div className="anais-list-header">
+          <h2>Edições Publicadas</h2>
           <ExpandingSearchBar
             value={search}
             onChange={setSearch}
             align="end"
             maxWidth="20rem"
-            placeholder="Filtrar por edição ou ano..."
-            ariaLabel="Filtrar anais por ano ou título"
+            placeholder="Filtrar por volume, edição ou ano..."
+            ariaLabel="Filtrar anais por volume, edição ou ano"
           />
         </div>
 
-        <div className="grid-two">
-          {filtered.map((ed) => (
-            <article key={ed.id} className="m3-card m3-card--tonal" style={{ display: 'grid', gap: '0.9rem', alignContent: 'space-between' }}>
-              <div style={{ display: 'grid', gap: '0.75rem' }}>
-                <div
-                  style={{
-                    aspectRatio: '16 / 10',
-                    borderRadius: 'var(--md-sys-shape-corner-md)',
-                    overflow: 'hidden',
-                    background: 'linear-gradient(135deg, #0f3325, #1b563e)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: '#edd16e',
-                    border: '1px solid var(--md-sys-color-outline-variant)',
-                  }}
-                >
-                  {ed.coverImageUrl ? (
-                    <img
-                      src={ed.coverImageUrl}
-                      alt={`Capa ${ed.editionTitle}`}
-                      style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div style={{ display: 'grid', placeItems: 'center', gap: '0.35rem', padding: '1rem', textAlign: 'center' }}>
-                      <Icon name="menu_book" size={40} />
-                      <strong style={{ color: '#ffffff' }}>SECIMED {ed.year}</strong>
-                      <span style={{ fontSize: '0.78rem', color: '#f1de97' }}>ISSN {ed.issn}</span>
+        <ul className="anais-list">
+          {filteredList.length === 0 ? (
+            <li className="anais-list-empty">
+              Nenhuma edição encontrada para “{search.trim()}”.
+            </li>
+          ) : (
+            filteredList.map(({ edition, meta, palette }) => {
+              const thumbStyle = {
+                '--spine-bg': palette.background,
+                '--spine-text': palette.text,
+              } as CSSProperties;
+
+              return (
+                <li key={edition.id} className="anais-list-item">
+                  <a
+                    href={safeExternalUrl(edition.pdfUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="anais-list-link"
+                    aria-label={`${meta.volumeLabel}, ${meta.editionLabel}, ${meta.yearLabel} — Abrir PDF`}
+                  >
+                    <span className="anais-list-thumb" style={thumbStyle}>
+                      {edition.coverImageUrl ? (
+                        <img
+                          src={edition.coverImageUrl}
+                          alt={`Capa ${edition.editionTitle}`}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span className="anais-list-thumb-roman" aria-hidden="true">
+                          {meta.editionRoman || meta.yearLabel}
+                        </span>
+                      )}
+                    </span>
+
+                    <div className="anais-list-meta">
+                      <span className="anais-list-volume">{meta.volumeLabel}</span>
+                      <span className="anais-list-edition">{meta.editionLabel}</span>
+                      <span className="anais-list-year">{meta.yearLabel}</span>
                     </div>
-                  )}
-                </div>
 
-                <div>
-                  <span className="m3-label-small text-muted" style={{ display: 'block', marginBlockEnd: '0.35rem' }}>
-                    Edição {ed.year} · ISSN {ed.issn}
-                  </span>
-                  <h3 style={{ marginBlockEnd: '0.35rem' }}>
-                    {ed.editionTitle}
-                  </h3>
-                  <p className="text-muted">{ed.summary}</p>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-                <a href={safeExternalUrl(ed.pdfUrl)} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn--filled">
-                  <Icon name="picture_as_pdf" size={18} />
-                  <span>Abrir PDF da Edição</span>
-                </a>
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
+                    <Icon name="open_in_new" size={18} className="anais-list-arrow" />
+                  </a>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      </section>
 
       {/* Corpo Editorial & Normas */}
       <div className="grid-two">
