@@ -478,6 +478,13 @@ export interface EditalItem {
   publishedAt: string;
 }
 
+/** Paleta dinâmica da lombada derivada das cores de destaque da capa dos Anais. */
+export interface AnaisSpinePalette {
+  background: string;
+  accent: string;
+  text: string;
+}
+
 /** Edição publicada dos Anais da SECIMED (ISSN 3086-612X). */
 export interface AnaisEdition {
   id: string;
@@ -488,6 +495,12 @@ export interface AnaisEdition {
   summary: string;
   pdfUrl: string;
   coverImageUrl?: string;
+  /** Número da edição em algarismos romanos (ex.: `XXIII`). Derivado automaticamente quando ausente. */
+  editionRoman?: string;
+  /** Volume dos anais (ex.: `Vol. 23`). Derivado automaticamente quando ausente. */
+  volume?: string;
+  /** Paleta extraída da capa enviada no /back para renderização instantânea sem dependência de CORS. */
+  spineColors?: AnaisSpinePalette;
   zenodoUrl?: string;
   publishedAt: string;
 }
