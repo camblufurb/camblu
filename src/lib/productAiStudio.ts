@@ -419,6 +419,7 @@ export async function compressImageToInlinePayload(
  * para sintetizar fotos de catálogo a partir das imagens do produto e das referências sorteadas da FURB.
  */
 export async function requestNanoBananaProductImages(params: {
+  productName?: string;
   productImages?: InlineImagePayload[];
   productImageUrls?: string[];
   plans: ProductAiShotPlan[];
@@ -460,6 +461,7 @@ export async function requestNanoBananaProductImages(params: {
     method: 'POST',
     headers,
     body: JSON.stringify({
+      ...(params.productName?.trim() ? { productName: params.productName.trim() } : {}),
       productImages: params.productImages,
       productImageUrls: params.productImageUrls,
       shots,

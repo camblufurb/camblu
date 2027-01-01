@@ -199,6 +199,7 @@ export function createShopRouter(deps: {
     const geminiAuth = getServerGeminiAuth();
 
     const body = (req.body || {}) as {
+      productName?: string;
       productImages?: InlineImagePayload[];
       productImageUrls?: string[];
       shots?: ProductAiShotRequest[];
@@ -241,7 +242,13 @@ export function createShopRouter(deps: {
         }
       }
 
+      const productName =
+        typeof body.productName === 'string' && body.productName.trim()
+          ? body.productName.trim().slice(0, 140)
+          : undefined;
+
       const result = await generateProductImagesWithNanoBanana({
+        productName,
         productImages: inlineProducts,
         shots: resolvedShots,
         apiKey: geminiAuth,

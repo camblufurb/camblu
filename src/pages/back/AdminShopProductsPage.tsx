@@ -19,6 +19,7 @@ import {
   type GeneratedProductAiImageResult,
   type ProductAiShotType,
 } from '../../lib/productAiStudio';
+import { generateAndPersistIsolatedProductPng } from '../../lib/isolatedProductCutout';
 import { getProductSlug, slugifyProductName } from '../../lib/shopHelpers';
 import { formatBrlFromCents } from '../../lib/validators';
 import type {
@@ -134,6 +135,7 @@ export function AdminShopProductsPage() {
   });
   const [generatingDesc, setGeneratingDesc] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
+  const [regeneratingCutoutId, setRegeneratingCutoutId] = useState<string | null>(null);
 
   // Imagens de referência do produto carregadas automaticamente (até 4) entre gerações neste item
   const [aiRefAssets, setAiRefAssets] = useState<CompressedUploadAsset[]>([]);
@@ -357,6 +359,7 @@ export function AdminShopProductsPage() {
       });
 
       const response = await requestNanoBananaProductImages({
+        productName: prodName.trim() || undefined,
         productImages: assetsToUse.length
           ? assetsToUse.slice(0, 4).map((a) => ({ mimeType: a.mimeType, data: a.data }))
           : undefined,
@@ -578,6 +581,23 @@ export function AdminShopProductsPage() {
           ? [resolvedCover, ...combined.filter((u) => u !== resolvedCover)]
           : combined;
 
+      // Gera e persiste automaticamente o PNG isolado sem fundo em public/products/<id>/isolated/
+      const cutoutSource = isolatedUrls[0] || persistedRefUrls[0] || finalImages[0] || '';
+      const prevCutoutSource =
+        existing?.imageBlocks?.studio_gradient?.[0] ||
+        existing?.aiReferenceImageUrls?.[0] ||
+        existing?.images?.[0] ||
+        '';
+      let resolvedIsolatedImageUrl = existing?.isolatedImageUrl || '';
+      let generatedNewCutout = false;
+      if (cutoutSource && (!resolvedIsolatedImageUrl || cutoutSource !== prevCutoutSource)) {
+        const persistedCutout = await generateAndPersistIsolatedProductPng(cutoutSource, id);
+        if (persistedCutout) {
+          resolvedIsolatedImageUrl = persistedCutout;
+          generatedNewCutout = true;
+        }
+      }
+
       const product: ShopProduct = {
         ...(existing || {}),
         id,
@@ -586,6 +606,7 @@ export function AdminShopProductsPage() {
         description: prodDesc.trim() || 'Produto oficial CAMBLU.',
         priceCents,
         images: finalImages,
+        isolatedImageUrl: resolvedIsolatedImageUrl || undefined,
         imageBlocks: persistedBlocks,
         aiReferenceImageUrl: persistedRefUrls[0] || undefined,
         aiReferenceImageUrls: persistedRefUrls.length ? persistedRefUrls : undefined,
@@ -600,7 +621,15 @@ export function AdminShopProductsPage() {
       await saveProduct(product);
       resetForm();
       setActiveTab('catalog');
-      notify(existing ? 'Produto atualizado no catálogo!' : 'Produto publicado na Lojinha!');
+      notify(
+        existing
+          ? generatedNewCutout
+            ? 'Produto atualizado com PNG isolado sem fundo salvo no Storage!'
+            : 'Produto atualizado no catálogo!'
+          : generatedNewCutout
+            ? 'Produto publicado com PNG isolado sem fundo salvo no Storage!'
+            : 'Produto publicado na Lojinha!',
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao salvar imagens/produto.', 'error');
     } finally {
@@ -611,6 +640,37 @@ export function AdminShopProductsPage() {
   const handleToggleActive = async (product: ShopProduct) => {
     await saveProduct({ ...product, active: !product.active });
     notify(product.active ? `"${product.name}" pausado no catálogo.` : `"${product.name}" reativado na Lojinha!`);
+  };
+
+  const handleRegenerateIsolatedPng = async (product: ShopProduct) => {
+    const sourceUrl =
+      product.imageBlocks?.studio_gradient?.[0] ||
+      product.aiReferenceImageUrls?.[0] ||
+      product.aiReferenceImageUrl ||
+      product.images?.[0] ||
+      '';
+    if (!sourceUrl) {
+      notify('Este produto ainda não possui imagem para gerar o PNG isolado.', 'info');
+      return;
+    }
+
+    setRegeneratingCutoutId(product.id);
+    try {
+      const cutoutUrl = await generateAndPersistIsolatedProductPng(sourceUrl, product.id);
+      if (!cutoutUrl) {
+        notify(
+          'Não foi possível isolar automaticamente o fundo desta imagem (use uma foto de estúdio/fundo uniforme).',
+          'info',
+        );
+        return;
+      }
+      await saveProduct({ ...product, isolatedImageUrl: cutoutUrl });
+      notify(`PNG isolado de "${product.name}" salvo no Storage!`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao regerar PNG isolado.', 'error');
+    } finally {
+      setRegeneratingCutoutId(null);
+    }
   };
 
   return (
@@ -1316,6 +1376,9 @@ export function AdminShopProductsPage() {
                     {product.images.length > 0 && (
                       <span className="m3-badge m3-badge--blue">{product.images.length} foto(s)</span>
                     )}
+                    {product.isolatedImageUrl && (
+                      <span className="m3-badge m3-badge--success">PNG isolado</span>
+                    )}
                     {product.extraOption?.enabled && (
                       <span className="m3-badge m3-badge--success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                         {product.extraOption.type === 'fast_delivery' && <FullDeliveryIcon height={11} />}
@@ -1340,6 +1403,18 @@ export function AdminShopProductsPage() {
                     <Icon name="open_in_new" size={16} />
                     <span>Ver</span>
                   </Link>
+                  <button
+                    type="button"
+                    className="m3-btn m3-btn--tonal"
+                    style={{ minBlockSize: '38px' }}
+                    disabled={regeneratingCutoutId === product.id}
+                    onClick={() => void handleRegenerateIsolatedPng(product)}
+                  >
+                    <Icon name="auto_fix_high" size={16} />
+                    <span>
+                      {regeneratingCutoutId === product.id ? 'Gerando PNG...' : 'Regerar PNG isolado'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     className="m3-btn m3-btn--blue"

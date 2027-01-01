@@ -1,6 +1,6 @@
 import { useShopCart } from '../context/ShopCartContext';
-import { CAMBLU_CLEAN_CREST_URL } from '../lib/shopHelpers';
 import { formatBrlFromCents } from '../lib/validators';
+import { resolveProductIsolatedImage } from './CartArcOverlay';
 import { Icon } from './Icon';
 
 export function FloatingCartPill() {
@@ -13,6 +13,7 @@ export function FloatingCartPill() {
       <button
         type="button"
         className="m3-floating-bag"
+        data-cart-target="floating"
         aria-label={`Abrir sacola com ${totalItemsCount} itens, total ${formatBrlFromCents(totalCents)}`}
         tabIndex={totalItemsCount > 0 ? 0 : -1}
         onClick={() => setCartOpen(true)}
@@ -22,24 +23,23 @@ export function FloatingCartPill() {
         </span>
 
         <span className="m3-floating-bag__thumbs" aria-hidden="true">
-          {visibleEntries.map((entry) =>
-            entry.product.images[0] ? (
+          {visibleEntries.map((entry) => {
+            const thumbSrc = resolveProductIsolatedImage(entry.product);
+            const isIsolated = Boolean(entry.product.isolatedImageUrl);
+            return (
               <img
                 key={`${entry.product.id}-${entry.size}-${entry.colorName || ''}`}
-                src={entry.product.images[0]}
+                src={thumbSrc}
                 alt=""
                 className="m3-floating-bag__thumb"
+                style={
+                  isIsolated
+                    ? { objectFit: 'contain', padding: '2px', background: '#f2f6f3' }
+                    : undefined
+                }
               />
-            ) : (
-              <span
-                key={`${entry.product.id}-${entry.size}-${entry.colorName || ''}`}
-                className="m3-floating-bag__thumb m3-floating-bag__thumb--crest"
-                style={{ backgroundColor: entry.product.colors?.[0]?.hex || '#0f3325' }}
-              >
-                <img src={CAMBLU_CLEAN_CREST_URL} alt="" />
-              </span>
-            ),
-          )}
+            );
+          })}
           {extraCount > 0 && <span className="m3-floating-bag__more">+{extraCount}</span>}
         </span>
 

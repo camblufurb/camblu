@@ -5,6 +5,7 @@ import { ToastProvider } from './components/ToastProvider';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppDataProvider } from './context/AppDataContext';
 import { ShopCartProvider } from './context/ShopCartContext';
+import { CartArcProvider } from './components/CartArcOverlay';
 import { Layout } from './components/Layout';
 import { AccountMenuButton } from './components/AccountMenuButton';
 import { RouteSeoManager } from './components/RouteSeoManager';
@@ -198,9 +199,11 @@ export function App() {
         <AuthProvider>
           <AppDataProvider>
             <ShopCartProvider>
-              <BrowserRouter>
-                <AppShellWithErrorBoundary />
-              </BrowserRouter>
+              <CartArcProvider>
+                <BrowserRouter>
+                  <AppShellWithErrorBoundary />
+                </BrowserRouter>
+              </CartArcProvider>
             </ShopCartProvider>
           </AppDataProvider>
         </AuthProvider>

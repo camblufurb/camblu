@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FloatingCartPill } from '../components/FloatingCartPill';
 import { FullDeliveryIcon } from '../components/FullDeliveryIcon';
+import { useCartArc } from '../components/CartArcOverlay';
 import { Icon } from '../components/Icon';
 import {
   EnergyCrateStage3D,
@@ -23,6 +24,7 @@ export function EnergyPackPage() {
   const { energyPackConfig } = useAppData();
   const { profile } = useAuth();
   const { addEnergyPackToCart, totalItemsCount, setCartOpen } = useShopCart();
+  const { launchCartArc } = useCartArc();
 
   const [selectedSize, setSelectedSize] = useState<EnergyCanSize>('473ml');
   const [crateCans, setCrateCans] = useState<CrateSlotCan[]>([]);
@@ -35,12 +37,14 @@ export function EnergyPackPage() {
   const flavorVisualRefs = useRef<Map<string, HTMLElement>>(new Map());
   const instanceCounterRef = useRef(0);
 
+  const activeFlavorsAll = useMemo(
+    () => energyPackConfig.flavors.filter((f) => f.active),
+    [energyPackConfig.flavors],
+  );
+
   const availableFlavors = useMemo(
-    () =>
-      energyPackConfig.flavors.filter(
-        (f) => f.active && f.sizes.includes(selectedSize),
-      ),
-    [energyPackConfig.flavors, selectedSize],
+    () => activeFlavorsAll.filter((f) => f.sizes.includes(selectedSize)),
+    [activeFlavorsAll, selectedSize],
   );
 
   // Ao trocar 473 mL <-> 269 mL, limpa o engradado atual e animações em voo
@@ -160,7 +164,7 @@ export function EnergyPackPage() {
     setCrushQueue((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const handleAddPackToCart = () => {
+  const handleAddPackToCart = (originEl?: Element | null) => {
     if (crateCans.length === 0) return;
     const grouped = new Map<string, EnergyPackOrderFlavor>();
     for (const c of crateCans) {
@@ -176,6 +180,7 @@ export function EnergyPackPage() {
       }
     }
 
+    const leadCanUrl = crateCans[0]?.flavor.image2dUrl;
     const ok = addEnergyPackToCart(
       {
         size: selectedSize,
@@ -193,7 +198,12 @@ export function EnergyPackPage() {
     );
 
     if (ok) {
-      setCartOpen(true);
+      if (leadCanUrl) {
+        launchCartArc({ imageUrl: leadCanUrl, originEl });
+        window.setTimeout(() => setCartOpen(true), 620);
+      } else {
+        setCartOpen(true);
+      }
     }
   };
 
@@ -240,6 +250,7 @@ export function EnergyPackPage() {
       {/* Palco WebGL único sincronizado com os círculos do engradado e animações 2D -> 3D / Amassar */}
       <EnergyCrateStage3D
         size={selectedSize}
+        preloadFlavors={activeFlavorsAll}
         seatedCans={crateCans}
         hoveredSlotIndex={hoveredSlotIndex}
         slotElementsRef={slotElementsRef}
@@ -531,7 +542,7 @@ export function EnergyPackPage() {
               className="m3-btn m3-btn--blue btn-primary-25d"
               disabled={crateCans.length === 0}
               style={{ inlineSize: '100%', minBlockSize: '48px', fontSize: '1rem' }}
-              onClick={handleAddPackToCart}
+              onClick={(e) => handleAddPackToCart(e.currentTarget)}
             >
               <Icon name="shopping_bag" size={20} />
               <span>

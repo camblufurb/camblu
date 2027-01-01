@@ -22,7 +22,7 @@ describe('shopHelpers', () => {
   });
 
   it('builds 3 editorial gallery frames when no uploaded photo exists', () => {
-    const gallery = buildProductGallery(PRODUCTS_SEED[0]);
+    const gallery = buildProductGallery({ ...PRODUCTS_SEED[0], images: [], isolatedImageUrl: undefined });
     expect(gallery.length).toBe(3);
     expect(gallery[0].label).toBeTruthy();
   });

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { useToast } from '../components/ToastProvider';
+import { ExpandingSearchBar } from '../components/ExpandingSearchBar';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
@@ -222,13 +223,14 @@ export function OfficialDiaryPage() {
           <div className="grid-two">
             <div className="m3-field">
               <label htmlFor="diary-search">Buscar no Diário Oficial</label>
-              <input
+              <ExpandingSearchBar
                 id="diary-search"
-                type="search"
-                className="m3-input"
-                placeholder="Protocolo, assunto, turma ou palavras-chave..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={setSearchQuery}
+                align="start"
+                maxWidth="100%"
+                placeholder="Protocolo, assunto, turma ou palavras-chave..."
+                ariaLabel="Buscar no Diário Oficial"
               />
             </div>
 

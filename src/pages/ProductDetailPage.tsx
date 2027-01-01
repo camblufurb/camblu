@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { resolveProductIsolatedImage, useCartArc } from '../components/CartArcOverlay';
 import { FloatingCartPill } from '../components/FloatingCartPill';
+import { getOrCreateIsolatedProductPng } from '../lib/isolatedProductCutout';
 import { FullDeliveryIcon } from '../components/FullDeliveryIcon';
 import { Icon } from '../components/Icon';
 import { M3Dialog } from '../components/M3Dialog';
@@ -26,6 +28,7 @@ export function ProductDetailPage() {
   const { products, clubConfig } = useAppData();
   const { profile } = useAuth();
   const { addToCart, totalItemsCount, setCartOpen } = useShopCart();
+  const { launchCartArc } = useCartArc();
   const { notify } = useToast();
 
   const rawProduct = findProductBySlug(products, slug);
@@ -36,6 +39,8 @@ export function ProductDetailPage() {
       ? {
           ...seedMatch,
           ...rawProduct,
+          isolatedImageUrl: rawProduct.isolatedImageUrl || seedMatch.isolatedImageUrl,
+          images: rawProduct.images.length > 0 ? rawProduct.images : seedMatch.images,
           colors: rawProduct.colors?.length ? rawProduct.colors : seedMatch.colors,
           details: rawProduct.details?.length ? rawProduct.details : seedMatch.details,
           careNotes: rawProduct.careNotes || seedMatch.careNotes,
@@ -366,11 +371,25 @@ export function ProductDetailPage() {
                       onClick={() => setLightboxSlide(item.slide)}
                     >
                       {item.slide.imageUrl ? (
-                        <img
-                          src={item.slide.imageUrl}
-                          alt={`${product.name} — foto ${item.realIdx + 1}`}
-                          style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
-                        />
+                        item.slide.imageUrl.startsWith('/products/isolated/') ? (
+                          <div
+                            className="shop-isolated-stage"
+                            style={{ inlineSize: '100%', blockSize: '100%', display: 'grid', placeItems: 'center' }}
+                          >
+                            <img
+                              src={item.slide.imageUrl}
+                              alt={`${product.name} — foto ${item.realIdx + 1}`}
+                              className="shop-isolated-img"
+                              style={{ padding: '1rem' }}
+                            />
+                          </div>
+                        ) : (
+                          <img
+                            src={item.slide.imageUrl}
+                            alt={`${product.name} — foto ${item.realIdx + 1}`}
+                            style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
+                          />
+                        )
                       ) : (
                         <div className="product-gallery__editorial" style={{ background: item.slide.gradient }}>
                           <div style={{ display: 'grid', placeItems: 'center', gap: '0.75rem' }}>
@@ -596,14 +615,24 @@ export function ProductDetailPage() {
               type="button"
               className="m3-btn m3-btn--blue btn-primary-25d product-cta-main"
               disabled={totalStock === 0 || activeSizeStock <= 0}
-              onClick={() =>
-                addToCart(
+              onClick={(e) => {
+                const originRect = e.currentTarget.getBoundingClientRect();
+                const ok = addToCart(
                   product,
                   selectedSize,
                   selectedColorName || undefined,
                   extraSelected && Boolean(product.extraOption?.enabled),
-                )
-              }
+                );
+                if (!ok) return;
+                const rawIsolated = resolveProductIsolatedImage(product);
+                if (product.isolatedImageUrl) {
+                  launchCartArc({ imageUrl: product.isolatedImageUrl, originRect });
+                } else {
+                  void getOrCreateIsolatedProductPng(rawIsolated).then((cutoutUrl) => {
+                    launchCartArc({ imageUrl: cutoutUrl, originRect });
+                  });
+                }
+              }}
             >
               <Icon name="shopping_bag" size={20} />
               <span>{totalStock === 0 ? 'Esgotado' : 'Adicionar à sacola'}</span>

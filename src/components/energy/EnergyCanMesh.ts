@@ -11,6 +11,7 @@ export interface SharedCanAssets {
 
 let cachedAssets: SharedCanAssets | null = null;
 const textureCache = new Map<string, THREE.Texture>();
+const textureLoadPromises = new Map<string, Promise<THREE.Texture>>();
 
 /**
  * Cria UMA ÚNICA geometria 3D otimizada de latinha de energético com morphTarget "crush"
@@ -209,66 +210,118 @@ export function getFlavorLabelTexture(flavor: EnergyFlavorItem, size: EnergyCanS
   texture.anisotropy = 4;
   textureCache.set(cacheKey, texture);
 
-  if (sourceUrl) {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const targetCanvas = document.createElement('canvas');
-      targetCanvas.width = 1024;
-      targetCanvas.height = 512;
-      const ctx = targetCanvas.getContext('2d');
-      if (!ctx) return;
+  if (sourceUrl && typeof Image !== 'undefined') {
+    const loadPromise = new Promise<THREE.Texture>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
 
-      if (flavor.texture3dUrl) {
-        ctx.drawImage(img, 0, 0, targetCanvas.width, targetCanvas.height);
-      } else {
-        // 1) Preenche todo o cilindro 360° com a cor real do corpo da lata (sem espelhar textos)
-        const baseColor = sampleCanBaseColor(img);
-        ctx.fillStyle = baseColor;
-        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
-
-        // Sutil faixa de acabamento acetinado no verso
-        const backGrad = ctx.createLinearGradient(0, 0, targetCanvas.width, 0);
-        backGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
-        backGrad.addColorStop(0.22, 'rgba(0,0,0,0.06)');
-        backGrad.addColorStop(0.5, 'rgba(255,255,255,0.02)');
-        backGrad.addColorStop(0.78, 'rgba(0,0,0,0.06)');
-        backGrad.addColorStop(1, 'rgba(255,255,255,0.06)');
-        ctx.fillStyle = backGrad;
-        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
-
-        // 2) Recorta apenas o corpo frontal limpo da foto oficial e desenha centralizado (u = 0.24..0.76)
-        const sx = Math.round(img.width * 0.14);
-        const sy = Math.round(img.height * 0.08);
-        const sw = Math.round(img.width * 0.72);
-        const sh = Math.round(img.height * 0.825);
-
-        const frontCanvas = document.createElement('canvas');
-        frontCanvas.width = 540;
-        frontCanvas.height = 512;
-        const fCtx = frontCanvas.getContext('2d');
-        if (fCtx) {
-          fCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 540, 512);
-          // Suaviza apenas os 24px laterais para fundir perfeitamente na cor base do cilindro
-          fCtx.globalCompositeOperation = 'destination-in';
-          const maskGrad = fCtx.createLinearGradient(0, 0, 540, 0);
-          maskGrad.addColorStop(0, 'rgba(0,0,0,0)');
-          maskGrad.addColorStop(0.06, 'rgba(0,0,0,1)');
-          maskGrad.addColorStop(0.94, 'rgba(0,0,0,1)');
-          maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
-          fCtx.fillStyle = maskGrad;
-          fCtx.fillRect(0, 0, 540, 512);
-          ctx.drawImage(frontCanvas, 242, 0);
+      const drawToTexture = () => {
+        const targetCanvas = document.createElement('canvas');
+        targetCanvas.width = 1024;
+        targetCanvas.height = 512;
+        const ctx = targetCanvas.getContext('2d');
+        if (!ctx) {
+          resolve(texture);
+          return;
         }
-      }
 
-      texture.image = targetCanvas;
-      texture.needsUpdate = true;
-    };
-    img.src = sourceUrl;
+        if (flavor.texture3dUrl) {
+          ctx.drawImage(img, 0, 0, targetCanvas.width, targetCanvas.height);
+        } else {
+          // 1) Preenche todo o cilindro 360° com a cor real do corpo da lata (sem espelhar textos)
+          const baseColor = sampleCanBaseColor(img);
+          ctx.fillStyle = baseColor;
+          ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+          // Sutil faixa de acabamento acetinado no verso
+          const backGrad = ctx.createLinearGradient(0, 0, targetCanvas.width, 0);
+          backGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
+          backGrad.addColorStop(0.22, 'rgba(0,0,0,0.06)');
+          backGrad.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+          backGrad.addColorStop(0.78, 'rgba(0,0,0,0.06)');
+          backGrad.addColorStop(1, 'rgba(255,255,255,0.06)');
+          ctx.fillStyle = backGrad;
+          ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+          // 2) Recorta apenas o corpo frontal limpo da foto oficial e desenha centralizado (u = 0.24..0.76)
+          const sx = Math.round(img.width * 0.14);
+          const sy = Math.round(img.height * 0.08);
+          const sw = Math.round(img.width * 0.72);
+          const sh = Math.round(img.height * 0.825);
+
+          const frontCanvas = document.createElement('canvas');
+          frontCanvas.width = 540;
+          frontCanvas.height = 512;
+          const fCtx = frontCanvas.getContext('2d');
+          if (fCtx) {
+            fCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 540, 512);
+            // Suaviza apenas os 24px laterais para fundir perfeitamente na cor base do cilindro
+            fCtx.globalCompositeOperation = 'destination-in';
+            const maskGrad = fCtx.createLinearGradient(0, 0, 540, 0);
+            maskGrad.addColorStop(0, 'rgba(0,0,0,0)');
+            maskGrad.addColorStop(0.06, 'rgba(0,0,0,1)');
+            maskGrad.addColorStop(0.94, 'rgba(0,0,0,1)');
+            maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
+            fCtx.fillStyle = maskGrad;
+            fCtx.fillRect(0, 0, 540, 512);
+            ctx.drawImage(frontCanvas, 242, 0);
+          }
+        }
+
+        texture.image = targetCanvas;
+        texture.needsUpdate = true;
+        resolve(texture);
+      };
+
+      img.onload = () => {
+        // Decodifica fora do caminho crítico da animação sempre que o navegador suportar
+        if (typeof img.decode === 'function') {
+          img.decode().then(drawToTexture, drawToTexture);
+        } else {
+          drawToTexture();
+        }
+      };
+      img.onerror = () => resolve(texture);
+      img.src = sourceUrl;
+    });
+    textureLoadPromises.set(cacheKey, loadPromise);
   }
 
   return texture;
+}
+
+/**
+ * Pré-carrega geometria compartilhada (com morphTarget "crush") e todas as texturas 360°
+ * dos sabores ativos logo na abertura da página, evitando picos de CPU durante as animações.
+ */
+export async function preloadEnergyCanAssets(
+  flavors: EnergyFlavorItem[],
+  sizes: EnergyCanSize[] = ['473ml', '269ml'],
+): Promise<THREE.Texture[]> {
+  if (typeof document === 'undefined') return [];
+
+  getSharedCanAssets();
+
+  const textures: THREE.Texture[] = [];
+  const pending: Array<Promise<THREE.Texture>> = [];
+
+  for (const flavor of flavors) {
+    if (!flavor.active) continue;
+    for (const size of sizes) {
+      if (!flavor.sizes.includes(size)) continue;
+      const sourceUrl = flavor.texture3dUrl || flavor.image2dUrl || '';
+      const cacheKey = `${flavor.id}::${size}::${sourceUrl}`;
+      const tex = getFlavorLabelTexture(flavor, size);
+      textures.push(tex);
+      const promise = textureLoadPromises.get(cacheKey);
+      if (promise) {
+        pending.push(promise);
+      }
+    }
+  }
+
+  await Promise.allSettled(pending);
+  return textures;
 }
 
 export interface CanRig {

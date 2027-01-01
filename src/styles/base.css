@@ -5,6 +5,7 @@
     font-family: var(--font-sans);
     font-optical-sizing: auto;
     scroll-padding-top: calc(var(--header-block-size) + 1.5rem);
+    overflow-x: clip;
   }
 
   [id] {

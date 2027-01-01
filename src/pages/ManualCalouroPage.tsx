@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ExpandingSearchBar } from '../components/ExpandingSearchBar';
 import { ExpressiveShapeFrame, M3_SHAPE_ROTATION } from '../components/ExpressiveShapeFrame';
 import { Icon } from '../components/Icon';
 import {
@@ -311,17 +312,15 @@ export function ManualCalouroPage() {
       {/* Busca + Índice de Capítulos */}
       <div style={{ display: 'grid', gap: '1.25rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-          <div style={{ flex: '1 1 20rem' }}>
-            <label htmlFor="manual-search" className="visually-hidden">
-              Pesquisar no Manual do Calouro
-            </label>
-            <input
+          <div style={{ flex: '1 1 20rem', minInlineSize: 0 }}>
+            <ExpandingSearchBar
               id="manual-search"
-              type="search"
-              className="m3-input"
-              placeholder="Buscar no guia (ex.: DION, AACC, SAEME, Linhagens, Intermed, Auxílio)..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={setSearch}
+              align="start"
+              maxWidth="34rem"
+              placeholder="Buscar no guia (ex.: DION, AACC, SAEME, Linhagens, Intermed)..."
+              ariaLabel="Pesquisar no Manual do Calouro"
             />
           </div>
           <Link to="/perfil" className="m3-btn m3-btn--tonal">

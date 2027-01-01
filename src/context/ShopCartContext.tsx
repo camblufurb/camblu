@@ -37,6 +37,13 @@ export function getCartEntryUnitPriceCents(entry: CartEntry): number {
 
 const CART_STORAGE_KEY = 'camblu.shop_cart.v1';
 
+export interface CheckoutCallbacks {
+  demoDelayMs?: number;
+  silentToast?: boolean;
+  onConfirmed?: (order: ShopOrder) => void;
+  onError?: (message: string) => void;
+}
+
 interface ShopCartContextValue {
   cart: CartEntry[];
   cartOpen: boolean;
@@ -65,7 +72,7 @@ interface ShopCartContextValue {
     extraOptionSelected?: boolean,
   ) => void;
   clearCart: () => void;
-  checkout: (onRequireProfile: () => void) => Promise<void>;
+  checkout: (onRequireProfile: () => void, callbacks?: CheckoutCallbacks) => Promise<void>;
 }
 
 const ShopCartContext = createContext<ShopCartContextValue | null>(null);
@@ -279,7 +286,7 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const checkout = async (onRequireProfile: () => void) => {
+  const checkout = async (onRequireProfile: () => void, callbacks?: CheckoutCallbacks) => {
     if (cart.length === 0) return;
     if (!profile) {
       await signInWithGoogle(isDemoMode ? 'student' : undefined);
@@ -371,6 +378,10 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Sessão de pagamento não retornada pelo servidor.');
       }
 
+      if (callbacks?.demoDelayMs && callbacks.demoDelayMs > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, callbacks.demoDelayMs));
+      }
+
       const newOrder: ShopOrder = {
         id: `ord-${Date.now().toString(36)}`,
         buyerUid: profile.uid,
@@ -390,10 +401,17 @@ export function ShopCartProvider({ children }: { children: React.ReactNode }) {
       await addOrder(newOrder);
       setCart([]);
       setCartOpen(false);
-      notify('Pedido confirmado! A equipe do CAMBLU combinará a entrega pelo WhatsApp.');
+      if (!callbacks?.silentToast) {
+        notify('Pedido confirmado! A equipe do CAMBLU combinará a entrega pelo WhatsApp.');
+      }
+      callbacks?.onConfirmed?.(newOrder);
     } catch (err) {
       logError('Checkout', 'ShopCartContext.checkout -> POST /api/checkout/shop', err, { paymentMethod });
-      notify(err instanceof Error ? err.message : 'Erro ao processar pedido da Lojinha.', 'error');
+      const msg = err instanceof Error ? err.message : 'Erro ao processar pedido da Lojinha.';
+      if (!callbacks?.silentToast) {
+        notify(msg, 'error');
+      }
+      callbacks?.onError?.(msg);
     } finally {
       setSubmitting(false);
     }

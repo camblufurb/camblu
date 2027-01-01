@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useShopCart } from '../context/ShopCartContext';
 import { useI18n } from '../i18n/i18n';
 import { Icon } from './Icon';
-import { PortalSearchDialog } from './PortalSearchDialog';
+import { PortalSearchBar } from './PortalSearchBar';
 import { ShopCartDialog } from './ShopCartDialog';
 import { CambluCrest, SponsorsStrip } from './SponsorLogos';
 import { M3ShapeDefs } from './ExpressiveShapeFrame';
@@ -33,6 +33,7 @@ export function Layout({ children, userSlot }: LayoutProps) {
   );
   const [openMenu, setOpenMenu] = useState<'academic' | 'institucional' | 'apps' | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const headerInnerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,9 +59,12 @@ export function Layout({ children, userSlot }: LayoutProps) {
       if (e.key === 'Escape') {
         setDrawerOpen(false);
         setOpenMenu(null);
+        setSearchOpen(false);
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setOpenMenu(null);
+        setDrawerOpen(false);
         setSearchOpen((prev) => !prev);
       }
     };
@@ -169,7 +173,11 @@ export function Layout({ children, userSlot }: LayoutProps) {
 
       <header className="site-header" data-scrolled={scrolled ? 'true' : 'false'}>
         <div className="header-shell">
-          <div className="header-inner">
+          <div
+            ref={headerInnerRef}
+            className="header-inner"
+            data-search-open={searchOpen ? 'true' : 'false'}
+          >
             <button
               type="button"
               className="header-icon-btn mobile-menu-trigger"
@@ -263,20 +271,22 @@ export function Layout({ children, userSlot }: LayoutProps) {
             </nav>
 
             <div className="header-actions">
-              <button
-                type="button"
-                className="header-icon-btn"
-                aria-label="Pesquisar no portal"
-                title="Pesquisar (Ctrl + K)"
-                onClick={() => setSearchOpen(true)}
-              >
-                <Icon name="search" size={22} />
-              </button>
+              <PortalSearchBar
+                open={searchOpen}
+                onOpen={() => {
+                  setOpenMenu(null);
+                  setDrawerOpen(false);
+                  setSearchOpen(true);
+                }}
+                onClose={() => setSearchOpen(false)}
+                headerInnerRef={headerInnerRef}
+              />
 
               {(totalItemsCount > 0 || location.pathname.startsWith('/lojinha')) && (
                 <button
                   type="button"
                   className="header-icon-btn"
+                  data-cart-target="header"
                   aria-label={
                     totalItemsCount > 0 ? `Abrir sacola (${totalItemsCount} itens)` : 'Abrir sacola da Lojinha'
                   }
@@ -468,8 +478,14 @@ export function Layout({ children, userSlot }: LayoutProps) {
         </div>
       </footer>
 
+      <div
+        className="portal-search-backdrop"
+        data-open={searchOpen}
+        aria-hidden="true"
+        onClick={() => setSearchOpen(false)}
+      />
+
       <ShopCartDialog />
-      <PortalSearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { LIGAS_CREATE_DRIVE_URL } from '../data/ligas';
+import { ExpandingSearchBar } from '../components/ExpandingSearchBar';
 import { ExpressiveShapeFrame } from '../components/ExpressiveShapeFrame';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
@@ -54,17 +55,15 @@ export function LigasPage() {
 
       <div className="m3-card" style={{ display: 'grid', gap: '1rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-          <div style={{ flex: '1 1 18rem' }}>
-            <label htmlFor="ligas-search" className="visually-hidden">
-              Buscar liga por sigla ou especialidade
-            </label>
-            <input
+          <div style={{ flex: '1 1 18rem', minInlineSize: 0 }}>
+            <ExpandingSearchBar
               id="ligas-search"
-              type="search"
-              className="m3-input"
-              placeholder="Buscar por sigla (ex.: LACC, LIORTE) ou área médica..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={setSearch}
+              align="start"
+              maxWidth="28rem"
+              placeholder="Buscar por sigla (ex.: LACC, LIORTE) ou área médica..."
+              ariaLabel="Buscar liga por sigla ou especialidade"
             />
           </div>
           <span className="m3-label-large text-muted">

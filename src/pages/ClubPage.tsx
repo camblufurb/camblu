@@ -1,7 +1,12 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import {
+  formatConfirmationTime,
+  PaymentConfirmationDialog,
+  type PaymentConfirmationPhase,
+} from '../components/PaymentConfirmationDialog';
 import { CambluCrest } from '../components/SponsorLogos';
 import { useToast } from '../components/ToastProvider';
 import { useAppData } from '../context/AppDataContext';
@@ -16,35 +21,70 @@ import { logError, logInfo } from '../lib/logger';
 import { formatBrlFromCents, isSafeCheckoutRedirectUrl } from '../lib/validators';
 import type { MembershipCycle, MembershipTier } from '../types/domain';
 
+interface ClubPopupSelection {
+  tier: Exclude<MembershipTier, 'none'>;
+  name: string;
+  icon: string;
+  themeColor: string;
+  cycle: MembershipCycle;
+  priceCents: number;
+  confirmedAt?: string;
+}
+
 export function ClubPage() {
   const { clubConfig } = useAppData();
   const { profile, signInWithGoogle, updateMembershipLocal, isDemoMode } = useAuth();
   const { notify } = useToast();
+  const navigate = useNavigate();
   const [cycle, setCycle] = useState<MembershipCycle>('mensal');
   const [submittingTier, setSubmittingTier] = useState<string | null>(null);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const [popupPhase, setPopupPhase] = useState<PaymentConfirmationPhase>('confirm');
+  const [popupSelection, setPopupSelection] = useState<ClubPopupSelection | null>(null);
+  const [popupError, setPopupError] = useState<string | null>(null);
 
   const resolvedPlans = useMemo(() => resolveClubPlans(clubConfig), [clubConfig]);
   const comparisonRows = useMemo(() => resolveClubComparisonRows(clubConfig), [clubConfig]);
 
-  const handleSubscribe = async (tier: Exclude<MembershipTier, 'none'>) => {
+  const handleOpenSubscribePopup = async (plan: (typeof resolvedPlans)[number]) => {
     if (!profile) {
       await signInWithGoogle(isDemoMode ? 'student' : undefined);
       return;
     }
 
+    const { priceCents } = resolveSubscriberPlanPrice(plan.tier, cycle, profile, clubConfig);
+    setPopupSelection({
+      tier: plan.tier,
+      name: plan.name,
+      icon: plan.icon,
+      themeColor: plan.themeColor,
+      cycle,
+      priceCents,
+    });
+    setPopupError(null);
+    setPopupPhase('confirm');
+    setPopupOpen(true);
+  };
+
+  const handleConfirmSubscribe = async () => {
+    if (!popupSelection || !profile) return;
+    const { tier, cycle: selectedCycle, priceCents } = popupSelection;
+
+    setPopupError(null);
+    setPopupPhase('waiting');
     setSubmittingTier(tier);
     try {
       if (!isDemoMode) {
         logInfo('Clube', 'Iniciando assinatura Stripe Clube CAMBLU via /api/checkout/membership', {
           tier,
-          cycle,
+          cycle: selectedCycle,
         });
         const res = await fetch(`${API_BASE_URL}/checkout/membership`, {
           method: 'POST',
           headers: await getAuthHeaders(),
           body: JSON.stringify({
             tier,
-            cycle,
+            cycle: selectedCycle,
           }),
         });
         if (!res.ok) {
@@ -63,14 +103,29 @@ export function ClubPage() {
         throw new Error('Sessão de assinatura não retornada pelo servidor.');
       }
 
-      const { priceCents } = resolveSubscriberPlanPrice(tier, cycle, profile, clubConfig);
-      await updateMembershipLocal(tier, cycle, priceCents);
-      notify(`Assinatura Clube CAMBLU ${tier.toUpperCase()} (${cycle}) ativada!`);
+      await new Promise((resolve) => window.setTimeout(resolve, 1450));
+      await updateMembershipLocal(tier, selectedCycle, priceCents);
+      setPopupSelection((prev) => (prev ? { ...prev, confirmedAt: formatConfirmationTime() } : prev));
+      setPopupPhase('confirmed');
     } catch (err) {
-      logError('Clube', 'ClubPage.handleSubscribe -> POST /api/checkout/membership', err, { tier, cycle });
-      notify('Não foi possível iniciar a assinatura.', 'error');
+      logError('Clube', 'ClubPage.handleConfirmSubscribe -> POST /api/checkout/membership', err, {
+        tier,
+        cycle: selectedCycle,
+      });
+      const msg = err instanceof Error ? err.message : 'Não foi possível iniciar a assinatura.';
+      setPopupError(msg);
+      setPopupPhase('error');
+      notify(msg, 'error');
     } finally {
       setSubmittingTier(null);
+    }
+  };
+
+  const handleClosePopup = () => {
+    setPopupOpen(false);
+    setPopupError(null);
+    if (popupPhase === 'confirm' || popupPhase === 'error') {
+      setPopupPhase('confirm');
     }
   };
 
@@ -242,7 +297,7 @@ export function ClubPage() {
                     color: plan.tier === 'lendario' ? '#1f1600' : '#ffffff',
                   }}
                   disabled={submittingTier === plan.tier}
-                  onClick={() => handleSubscribe(plan.tier)}
+                  onClick={() => void handleOpenSubscribePopup(plan)}
                 >
                   <Icon name={isCurrent ? 'autorenew' : 'workspace_premium'} size={18} />
                   <span>
@@ -374,6 +429,51 @@ export function ClubPage() {
           </p>
         </article>
       </div>
+
+      {popupSelection && (
+        <PaymentConfirmationDialog
+          open={popupOpen}
+          phase={popupPhase}
+          avatarIcon={popupSelection.icon}
+          avatarAccent={popupSelection.themeColor}
+          preLabel="Assinando"
+          confirmedPreLabel="Assinatura confirmada:"
+          subject={`Clube CAMBLU · ${popupSelection.name}`}
+          amountCents={popupSelection.priceCents}
+          rows={[
+            { label: 'Plano', value: popupSelection.name },
+            { label: 'Status', value: 'Pronto para confirmar' },
+            {
+              label: 'Ciclo',
+              value: popupSelection.cycle === 'mensal' ? 'Mensal recorrente' : 'Semestral único',
+            },
+            {
+              label: 'Pagamento',
+              value: popupSelection.cycle === 'mensal' ? 'Cartão (Stripe)' : 'Cartão ou PIX (Stripe)',
+            },
+          ]}
+          confirmedRow={{
+            label: 'Confirmado',
+            value: popupSelection.confirmedAt || formatConfirmationTime(),
+          }}
+          statusLabel={
+            isDemoMode
+              ? 'Aguardando confirmação do Stripe...'
+              : 'Conectando ao checkout seguro do Stripe...'
+          }
+          confirmLabel="Confirmar assinatura"
+          doneLabel="Concluir"
+          secondaryDoneLabel="Ver minha carteirinha"
+          errorMessage={popupError}
+          onConfirm={() => void handleConfirmSubscribe()}
+          onDone={handleClosePopup}
+          onSecondaryDone={() => {
+            setPopupOpen(false);
+            navigate('/clube/cartao');
+          }}
+          onClose={handleClosePopup}
+        />
+      )}
     </section>
   );
 }

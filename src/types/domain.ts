@@ -321,6 +321,8 @@ export interface ShopProduct {
   /** Preço base unitário em centavos de BRL (taxas do Stripe absorvidas pelo CAMBLU). */
   priceCents: number;
   images: string[];
+  /** PNG isolado sem fundo usado nos cards de estúdio e na animação de arco até a sacola. */
+  isolatedImageUrl?: string;
   imageBlocks?: ShopProductImageBlocks;
   aiReferenceImageUrl?: string;
   aiReferenceImageUrls?: string[];

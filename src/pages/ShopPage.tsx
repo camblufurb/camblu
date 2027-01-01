@@ -1,17 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { resolveProductIsolatedImage, useCartArc } from '../components/CartArcOverlay';
 import { FloatingCartPill } from '../components/FloatingCartPill';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import {
+  formatConfirmationTime,
+  PaymentConfirmationDialog,
+  type PaymentConfirmationPhase,
+} from '../components/PaymentConfirmationDialog';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
 import { useShopCart } from '../context/ShopCartContext';
 import { useToast } from '../components/ToastProvider';
+import { PAYMENT_METHOD_LABELS } from '../lib/adminStats';
 import { calculateShopPrice } from '../lib/clubPricing';
 import { ENERGY_PACK_ROUTE_SLUG } from '../lib/energyPack';
 import { API_BASE_URL, isFirebaseConfigured } from '../lib/firebase';
+import { getOrCreateIsolatedProductPng } from '../lib/isolatedProductCutout';
 import { CAMBLU_CLEAN_CREST_URL, getProductSlug, selectHeroMosaicProducts } from '../lib/shopHelpers';
 import { formatBrlFromCents } from '../lib/validators';
+import { PRODUCTS_SEED } from '../data/catalogSeeds';
+import type { ShopOrder, ShopProduct } from '../types/domain';
 
 /**
  * Lojinha oficial do CAMBLU com destaque principal em mosaico de produtos,
@@ -21,22 +31,67 @@ import { formatBrlFromCents } from '../lib/validators';
 export function ShopPage() {
   const { products, orders, clubConfig, energyPackConfig } = useAppData();
   const { profile } = useAuth();
-  const { totalItemsCount, setCartOpen, clearCart } = useShopCart();
+  const { totalItemsCount, setCartOpen, clearCart, addToCart } = useShopCart();
+  const { launchCartArc } = useCartArc();
   const { notify } = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const [stripePopupOpen, setStripePopupOpen] = useState(false);
+  const [stripePopupPhase, setStripePopupPhase] = useState<PaymentConfirmationPhase>('waiting');
+  const [confirmedOrder, setConfirmedOrder] = useState<ShopOrder | null>(null);
+  const [confirmedAt, setConfirmedAt] = useState<string>('');
+  const stripeWaitStartRef = useRef<number>(0);
+
+  const latestUserPaidOrder = useMemo(() => {
+    if (!profile) return null;
+    const email = profile.email.toLowerCase();
+    return (
+      [...orders]
+        .filter((o) => (o.buyerUid === profile.uid || o.buyerEmail.toLowerCase() === email) && o.paymentStatus === 'paid')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+    );
+  }, [orders, profile]);
 
   useEffect(() => {
     const checkoutState = searchParams.get('checkout');
     if (checkoutState === 'success') {
       clearCart();
       setCartOpen(false);
-      notify('Pagamento confirmado! Confira o seu pedido na seção Meus Pedidos.');
+      stripeWaitStartRef.current = Date.now();
+      setConfirmedOrder(null);
+      setConfirmedAt('');
+      setStripePopupPhase('waiting');
+      setStripePopupOpen(true);
       setSearchParams({}, { replace: true });
     } else if (checkoutState === 'cancelled') {
       notify('Pagamento cancelado. Seus itens continuam salvos na sacola.', 'info');
       setSearchParams({}, { replace: true });
     }
   }, [clearCart, notify, searchParams, setCartOpen, setSearchParams]);
+
+  // Pulsa a onda de distorção até o pedido pago chegar via Firestore (ou grace timeout)
+  useEffect(() => {
+    if (!stripePopupOpen || stripePopupPhase !== 'waiting') return;
+    const elapsed = Date.now() - stripeWaitStartRef.current;
+    const minPulseMs = 1250;
+
+    if (latestUserPaidOrder) {
+      const remaining = Math.max(0, minPulseMs - elapsed);
+      const timer = window.setTimeout(() => {
+        setConfirmedOrder(latestUserPaidOrder);
+        setConfirmedAt(formatConfirmationTime());
+        setStripePopupPhase('confirmed');
+      }, remaining);
+      return () => window.clearTimeout(timer);
+    }
+
+    const fallbackTimer = window.setTimeout(() => {
+      setConfirmedAt(formatConfirmationTime());
+      setStripePopupPhase('confirmed');
+    }, 5200);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [latestUserPaidOrder, stripePopupOpen, stripePopupPhase]);
 
   const [category, setCategory] = useState('Todos');
   const [rankedHeroIds, setRankedHeroIds] = useState<string[] | null>(null);
@@ -59,7 +114,43 @@ export function ShopPage() {
     };
   }, []);
 
-  const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
+  const activeProducts = useMemo(
+    () =>
+      products
+        .filter((p) => p.active)
+        .map((p) => {
+          const seedMatch = PRODUCTS_SEED.find((s) => s.id === p.id);
+          return seedMatch
+            ? {
+                ...p,
+                isolatedImageUrl: p.isolatedImageUrl || seedMatch.isolatedImageUrl,
+                images: p.images.length > 0 ? p.images : seedMatch.images,
+              }
+            : p;
+        }),
+    [products],
+  );
+
+  const handleQuickAdd = (e: React.MouseEvent<HTMLButtonElement>, prod: ShopProduct) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const availableSize = prod.sizes.find((s) => s.stock > 0)?.size ?? prod.sizes[0]?.size;
+    if (!availableSize) return;
+    const defaultColor = prod.colors?.[0]?.name;
+    const cardImg = e.currentTarget.closest('.shop-card-link')?.querySelector('img');
+    const originRect = (cardImg ?? e.currentTarget).getBoundingClientRect();
+    const ok = addToCart(prod, availableSize, defaultColor);
+    if (!ok) return;
+
+    const rawIsolated = resolveProductIsolatedImage(prod);
+    if (prod.isolatedImageUrl) {
+      launchCartArc({ imageUrl: prod.isolatedImageUrl, originRect });
+    } else {
+      void getOrCreateIsolatedProductPng(rawIsolated).then((cutoutUrl) => {
+        launchCartArc({ imageUrl: cutoutUrl, originRect });
+      });
+    }
+  };
 
   const categories = useMemo(
     () => ['Todos', ...Array.from(new Set(activeProducts.map((p) => p.category)))],
@@ -119,23 +210,31 @@ export function ShopPage() {
               aria-label={prod.name}
             >
               <div
+                className={prod.isolatedImageUrl ? 'shop-isolated-stage--hero' : undefined}
                 style={{
                   aspectRatio: '3 / 4',
                   borderRadius: 'var(--md-sys-shape-corner-md)',
                   overflow: 'hidden',
-                  background: prod.images[0]
-                    ? 'var(--md-sys-color-surface-container-lowest)'
-                    : 'linear-gradient(155deg, #0b241a, #216148)',
+                  background: prod.isolatedImageUrl
+                    ? undefined
+                    : prod.images[0]
+                      ? 'var(--md-sys-color-surface-container-lowest)'
+                      : 'linear-gradient(155deg, #0b241a, #216148)',
                   display: 'grid',
                   placeItems: 'center',
-                  padding: prod.images[0] ? 0 : '0.75rem',
+                  padding: prod.isolatedImageUrl || prod.images[0] ? 0 : '0.75rem',
                 }}
               >
-                {prod.images[0] ? (
+                {prod.isolatedImageUrl || prod.images[0] ? (
                   <img
-                    src={prod.images[0]}
+                    src={prod.isolatedImageUrl || prod.images[0]}
                     alt={prod.name}
-                    style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
+                    className={prod.isolatedImageUrl ? 'shop-isolated-img' : undefined}
+                    style={
+                      prod.isolatedImageUrl
+                        ? undefined
+                        : { inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }
+                    }
                   />
                 ) : (
                   <img
@@ -285,22 +384,30 @@ export function ShopPage() {
               >
                 <div style={{ display: 'grid', gap: '0.75rem' }}>
                   <div
+                    className={prod.isolatedImageUrl ? 'shop-isolated-stage' : undefined}
                     style={{
                       aspectRatio: idx % 4 === 0 ? '16 / 9' : '4 / 3',
                       borderRadius: 'var(--md-sys-shape-corner-lg)',
                       overflow: 'hidden',
-                      background: prod.images[0]
-                        ? 'var(--md-sys-color-surface-container-lowest)'
-                        : 'linear-gradient(145deg, #0f3325, #174936)',
+                      background: prod.isolatedImageUrl
+                        ? undefined
+                        : prod.images[0]
+                          ? 'var(--md-sys-color-surface-container-lowest)'
+                          : 'linear-gradient(145deg, #0f3325, #174936)',
                       display: 'grid',
                       placeItems: 'center',
                     }}
                   >
-                    {prod.images[0] ? (
+                    {prod.isolatedImageUrl || prod.images[0] ? (
                       <img
-                        src={prod.images[0]}
+                        src={prod.isolatedImageUrl || prod.images[0]}
                         alt={prod.name}
-                        style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
+                        className={prod.isolatedImageUrl ? 'shop-isolated-img' : undefined}
+                        style={
+                          prod.isolatedImageUrl
+                            ? undefined
+                            : { inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }
+                        }
                         loading="lazy"
                       />
                     ) : (
@@ -316,7 +423,7 @@ export function ShopPage() {
                   <p className="text-muted">{prod.description}</p>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', paddingBlockStart: '0.5rem', borderBlockStart: '1px solid rgb(15 51 37 / 0.14)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', paddingBlockStart: '0.5rem', borderBlockStart: '1px solid rgb(15 51 37 / 0.14)' }}>
                   <div>
                     {clubPreview.discountCents > 0 && (
                       <span style={{ fontSize: '0.8rem', textDecoration: 'line-through', opacity: 0.72, marginInlineEnd: '0.45rem' }}>
@@ -327,7 +434,16 @@ export function ShopPage() {
                       {formatBrlFromCents(clubPreview.totalCents)}
                     </strong>
                   </div>
-                  <Icon name="arrow_forward" size={18} className="m3-badge--blue" />
+                  <button
+                    type="button"
+                    className="shop-quick-add-btn"
+                    aria-label={`Adicionar ${prod.name} à sacola`}
+                    disabled={!prod.sizes.some((s) => s.stock > 0)}
+                    onClick={(e) => handleQuickAdd(e, prod)}
+                  >
+                    <Icon name="add_shopping_cart" size={17} />
+                    <span>Adicionar</span>
+                  </button>
                 </div>
               </Link>
             );
@@ -357,23 +473,31 @@ export function ShopPage() {
               >
                 <div style={{ display: 'grid', gap: '0.65rem' }}>
                   <div
+                    className={prod.isolatedImageUrl ? 'shop-isolated-stage' : undefined}
                     style={{
                       aspectRatio: '4 / 3',
                       borderRadius: 'var(--md-sys-shape-corner-md)',
                       overflow: 'hidden',
-                      background: prod.images[0]
-                        ? 'var(--md-sys-color-surface-container)'
-                        : 'linear-gradient(145deg, #0f3325, #174936)',
+                      background: prod.isolatedImageUrl
+                        ? undefined
+                        : prod.images[0]
+                          ? 'var(--md-sys-color-surface-container)'
+                          : 'linear-gradient(145deg, #0f3325, #174936)',
                       display: 'grid',
                       placeItems: 'center',
                       color: '#edd16e',
                     }}
                   >
-                    {prod.images[0] ? (
+                    {prod.isolatedImageUrl || prod.images[0] ? (
                       <img
-                        src={prod.images[0]}
+                        src={prod.isolatedImageUrl || prod.images[0]}
                         alt={prod.name}
-                        style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }}
+                        className={prod.isolatedImageUrl ? 'shop-isolated-img' : undefined}
+                        style={
+                          prod.isolatedImageUrl
+                            ? undefined
+                            : { inlineSize: '100%', blockSize: '100%', objectFit: 'cover' }
+                        }
                         loading="lazy"
                       />
                     ) : (
@@ -423,7 +547,16 @@ export function ShopPage() {
                       {formatBrlFromCents(clubPreview.totalCents)}
                     </strong>
                   </div>
-                  <Icon name="arrow_forward" size={18} className="m3-badge--blue" />
+                  <button
+                    type="button"
+                    className="shop-quick-add-btn"
+                    aria-label={`Adicionar ${prod.name} à sacola`}
+                    disabled={totalStock <= 0}
+                    onClick={(e) => handleQuickAdd(e, prod)}
+                  >
+                    <Icon name="add_shopping_cart" size={17} />
+                    <span>{totalStock <= 0 ? 'Esgotado' : 'Adicionar'}</span>
+                  </button>
                 </div>
               </Link>
             );
@@ -432,6 +565,48 @@ export function ShopPage() {
       </div>
 
       <FloatingCartPill />
+
+      <PaymentConfirmationDialog
+        open={stripePopupOpen}
+        phase={stripePopupPhase}
+        avatarUrl={profile?.photoURL}
+        avatarIcon="shopping_bag"
+        preLabel="Confirmando pedido em"
+        confirmedPreLabel="Pedido confirmado em"
+        subject="Lojinha CAMBLU"
+        amountCents={confirmedOrder?.totalCents ?? 0}
+        rows={[
+          {
+            label: 'Pagamento',
+            value: confirmedOrder
+              ? PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod] || confirmedOrder.paymentMethod
+              : 'Stripe Checkout',
+          },
+          { label: 'Status', value: 'Aguardando Stripe' },
+          {
+            label: 'Itens',
+            value: confirmedOrder
+              ? confirmedOrder.items.length === 1
+                ? `${confirmedOrder.items[0].quantity}x ${confirmedOrder.items[0].productName}`
+                : `${confirmedOrder.items.reduce((acc, i) => acc + i.quantity, 0)} itens no pedido`
+              : 'Lojinha Oficial MEDFURB',
+          },
+          { label: 'Retirada', value: 'Campus FURB (WhatsApp)' },
+        ]}
+        confirmedRow={{
+          label: 'Confirmado',
+          value: confirmedAt || formatConfirmationTime(),
+        }}
+        statusLabel="Aguardando confirmação do Stripe..."
+        doneLabel="Concluir"
+        secondaryDoneLabel="Ver meus pedidos"
+        onDone={() => setStripePopupOpen(false)}
+        onSecondaryDone={() => {
+          setStripePopupOpen(false);
+          navigate('/meus-pedidos');
+        }}
+        onClose={() => setStripePopupOpen(false)}
+      />
     </section>
   );
 }

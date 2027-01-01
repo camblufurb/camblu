@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { EnergyCanSize, EnergyFlavorItem } from '../../types/domain';
-import { createCanRig, type CanRig } from './EnergyCanMesh';
+import { createCanRig, preloadEnergyCanAssets, type CanRig } from './EnergyCanMesh';
 
 export interface CrateSlotCan {
   instanceId: string;
@@ -26,6 +26,7 @@ export interface CrushTossCommand {
 
 interface EnergyCrateStage3DProps {
   size: EnergyCanSize;
+  preloadFlavors?: EnergyFlavorItem[];
   seatedCans: CrateSlotCan[];
   hoveredSlotIndex: number | null;
   slotElementsRef: React.MutableRefObject<Map<number, HTMLElement>>;
@@ -82,6 +83,7 @@ function easeInOutCubic(t: number): number {
  */
 export function EnergyCrateStage3D({
   size,
+  preloadFlavors = [],
   seatedCans,
   hoveredSlotIndex,
   slotElementsRef,
@@ -93,6 +95,8 @@ export function EnergyCrateStage3D({
 }: EnergyCrateStage3DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const cameraRef = useRef<THREE.OrthographicCamera | null>(null);
   const seatedRigsRef = useRef<Map<string, { rig: CanRig; slotIndex: number; flavorId: string; size: EnergyCanSize }>>(
     new Map(),
   );
@@ -143,6 +147,8 @@ export function EnergyCrateStage3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     renderer.toneMapping = THREE.NoToneMapping;
+    rendererRef.current = renderer;
+    cameraRef.current = camera;
 
     let lastW = w;
     let lastH = h;
@@ -363,9 +369,59 @@ export function EnergyCrateStage3D({
       }
       activeCrushesRef.current.clear();
       renderer.dispose();
+      rendererRef.current = null;
+      cameraRef.current = null;
       sceneRef.current = null;
     };
   }, [slotElementsRef]);
+
+  // Aquece geometria, shaders customizados e texturas 360° de todos os sabores logo ao abrir a página
+  useEffect(() => {
+    if (preloadFlavors.length === 0) return;
+    let cancelled = false;
+
+    const runWarmup = () => {
+      void preloadEnergyCanAssets(preloadFlavors, ['473ml', '269ml']).then((textures) => {
+        if (cancelled) return;
+        const renderer = rendererRef.current;
+        const scene = sceneRef.current;
+        const camera = cameraRef.current;
+        if (!renderer || !scene || !camera) return;
+
+        for (const tex of textures) {
+          renderer.initTexture(tex);
+        }
+
+        const firstActive = preloadFlavors.find((f) => f.active);
+        if (firstActive) {
+          const warmupRig = createCanRig(firstActive, sizeRef.current);
+          warmupRig.group.position.set(-9999, -9999, -500);
+          scene.add(warmupRig.group);
+          renderer.compile(scene, camera);
+          scene.remove(warmupRig.group);
+          warmupRig.dispose();
+        }
+      });
+    };
+
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      const handle = idleApi.requestIdleCallback(runWarmup, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        idleApi.cancelIdleCallback?.(handle);
+      };
+    }
+
+    const timer = window.setTimeout(runWarmup, 80);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [preloadFlavors]);
 
   // Sincroniza latinhas encaixadas no engradado
   useEffect(() => {

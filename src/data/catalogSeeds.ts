@@ -191,7 +191,8 @@ export const PRODUCTS_SEED: ShopProduct[] = [
     description:
       'Moletom canguru felpado de alta gramatura (3 cabos), bordado dourado frontal CAMBLU e punhos reforçados.',
     priceCents: 16900,
-    images: [],
+    images: ['/products/isolated/moletom-oficial-medfurb.png'],
+    isolatedImageUrl: '/products/isolated/moletom-oficial-medfurb.png',
     category: 'Inverno',
     active: true,
     colors: [
@@ -220,7 +221,8 @@ export const PRODUCTS_SEED: ShopProduct[] = [
     description:
       'Malha 100% algodão penteado fio 30.1 na cor verde oficial #0f3325 com estampa dourada em serigrafia de alta durabilidade.',
     priceCents: 5800,
-    images: [],
+    images: ['/products/isolated/camiseta-camblu-1990.png'],
+    isolatedImageUrl: '/products/isolated/camiseta-camblu-1990.png',
     category: 'Camisetas',
     active: true,
     colors: [
@@ -249,7 +251,8 @@ export const PRODUCTS_SEED: ShopProduct[] = [
     description:
       'Aço inox parede dupla com gravação a laser do brasão CAMBLU. Conserva bebidas geladas por até 24h durante estágios e plantões.',
     priceCents: 7490,
-    images: [],
+    images: ['/products/isolated/garrafa-termica-camblu-500ml.png'],
+    isolatedImageUrl: '/products/isolated/garrafa-termica-camblu-500ml.png',
     category: 'Acessórios',
     active: true,
     colors: [
@@ -272,7 +275,8 @@ export const PRODUCTS_SEED: ShopProduct[] = [
     description:
       'Tirante acetinado com trava de segurança e mosquetão metálico ideal para crachá hospitalar no HU, Santo Antônio e Santa Isabel.',
     priceCents: 2400,
-    images: [],
+    images: ['/products/isolated/tirante-porta-cracha-medfurb.png'],
+    isolatedImageUrl: '/products/isolated/tirante-porta-cracha-medfurb.png',
     category: 'Acessórios',
     active: true,
     colors: [

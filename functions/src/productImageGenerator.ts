@@ -48,12 +48,13 @@ function assertValidImage(img: InlineImagePayload, label: string): InlineImagePa
  * condicionadas às fotos base do produto e a uma foto opcional de referência do campus FURB.
  */
 export async function generateSingleProductShotWithNanoBanana(params: {
+  productName?: string;
   productImages: InlineImagePayload[];
   shot: ProductAiShotRequest;
   apiKey: GeminiAuthInput;
   fetchImpl?: typeof fetch;
 }): Promise<GeneratedProductAiImage> {
-  const { productImages, shot, apiKey: auth, fetchImpl = fetch } = params;
+  const { productName, productImages, shot, apiKey: auth, fetchImpl = fetch } = params;
   if (!Array.isArray(productImages) || productImages.length === 0) {
     throw new Error('Envie pelo menos uma foto base do produto para gerar as imagens com IA.');
   }
@@ -69,7 +70,14 @@ export async function generateSingleProductShotWithNanoBanana(params: {
   if (validReference) {
     parts.push({ inlineData: validReference });
   }
-  parts.push({ text: shot.prompt.trim().slice(0, 4000) });
+  const cleanProductName = productName?.trim().slice(0, 140);
+  const promptText = [
+    cleanProductName ? `Nome do produto: ${cleanProductName}.` : '',
+    shot.prompt.trim().slice(0, 4000),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  parts.push({ text: promptText });
 
   const { payload } = await callGeminiGenerateContent({
     model: GEMINI_IMAGE_MODEL,
@@ -101,17 +109,18 @@ export async function generateSingleProductShotWithNanoBanana(params: {
     mimeType: outMime,
     dataUrl: `data:${outMime};base64,${imagePart.inlineData.data}`,
     referenceLabel: shot.referenceLabel,
-    promptUsed: shot.prompt,
+    promptUsed: promptText,
   };
 }
 
 export async function generateProductImagesWithNanoBanana(params: {
+  productName?: string;
   productImages: InlineImagePayload[];
   shots: ProductAiShotRequest[];
   apiKey: GeminiAuthInput;
   fetchImpl?: typeof fetch;
 }): Promise<{ model: string; images: GeneratedProductAiImage[] }> {
-  const { productImages, shots, apiKey, fetchImpl = fetch } = params;
+  const { productName, productImages, shots, apiKey, fetchImpl = fetch } = params;
   if (!Array.isArray(shots) || shots.length === 0 || shots.length > 4) {
     throw new Error('Solicite entre 1 e 4 variações de imagem por geração.');
   }
@@ -119,6 +128,7 @@ export async function generateProductImagesWithNanoBanana(params: {
   const images = await Promise.all(
     shots.map((shot) =>
       generateSingleProductShotWithNanoBanana({
+        productName,
         productImages,
         shot,
         apiKey,

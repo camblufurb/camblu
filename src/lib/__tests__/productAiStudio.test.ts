@@ -105,6 +105,7 @@ describe('productAiStudio & gemini-nano-banana-3 generator', () => {
     }) as unknown as typeof fetch;
 
     const result = await generateProductImagesWithNanoBanana({
+      productName: 'Moletom MEDFURB',
       productImages: [{ mimeType: 'image/jpeg', data: 'QUJD' }],
       shots: [
         {
@@ -130,11 +131,17 @@ describe('productAiStudio & gemini-nano-banana-3 generator', () => {
 
     expect(requests).toHaveLength(2);
     expect(requests[0].url).toContain(`${GEMINI_IMAGE_MODEL}:generateContent`);
-    expect(JSON.parse(requests[0].body).contents[0].parts).toHaveLength(3);
-    expect(JSON.parse(requests[1].body).contents[0].parts).toHaveLength(2);
+    const firstParts = JSON.parse(requests[0].body).contents[0].parts as Array<{ text?: string }>;
+    expect(firstParts).toHaveLength(3);
+    expect(firstParts[2].text).toContain('Nome do produto: Moletom MEDFURB.');
+    expect(firstParts[2].text).toContain('Foto editorial no campus FURB');
+    const secondParts = JSON.parse(requests[1].body).contents[0].parts as Array<{ text?: string }>;
+    expect(secondParts).toHaveLength(2);
+    expect(secondParts[1].text).toContain('Nome do produto: Moletom MEDFURB.');
     expect(result.model).toBe('gemini-nano-banana-3');
     expect(result.images[0].dataUrl).toBe('data:image/png;base64,AQIDBA==');
     expect(result.images[0].referenceLabel).toBe('bloco j');
+    expect(result.images[0].promptUsed).toContain('Nome do produto: Moletom MEDFURB.');
   });
 
   it('forwards Storage referenceStoragePath instead of uploading campus images from client', async () => {
@@ -157,13 +164,16 @@ describe('productAiStudio & gemini-nano-banana-3 generator', () => {
     });
 
     await requestNanoBananaProductImages({
+      productName: 'Jaleco CAMBLU',
       productImages: [{ mimeType: 'image/jpeg', data: 'QUJD' }],
       plans,
     });
 
     const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}')) as {
+      productName?: string;
       shots: Array<{ referenceStoragePath?: string; referenceImage?: unknown }>;
     };
+    expect(sentBody.productName).toBe('Jaleco CAMBLU');
     expect(sentBody.shots[0].referenceStoragePath).toMatch(/^admin\/ai-ref\//);
     expect(sentBody.shots[0].referenceImage).toBeUndefined();
     vi.unstubAllGlobals();

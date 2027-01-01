@@ -17,6 +17,11 @@ import {
 } from '../lib/memberCard';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
+import {
+  formatConfirmationTime,
+  PaymentConfirmationDialog,
+  type PaymentConfirmationPhase,
+} from '../components/PaymentConfirmationDialog';
 import { logError, logInfo } from '../lib/logger';
 
 interface DeviceOrientationConstructorWithPermission {
@@ -63,11 +68,18 @@ export function MemberCardPage() {
   const { clubConfig } = useAppData();
   const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [stripePopupOpen, setStripePopupOpen] = useState(false);
+  const [stripePopupPhase, setStripePopupPhase] = useState<PaymentConfirmationPhase>('waiting');
+  const [confirmedAt, setConfirmedAt] = useState('');
+  const stripeWaitStartRef = useRef<number>(0);
 
   useEffect(() => {
     const subState = searchParams.get('assinatura');
     if (subState === 'sucesso') {
-      notify('Assinatura do Clube CAMBLU confirmada!');
+      stripeWaitStartRef.current = Date.now();
+      setConfirmedAt('');
+      setStripePopupPhase('waiting');
+      setStripePopupOpen(true);
       setSearchParams({}, { replace: true });
     } else if (subState === 'cancelada') {
       notify('Checkout da assinatura cancelado.', 'info');
@@ -112,6 +124,28 @@ export function MemberCardPage() {
   );
   const hasValidatedEnrollment = isEnrollmentVerifiedActive(profile);
   const enrollmentExpired = isEnrollmentRenewalNeeded(profile);
+
+  // Pulsa a onda de distorção até a assinatura ativa refletir no Firestore (ou grace timeout)
+  useEffect(() => {
+    if (!stripePopupOpen || stripePopupPhase !== 'waiting') return;
+    const elapsed = Date.now() - stripeWaitStartRef.current;
+    const minPulseMs = 1250;
+
+    if (isCardActive) {
+      const remaining = Math.max(0, minPulseMs - elapsed);
+      const timer = window.setTimeout(() => {
+        setConfirmedAt(formatConfirmationTime());
+        setStripePopupPhase('confirmed');
+      }, remaining);
+      return () => window.clearTimeout(timer);
+    }
+
+    const fallbackTimer = window.setTimeout(() => {
+      setConfirmedAt(formatConfirmationTime());
+      setStripePopupPhase('confirmed');
+    }, 5200);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [isCardActive, stripePopupOpen, stripePopupPhase]);
 
   useEffect(() => {
     if (!profile || !isCardActive || !hasValidatedEnrollment) {
@@ -434,6 +468,42 @@ export function MemberCardPage() {
           </article>
         </Link>
       )}
+
+      <PaymentConfirmationDialog
+        open={stripePopupOpen}
+        phase={stripePopupPhase}
+        avatarIcon={plan?.icon || 'workspace_premium'}
+        avatarAccent={plan?.themeColor}
+        preLabel="Confirmando"
+        confirmedPreLabel="Assinatura confirmada:"
+        subject={plan ? `Clube CAMBLU · ${plan.name}` : 'Clube CAMBLU'}
+        amountCents={profile.membershipPriceCents ?? 0}
+        rows={[
+          { label: 'Plano', value: plan?.name || 'Clube CAMBLU' },
+          { label: 'Status', value: 'Aguardando Stripe' },
+          {
+            label: 'Ciclo',
+            value:
+              profile.membershipCycle === 'semestral'
+                ? 'Semestral'
+                : profile.membershipCycle === 'mensal'
+                  ? 'Mensal'
+                  : 'Assinatura ativa',
+          },
+          {
+            label: 'Validade',
+            value: validUntilLabel || 'Renovação automática',
+          },
+        ]}
+        confirmedRow={{
+          label: 'Confirmado',
+          value: confirmedAt || formatConfirmationTime(),
+        }}
+        statusLabel="Aguardando confirmação do Stripe..."
+        doneLabel="Ver minha carteirinha"
+        onDone={() => setStripePopupOpen(false)}
+        onClose={() => setStripePopupOpen(false)}
+      />
     </section>
   );
 }

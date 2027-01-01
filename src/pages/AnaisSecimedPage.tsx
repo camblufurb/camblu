@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
+import { ExpandingSearchBar } from '../components/ExpandingSearchBar';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
 import { SECIMED_INFO } from '../data/institutional';
@@ -64,14 +65,13 @@ export function AnaisSecimedPage() {
             <h2>Edições Publicadas (PDF)</h2>
             <p className="text-muted">Cada edição publicada conta com capa e arquivo PDF próprio submetido pela Comissão Editorial.</p>
           </div>
-          <input
-            type="search"
-            className="m3-input"
-            style={{ maxInlineSize: '20rem' }}
-            placeholder="Filtrar por edição ou ano..."
-            aria-label="Filtrar anais por ano ou título"
+          <ExpandingSearchBar
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
+            align="end"
+            maxWidth="20rem"
+            placeholder="Filtrar por edição ou ano..."
+            ariaLabel="Filtrar anais por ano ou título"
           />
         </div>
 
