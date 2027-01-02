@@ -70,4 +70,22 @@ describe('m3MultiBrowseCarousel', () => {
       expect(Math.abs(sum - 390)).toBeLessThan(1);
     }
   });
+
+  it('keeps all three Multi-Browse slots populated for 3-item carousels using 4 loop cycles', () => {
+    const baseCount = 3;
+    const totalDom = baseCount * 4;
+    for (const p of [1.5, 2, 3, 4.5, 6, 7, 7.49]) {
+      const m = computeInfiniteMultiBrowseMetrics(totalDom, p, 1080, 10);
+      const visible = m.filter((item) => !item.isHidden);
+      expect(visible.length).toBeGreaterThanOrEqual(3);
+      const sum = m.reduce((acc, item) => acc + item.widthPx + item.marginEndPx, 0);
+      expect(Math.abs(sum - 1080)).toBeLessThan(1);
+    }
+
+    const cycle1 = computeInfiniteMultiBrowseMetrics(totalDom, baseCount, 1080, 10);
+    const cycle2 = computeInfiniteMultiBrowseMetrics(totalDom, baseCount * 2, 1080, 10);
+    expect(cycle2[baseCount * 2].widthPx).toBeCloseTo(cycle1[baseCount].widthPx, 1);
+    expect(cycle2[baseCount * 2 + 1].widthPx).toBeCloseTo(cycle1[baseCount + 1].widthPx, 1);
+    expect(cycle2[baseCount * 2 + 2].widthPx).toBeCloseTo(cycle1[baseCount + 2].widthPx, 1);
+  });
 });

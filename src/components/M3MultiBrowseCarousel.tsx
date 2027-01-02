@@ -46,6 +46,8 @@ export function M3MultiBrowseCarousel({
   const prevItemsKeyRef = useRef<string>(itemsKey);
 
   const isLooped = items.length >= 2;
+  // Para 2–3 itens, usa 4 cópias para manter sempre 3 slots visíveis antes do wrap infinito
+  const loopCycles = items.length <= 3 ? 4 : 3;
   const initialProgress = isLooped ? items.length : 0;
   const scrollProgressRef = useRef<number>(initialProgress);
 
@@ -85,7 +87,7 @@ export function M3MultiBrowseCarousel({
     if (!isLooped) {
       return items.map((item, idx) => ({ key: item.id, item, realIdx: idx, domIdx: idx }));
     }
-    return [0, 1, 2].flatMap((cycle) =>
+    return Array.from({ length: loopCycles }, (_, cycle) => cycle).flatMap((cycle) =>
       items.map((item, idx) => ({
         key: `${item.id}-mb-loop-${cycle}`,
         item,
@@ -93,7 +95,7 @@ export function M3MultiBrowseCarousel({
         domIdx: cycle * items.length + idx,
       })),
     );
-  }, [isLooped, items]);
+  }, [isLooped, items, loopCycles]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -132,8 +134,8 @@ export function M3MultiBrowseCarousel({
       return;
     }
 
-    commitProgress(Math.max(0, Math.min(baseCount * 3 - 1, rawP)));
-  }, [commitProgress, isLooped, items.length, jumpScrollWithoutSnap]);
+    commitProgress(Math.max(0, Math.min(baseCount * loopCycles - 1, rawP)));
+  }, [commitProgress, isLooped, items.length, jumpScrollWithoutSnap, loopCycles]);
 
   const snapStepPx = Math.max(120, Math.round(scrollerWidth * 0.42));
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
-import { M3Carousel } from '../components/M3Carousel';
+import { M3MultiBrowseCarousel } from '../components/M3MultiBrowseCarousel';
 import { M3Dialog } from '../components/M3Dialog';
 import { Icon } from '../components/Icon';
 import { AnimatedClimateTitle } from '../components/AnimatedClimateTitle';
@@ -111,68 +111,38 @@ export function AboutSpacesPage() {
   const spaceSlides = SPACES_DATA.map((space) => ({
     id: space.id,
     title: space.name,
-    content: (
+    render: ({ isPrimary }: { isPrimary: boolean }) => (
       <div
-        style={{
-          position: 'relative',
-          isolation: 'isolate',
-          overflow: 'hidden',
-          minBlockSize: 'clamp(19rem, 34vw, 25rem)',
-          padding: 'clamp(1.25rem, 3vw, 2.5rem)',
-          backgroundColor: '#0f3325',
-          color: '#ffffff',
-          display: 'grid',
-          alignContent: 'end',
-          gap: '1.25rem',
-        }}
+        className="m3-mb-slide-card"
+        style={{ backgroundColor: '#0f3325' }}
       >
         {space.imageUrl && (
           <img
             src={space.imageUrl}
-            alt={`${space.name} — ${space.location}`}
+            alt={isPrimary ? `${space.name} — ${space.location}` : ''}
+            aria-hidden={!isPrimary || undefined}
+            className="m3-mb-slide-bg"
             loading="lazy"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              inlineSize: '100%',
-              blockSize: '100%',
-              objectFit: 'cover',
-              zIndex: -2,
-            }}
           />
         )}
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            zIndex: -1,
-            background:
-              'linear-gradient(180deg, rgb(7 27 19 / 0.18) 0%, rgb(7 27 19 / 0.42) 38%, rgb(7 27 19 / 0.9) 100%)',
-          }}
-        />
+        <div className="m3-mb-slide-scrim" aria-hidden="true" />
 
-        <div style={{ maxInlineSize: '46rem' }}>
-          <h3 style={{ color: '#ffffff', marginBlockEnd: '0.5rem' }}>
+        <div className="m3-mb-slide-body">
+          <h3 className="m3-mb-slide-title" style={{ color: '#ffffff', margin: 0 }}>
             {space.name}
           </h3>
-          <p style={{ color: '#eef5f0', marginBlockEnd: '0.85rem' }}>{space.description}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-            {space.highlights.map((h) => (
-              <span
-                key={h}
-                style={{
-                  fontSize: '0.82rem',
-                  padding: '0.3rem 0.75rem',
-                  borderRadius: '9999px',
-                  background: 'rgb(7 27 19 / 0.68)',
-                  border: '1px solid rgb(255 255 255 / 0.18)',
-                }}
-              >
-                {h}
-              </span>
-            ))}
-          </div>
+          <p className="m3-mb-slide-desc" style={{ color: '#eef5f0', margin: 0 }}>
+            {space.description}
+          </p>
+          {space.highlights.length > 0 && (
+            <div className="m3-mb-slide-highlights">
+              {space.highlights.map((h) => (
+                <span key={h} className="m3-mb-slide-highlight">
+                  {h}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     ),
@@ -305,7 +275,7 @@ export function AboutSpacesPage() {
       )}
 
       {/* Espaços Físicos */}
-      <div style={{ display: 'grid', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' }}>
         <div>
           <h2>Espaços do CAMBLU</h2>
           <p className="text-muted">
@@ -317,7 +287,7 @@ export function AboutSpacesPage() {
           </p>
         </div>
 
-        <M3Carousel label="Espaços físicos do CAMBLU" items={spaceSlides} />
+        <M3MultiBrowseCarousel label="Espaços físicos do CAMBLU" items={spaceSlides} />
 
         <div className="grid-cards">
           {[
